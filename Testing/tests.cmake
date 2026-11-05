@@ -11,6 +11,7 @@ set(ManualTests
 	Audio
 	PositionalAudio
 	PDParser
+	RenderPaths
 	Scene
 	Window
 	Font
