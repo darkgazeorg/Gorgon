@@ -1,10 +1,12 @@
 #include <cstring>
 #include <cstdlib>
+#include <mutex>
 #include "Environment.h"
 
 #include "../Audio.h"
 
 #include "Controllers.h"
+#include "PositionalControllers.h"
 #include "../Multimedia/Wave.h"
 #include "../Multimedia/AudioStream.h"
     
@@ -36,6 +38,8 @@ namespace Audio {
         
         float mastervolume = 1;
         std::vector<float> volume = {1.f, 1.f};
+
+        std::recursive_mutex positionlock;
 
         void exitfn() {
             exiting = true;
@@ -105,6 +109,13 @@ namespace Audio {
                 
                 //zero out before starting
                 std::memset(&data[0], 0, sizeof(float) * size * channels);
+
+                { // we update all movement here and use cached values from this point on. 
+                    std::lock_guard guard(internal::positionlock);
+
+                    
+
+                }
                 
                 std::lock_guard<std::mutex> g(internal::ControllerMtx);
                 
@@ -149,7 +160,6 @@ namespace Audio {
                         }
                     }
                 }
-                
                 
                 return true;
             }

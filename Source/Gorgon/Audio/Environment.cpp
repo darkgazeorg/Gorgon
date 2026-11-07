@@ -19,8 +19,6 @@ namespace Gorgon :: Audio {
     void Environment::updateorientation() {
         left  = listener.transform * Geometry::Point3D(std::cos(PI-auricleangle), -std::sin(PI-auricleangle), 0);
         right = listener.transform * Geometry::Point3D( std::cos(   auricleangle), -std::sin(   auricleangle), 0);
-        
-        //std::cout<<left<<" - "<<right<<std::endl;
             
         for(int i=0; i<4; i++) {
             speaker_vectors[i] = listener.transform * (speaker_locations[i].Normalize() * -1);
@@ -40,8 +38,6 @@ namespace Gorgon :: Audio {
         transform(0, 2) = up.X;
         transform(1, 2) = up.Y;
         transform(2, 2) = up.Z;
-        
-        //invtransform = transform.Transpose();
         
         poscalc();
         

@@ -30,17 +30,45 @@ namespace Gorgon :: Geometry {
         basic_Point3D operator *(Float val) const {
             return {X*val, Y*val, Z*val};
         }
+
+        basic_Point3D &operator *=(Float val) {
+            X *= val;
+            Y *= val;
+            Z *= val;
+            return *this;
+        }
        
         basic_Point3D operator /(Float val) const {
             return {X/val, Y/val, Z/val};
+        }
+
+        basic_Point3D &operator /=(Float val) {
+            X /= val;
+            Y /= val;
+            Z /= val;
+            return *this;
         }
         
         basic_Point3D operator +(const basic_Point3D &other) const {
             return {X+other.X, Y+other.Y, Z+other.Z};
         }
+
+        basic_Point3D &operator +=(const basic_Point3D &other) {
+            X += other.X;
+            Y += other.Y;
+            Z += other.Z;
+            return *this;
+        }
         
         basic_Point3D operator -(const basic_Point3D &other) const {
             return {X-other.X, Y-other.Y, Z-other.Z};
+        }
+
+        basic_Point3D &operator -=(const basic_Point3D &other) {
+            X -= other.X;
+            Y -= other.Y;
+            Z -= other.Z;
+            return *this;
         }
         
         basic_Point3D Normalize() const {

@@ -4,8 +4,6 @@
 
 #include "../Containers/Collection.h"
 
-#include "../Geometry/Point3D.h"
-
 #include <mutex>
 
 namespace Gorgon :: Audio {
@@ -21,7 +19,8 @@ namespace internal {
     */
     enum class ControllerType {
         Basic,
-        Positional
+        Positional,
+        AdvancedPositional
     };
     
     /**
@@ -59,7 +58,7 @@ namespace internal {
             datachanged();
         }
         
-        ~BasicController() {
+        virtual ~BasicController() {
             RemoveMe();        
         }
         
@@ -133,53 +132,18 @@ namespace internal {
 
         /// Override this function to detect changes in the wave data. It will be called if
         /// the constructor sets wavedata
-        virtual void datachanged() { }    
+        virtual void datachanged() { }
+        
+
+        /// Override this function to update the controller's state over time.
+        virtual void progress(unsigned timepassed) { }
+
     private:
         float volume   = 1;
         double position = std::numeric_limits<double>::max(); //in seconds
         
         bool playing = false;
         bool looping = false;
-    };
-    
-    /**
-    * Positional controller allows sounds to be played at a specific location. This helps user to identify to location of the sound source.
-    * However, in games, it would be a better idea to consider advanced positional controller as it enables sound lag due to distance
-    * and doppler shift. These would add to the realism of the sound. If there is mono channel in the audio data, this controller will
-    * exclusively use mono data and optionally low frequency data. If mono channel does not exists, this controller will mix all channels
-    * except low frequency and playback the mixed data. If there is no low frequency speaker in the config, low frequency data will be mixed
-    * into the output data.
-    */
-    class PositionalController : public BasicController {
-        friend void AudioLoop();
-        friend class internal::Loop;
-    public:
-        
-        /// Default constructor
-        PositionalController() = default;
-        
-        /// Filling constructor
-        PositionalController(const Source &wavedata) : BasicController(wavedata) { }
-        
-        ~PositionalController() {
-            RemoveMe();        
-        }
-        
-        void Move(const Geometry::Point3D &target) {
-            location = target;
-        }
-        
-        void Move(const Geometry::Pointf &target) {
-            location = {target, 0};
-        }
-        
-        Geometry::Point3D GetLocation() const {
-            return location;
-        }
-        
-        virtual ControllerType Type() const override { return ControllerType::Positional; }
-    private:
-        Geometry::Point3D location = {0, 0, 0};
     };
     
     namespace internal {

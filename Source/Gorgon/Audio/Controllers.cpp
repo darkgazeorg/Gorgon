@@ -26,18 +26,24 @@ namespace Gorgon :: Audio {
     }
     
     void BasicController::SetData(const Source &wavedata) {
-        std::lock_guard<std::mutex> guard(internal::ControllerMtx);
-        
-        this->wavedata = &wavedata;
-        
-        if(position >= wavedata.GetLength()) {
-            Seek(0);
-        }
-        else {
-            Seek((float)position);
+        float target;
+        {
+            std::lock_guard<std::mutex> guard(internal::ControllerMtx);
+            target = position >= wavedata.GetLength() ? 0 : (float)position;
         }
         
-        datachanged();
+        auto ret = wavedata.StartSeeking(long(target * wavedata.GetSampleRate()));
+        
+        {
+            std::lock_guard<std::mutex> guard(internal::ControllerMtx);
+            this->wavedata = &wavedata;
+
+            if(ret == Source::Done) {
+                position = target;
+            }
+
+            datachanged();
+        }
     }
     
     BasicController &BasicController::Play() {

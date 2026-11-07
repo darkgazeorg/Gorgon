@@ -4,6 +4,7 @@
 #include "Event.h"
 #include "Audio/Basic.h"
 
+#include <mutex>
 #include <vector>
 #include <string>
 #include <thread>
@@ -144,6 +145,8 @@ namespace Audio {
 		
 		extern float mastervolume;
 		extern std::vector<float> volume;
+
+		extern std::recursive_mutex positionlock;
 	}
 }
 }

@@ -2,6 +2,8 @@
 
 #include "../Geometry/Point3D.h"
 #include "../Geometry/Transform3D.h"
+#include "Gorgon/Audio.h"
+#include <mutex>
 
 
 namespace Gorgon :: Audio {
@@ -27,12 +29,72 @@ namespace internal {
             orientcalc();
         }
         
-        /// Changes the current location of the listener, if automatic speed calculation is
-        /// set, this function will infer speed and the location of the listener.
-        void SetLocation(const Geometry::Point3D &location) {
+        /// Sets the velocity of the listener.
+        void SetVelocity(const Geometry::Point3D &velocity) {
+            std::lock_guard guard(internal::positionlock);
+            this->current_velocity = velocity;
+            target_velocity = velocity;
+            has_target_location = false;
+        }
+
+        void SetVelocity(const Geometry::Pointf &velocity) {
+            SetVelocity({velocity, 0});
+        }
+
+        /// Returns the current velocity of the listener.
+        Geometry::Point3D GetVelocity() const {
+            return current_velocity;
+        }
+
+        /// Changes the current location of the listener.
+        void Move(const Geometry::Point3D &location) {
             this->location = location;
+
+            target_location = location;
+            current_velocity = {0, 0, 0};
+            target_velocity = {0, 0, 0};
             
             poscalc();
+        }
+
+        /// Changes the current location of the listener.
+        void Move(const Geometry::Pointf &location) {
+            Move({location, 0});
+        }
+
+        /// Moves the listener to the target location constrained by the maximum speed.
+        /// The sound source will accelerate to the target speed based on the acceleration value.
+        /// Updates the acceleration value to the new value.
+        void Move(const Geometry::Point3D &target, float maxspeed) {
+            std::lock_guard guard(internal::positionlock);
+
+            auto direction = target - GetLocation();
+            auto distance = direction.Distance();
+            target_velocity = distance > 0 ? direction * (maxspeed / distance) : Geometry::Point3D{};
+            target_location = target;
+            has_target_location = true;
+        }
+
+        /// Moves the sound source to the target location constrained by the maximum speed.
+        void Move(const Geometry::Pointf &target, float maxspeed) {
+            Move({target, 0}, maxspeed);
+        }
+
+        /// Moves the listener to the target location constrained by the maximum speed.
+        /// The sound source will accelerate to the target speed based on the acceleration value.
+        /// Updates the acceleration value to the new value.
+        void Move(const Geometry::Point3D &target, float maxspeed, float accel) {
+            std::lock_guard guard(internal::positionlock);
+
+            acceleration = accel;
+            Move(target, maxspeed);
+        }
+
+        /// Moves the listener to the target location constrained by the maximum speed.
+        /// The sound source will accelerate to the target speed based on the acceleration value.
+        /// Updates the acceleration value to the new value.
+        void Move(const Geometry::Point &target, float maxspeed, float accel) {
+            Move({target, 0}, maxspeed, accel);
         }
 
 		/// Changes the orientation of the listener. This function is not cheap and should not be
@@ -49,6 +111,8 @@ namespace internal {
 		/// used if it can be avoided. In the default orientation Z is up and the listener is facing +
 		/// in the Y axis
 		void SetOrientation(const Geometry::Point3D &location) {
+            std::lock_guard guard(internal::positionlock);
+
 			this->orientation = location;
             
             orientcalc();
@@ -59,13 +123,76 @@ namespace internal {
             return location;
         }
 
+        /// Returns the location of the listener cached at the current audio loop.
+        Geometry::Point3D GetCachedLocation() const {
+            return cached_location;
+        }
+
+        /// Returns the velocity of the listener cached at the current audio loop.
+        Geometry::Point3D GetCachedVelocity() const {
+            return cached_velocity;
+        }
+
+        /// Returns the location of the listener cached at the previous audio loop.
+        Geometry::Point3D GetPreviousLocation() const {
+            return previous_location;
+        }
+
+        /// Returns the velocity of the listener cached at the previous audio loop.
+        Geometry::Point3D GetPreviousVelocity() const {
+            return previous_velocity;
+        }
+
     private:
+        /// Moves the current cached values to previous and caches the live location and velocity.
+        /// Should be called by the audio loop once per loop while holding the position lock.
+        void cache() {
+            previous_location = cached_location;
+            previous_velocity = cached_velocity;
+            cached_location   = location;
+            cached_velocity   = current_velocity;
+        }
+
+        void progress(unsigned timepassed) {
+            auto velocity_delta = target_velocity - current_velocity;
+            auto delta_length = velocity_delta.Distance();
+            auto max_change = acceleration * float(timepassed) / 1000;
+            if(acceleration <= 0 || delta_length <= max_change)
+                current_velocity = target_velocity;
+            else
+                current_velocity += velocity_delta * (max_change / delta_length);
+
+            auto location = GetLocation();
+            auto remaining = target_location - location;
+            auto step = current_velocity * float(timepassed) / 1000;
+            if(has_target_location && step.Distance() > 0 && remaining * step >= step * step) {
+                Move(target_location);
+                current_velocity = {};
+                target_velocity = {};
+                has_target_location = false;
+            }
+            else
+                Move(location + step);
+        }
+
         void poscalc();
         void orientcalc();
         
         Geometry::Point3D location    = {0, 0, 0};
 		Geometry::Point3D orientation = {0, 1, 0};
 		Geometry::Point3D up		  = {0, 0, 1};
+
+        Geometry::Point3D current_velocity = {0, 0, 0};
+        float acceleration = 0; // 0 means instant speed change. Otherwise this is the change in speed per second. 
+        Geometry::Point3D target_velocity = {0, 0, 0};
+        Geometry::Point3D target_location = {0, 0, 0};
+        bool has_target_location = false;
+
+        // Snapshots taken by the audio loop; previous is from the loop before the current one.
+        Geometry::Point3D cached_location   = {0, 0, 0};
+        Geometry::Point3D cached_velocity   = {0, 0, 0};
+        Geometry::Point3D previous_location = {0, 0, 0};
+        Geometry::Point3D previous_velocity = {0, 0, 0};
         
         Geometry::Transform3D transform;
         Geometry::Transform3D invtransform;
@@ -176,7 +303,6 @@ namespace internal {
     inline void Listener::poscalc() {
         leftpos = location - transform * Geometry::Point3D(env->headradius, 0, 0);
         rightpos= location + transform * Geometry::Point3D(env->headradius, 0, 0);
-        
     }
 
 }

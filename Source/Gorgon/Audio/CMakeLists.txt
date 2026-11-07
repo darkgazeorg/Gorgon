@@ -6,6 +6,7 @@ target_sources(Gorgon
 		../Audio.h
 		Basic.h
 		Controllers.h
+        PositionalControllers.h
 		Environment.h
         Source.h
 )
