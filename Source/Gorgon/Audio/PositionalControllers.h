@@ -2,6 +2,7 @@
 
 
 #include "../Geometry/Point3D.h"
+#include "../Geometry/Transform3D.h"
 #include <mutex>
 
 namespace Gorgon :: Audio {
@@ -121,40 +122,34 @@ namespace Gorgon :: Audio {
 
         virtual ControllerType Type() const override { return ControllerType::AdvancedPositional; }
 
-        /// Returns the location of the sound source cached at the current audio loop.
-        Geometry::Point3D GetCachedLocation() const {
-            return cached_location;
+    private:
+        /// Moves the current cached values to previous and caches the location and velocity of this
+        /// source relative to the listener. Velocity is relative to the listener's velocity. Both
+        /// are rotated into listener space (rotation only, so velocity is not translated) using the
+        /// listener's transform, which maps from listener space to world space. Should be called by
+        /// the audio loop once per loop while holding the position lock.
+        void cache(const Geometry::Point3D &listenerlocation, const Geometry::Point3D &listenervelocity, 
+                   const Geometry::Transform3D &listenertransform) {
+            //rotation part of the transform is orthonormal, its inverse is its transpose.
+            auto tolistener = [&](const Geometry::Point3D &v) {
+                return Geometry::Point3D(
+                    v.X * listenertransform.Get(0, 0) + v.Y * listenertransform.Get(1, 0) + v.Z * listenertransform.Get(2, 0),
+                    v.X * listenertransform.Get(0, 1) + v.Y * listenertransform.Get(1, 1) + v.Z * listenertransform.Get(2, 1),
+                    v.X * listenertransform.Get(0, 2) + v.Y * listenertransform.Get(1, 2) + v.Z * listenertransform.Get(2, 2)
+                );
+            };
+
+            previous_relative_location = current_relative_location;
+            previous_relative_velocity = current_relative_velocity;
+            current_relative_location  = tolistener(GetLocation() - listenerlocation);
+            current_relative_velocity  = tolistener(current_velocity - listenervelocity);
         }
 
-        /// Returns the velocity of the sound source cached at the current audio loop.
-        Geometry::Point3D GetCachedVelocity() const {
-            return cached_velocity;
-        }
-
-        /// Returns the location of the sound source cached at the previous audio loop.
-        Geometry::Point3D GetPreviousLocation() const {
-            return previous_location;
-        }
-
-        /// Returns the velocity of the sound source cached at the previous audio loop.
-        Geometry::Point3D GetPreviousVelocity() const {
-            return previous_velocity;
-        }
-
-    protected:
-        /// Moves the current cached values to previous and caches the live location and velocity.
-        /// Should be called by the audio loop once per loop while holding the position lock.
-        void cache() {
-            previous_location = cached_location;
-            previous_velocity = cached_velocity;
-            cached_location   = GetLocation();
-            cached_velocity   = current_velocity;
-        }
-
-        void progress(unsigned timepassed) override {
+        /// Advances the sound source by the given time in seconds.
+        void progress(double seconds) override {
             auto velocity_delta = target_velocity - current_velocity;
             auto delta_length = velocity_delta.Distance();
-            auto max_change = acceleration * float(timepassed) / 1000;
+            auto max_change = acceleration * float(seconds);
             if(acceleration <= 0 || delta_length <= max_change)
                 current_velocity = target_velocity;
             else
@@ -162,7 +157,7 @@ namespace Gorgon :: Audio {
 
             auto location = GetLocation();
             auto remaining = target_location - location;
-            auto step = current_velocity * float(timepassed) / 1000;
+            auto step = current_velocity * float(seconds);
             if(has_target_location && step.Distance() > 0 && remaining * step >= step * step) {
                 Move(target_location);
                 current_velocity = {};
@@ -173,17 +168,17 @@ namespace Gorgon :: Audio {
                 Move(location + step);
         }
 
-    private:
         Geometry::Point3D target_location = {0, 0, 0};
         Geometry::Point3D current_velocity = {0, 0, 0};
         Geometry::Point3D target_velocity = {0, 0, 0};
         float acceleration = 0; // 0 means instant speed change. Otherwise this is the change in speed per second. 
         bool has_target_location = false;
 
-        // Snapshots taken by the audio loop; previous is from the loop before the current one.
-        Geometry::Point3D cached_location   = {0, 0, 0};
-        Geometry::Point3D cached_velocity   = {0, 0, 0};
-        Geometry::Point3D previous_location = {0, 0, 0};
-        Geometry::Point3D previous_velocity = {0, 0, 0};
+        // Listener relative values cached by the audio loop. Previous is from the loop before the 
+        // current one. Only the audio loop accesses these.
+        Geometry::Point3D current_relative_location  = {0, 0, 0};
+        Geometry::Point3D current_relative_velocity  = {0, 0, 0};
+        Geometry::Point3D previous_relative_location = {0, 0, 0};
+        Geometry::Point3D previous_relative_velocity = {0, 0, 0};
     };
 }

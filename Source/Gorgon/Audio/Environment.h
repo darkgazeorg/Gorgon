@@ -97,6 +97,58 @@ namespace internal {
             Move({target, 0}, maxspeed, accel);
         }
 
+		/// Sets the rotational speed of the listener in radians per second.
+		void SetRotationalSpeed(float speed) {
+			std::lock_guard guard(internal::positionlock);
+			current_rotational_speed = speed;
+			target_rotational_speed = speed;
+			has_target_rotation = false;
+		}
+
+		/// Returns the current rotational speed of the listener in radians per second.
+		float GetRotationalSpeed() const {
+			return current_rotational_speed;
+		}
+
+		/// Changes the current 2D rotation of the listener in radians.
+		void Rotate(float angle) {
+			std::lock_guard guard(internal::positionlock);
+
+			rotation = normalizeangle(angle);
+			target_rotation = rotation;
+			current_rotational_speed = 0;
+			target_rotational_speed = 0;
+			has_target_rotation = false;
+
+			rotcalc();
+		}
+
+		/// Rotates the listener to the target angle constrained by the maximum rotational speed.
+		/// Takes the shortest angular path.
+		void Rotate(float target, float maxspeed) {
+			std::lock_guard guard(internal::positionlock);
+
+			auto diff = normalizeangle(target - rotation);
+			target_rotational_speed = diff > 0 ? std::abs(maxspeed) : (diff < 0 ? -std::abs(maxspeed) : 0.f);
+			target_rotation = normalizeangle(target);
+			has_target_rotation = true;
+		}
+
+		/// Rotates the listener to the target angle constrained by the maximum rotational speed.
+		/// The listener will accelerate to the target rotational speed based on the rotational acceleration value.
+		/// Updates the rotational acceleration value to the new value.
+		void Rotate(float target, float maxspeed, float accel) {
+			std::lock_guard guard(internal::positionlock);
+
+			rotational_acceleration = accel;
+			Rotate(target, maxspeed);
+		}
+
+		/// Returns the current 2D rotation of the listener in radians.
+		float GetRotation() const {
+			return rotation;
+		}
+
 		/// Changes the orientation of the listener. This function is not cheap and should not be
 		/// used if it can be avoided. In the default orientation Z is up and the listener is facing +
 		/// in the Y axis
@@ -123,40 +175,19 @@ namespace internal {
             return location;
         }
 
-        /// Returns the location of the listener cached at the current audio loop.
-        Geometry::Point3D GetCachedLocation() const {
-            return cached_location;
-        }
-
-        /// Returns the velocity of the listener cached at the current audio loop.
-        Geometry::Point3D GetCachedVelocity() const {
-            return cached_velocity;
-        }
-
-        /// Returns the location of the listener cached at the previous audio loop.
-        Geometry::Point3D GetPreviousLocation() const {
-            return previous_location;
-        }
-
-        /// Returns the velocity of the listener cached at the previous audio loop.
-        Geometry::Point3D GetPreviousVelocity() const {
-            return previous_velocity;
-        }
-
     private:
-        /// Moves the current cached values to previous and caches the live location and velocity.
-        /// Should be called by the audio loop once per loop while holding the position lock.
-        void cache() {
-            previous_location = cached_location;
-            previous_velocity = cached_velocity;
-            cached_location   = location;
-            cached_velocity   = current_velocity;
+        static float normalizeangle(float angle) {
+            angle = std::fmod(angle + PI, 2.f * PI);
+            if(angle < 0)
+                angle += 2.f * PI;
+            return angle - PI;
         }
 
-        void progress(unsigned timepassed) {
+        /// Advances the listener by the given time in seconds.
+        void progress(double seconds) {
             auto velocity_delta = target_velocity - current_velocity;
             auto delta_length = velocity_delta.Distance();
-            auto max_change = acceleration * float(timepassed) / 1000;
+            auto max_change = acceleration * float(seconds);
             if(acceleration <= 0 || delta_length <= max_change)
                 current_velocity = target_velocity;
             else
@@ -164,7 +195,7 @@ namespace internal {
 
             auto location = GetLocation();
             auto remaining = target_location - location;
-            auto step = current_velocity * float(timepassed) / 1000;
+            auto step = current_velocity * float(seconds);
             if(has_target_location && step.Distance() > 0 && remaining * step >= step * step) {
                 Move(target_location);
                 current_velocity = {};
@@ -173,10 +204,33 @@ namespace internal {
             }
             else
                 Move(location + step);
+
+            auto rot_delta = target_rotational_speed - current_rotational_speed;
+            auto rot_max_change = rotational_acceleration * float(seconds);
+            if(rotational_acceleration <= 0 || std::abs(rot_delta) <= rot_max_change)
+                current_rotational_speed = target_rotational_speed;
+            else
+                current_rotational_speed += rot_delta > 0 ? rot_max_change : -rot_max_change;
+
+            auto rot_remaining = normalizeangle(target_rotation - rotation);
+            auto rot_step = current_rotational_speed * float(seconds);
+            if(has_target_rotation && std::abs(rot_step) > 0 &&
+               ((rot_remaining >= 0 && rot_step >= rot_remaining) || (rot_remaining <= 0 && rot_step <= rot_remaining))) {
+                rotation = target_rotation;
+                current_rotational_speed = 0;
+                target_rotational_speed = 0;
+                has_target_rotation = false;
+                rotcalc();
+            }
+            else if(rot_step != 0) {
+                rotation = normalizeangle(rotation + rot_step);
+                rotcalc();
+            }
         }
 
         void poscalc();
         void orientcalc();
+        void rotcalc();
         
         Geometry::Point3D location    = {0, 0, 0};
 		Geometry::Point3D orientation = {0, 1, 0};
@@ -188,12 +242,14 @@ namespace internal {
         Geometry::Point3D target_location = {0, 0, 0};
         bool has_target_location = false;
 
-        // Snapshots taken by the audio loop; previous is from the loop before the current one.
-        Geometry::Point3D cached_location   = {0, 0, 0};
-        Geometry::Point3D cached_velocity   = {0, 0, 0};
-        Geometry::Point3D previous_location = {0, 0, 0};
-        Geometry::Point3D previous_velocity = {0, 0, 0};
+        float rotation = 0;
+        float current_rotational_speed = 0;
+        float rotational_acceleration = 0; // 0 means instant speed change. Otherwise this is the change in speed per second.
+        float target_rotational_speed = 0;
+        float target_rotation = 0;
+        bool has_target_rotation = false;
         
+        Geometry::Transform3D world_transform;
         Geometry::Transform3D transform;
         Geometry::Transform3D invtransform;
         

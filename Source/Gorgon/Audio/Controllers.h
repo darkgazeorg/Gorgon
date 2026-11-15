@@ -135,8 +135,8 @@ namespace internal {
         virtual void datachanged() { }
         
 
-        /// Override this function to update the controller's state over time.
-        virtual void progress(unsigned timepassed) { }
+        /// Override this function to update the controller's state over time. Time passed is in seconds.
+        virtual void progress(double seconds) { }
 
     private:
         float volume   = 1;
