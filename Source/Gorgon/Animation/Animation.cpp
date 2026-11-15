@@ -25,7 +25,7 @@ namespace Gorgon :: Animation {
 
     Governor *Governor::active = nullptr;
 
-    Governor::Governor(Governor &&other) : controllers(std::move(other.controllers)) {
+    Governor::Governor(Governor &&other) : controllers(std::move(other.controllers)), timemultiplier(other.timemultiplier) {
         for(auto &c : controllers)
             c.governor = this;
 
@@ -43,6 +43,7 @@ namespace Gorgon :: Animation {
             for(auto &c : controllers)
                 c.governor = nullptr;
             controllers = std::move(other.controllers);
+            timemultiplier = other.timemultiplier;
             for(auto &c : controllers)
                 c.governor = this;
 

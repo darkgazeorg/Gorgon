@@ -122,6 +122,31 @@ namespace Gorgon :: Audio {
 
         virtual ControllerType Type() const override { return ControllerType::AdvancedPositional; }
 
+        /// Returns the target location of the sound source.
+        Geometry::Point3D GetTargetLocation() const {
+            return target_location;
+        }
+
+        /// Returns the target velocity of the sound source.
+        Geometry::Point3D GetTargetVelocity() const {
+            return target_velocity;
+        }
+
+        /// Returns the acceleration of the sound source in units per second squared.
+        float GetAcceleration() const {
+            return acceleration;
+        }
+
+        /// Returns whether the sound source is moving toward a target location.
+        bool HasTargetLocation() const {
+            return has_target_location;
+        }
+
+        /// Returns whether the sound source is currently moving.
+        bool IsMoving() const {
+            return has_target_location || current_velocity.Distance() > 0;
+        }
+
     private:
         /// Moves the current cached values to previous and caches the location and velocity of this
         /// source relative to the listener. Velocity is relative to the listener's velocity. Both

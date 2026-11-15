@@ -45,13 +45,23 @@ namespace Gorgon {
             friend class ControllerBase;
         public:
             Governor() = default;
-            Governor(const Governor &) : controllers() { }
+            Governor(const Governor &other) : controllers(), timemultiplier(other.timemultiplier) { }
             Governor(Governor &&other);
-            Governor &operator=(const Governor &) { return *this; }
+            Governor &operator=(const Governor &other) { timemultiplier = other.timemultiplier; return *this; }
             Governor &operator=(Governor &&other);
 
             /// Destroys this governor. If it is the active governor, default governor will be activated.
             virtual ~Governor();
+
+            /// Sets the time multiplier for animations governed by this governor (default 1.0).
+            void SetTimeMultiplier(float value) {
+                timemultiplier = value;
+            }
+
+            /// Returns the time multiplier for animations governed by this governor.
+            float GetTimeMultiplier() const {
+                return timemultiplier;
+            }
             
             /// Activates this governor, replacing current one.
             virtual void Activate() {
@@ -92,6 +102,7 @@ namespace Gorgon {
         private:
             static Governor *active;
             Containers::Collection<ControllerBase> controllers;
+            float timemultiplier = 1.f;
         };
 
 		/// Controllers are required to progress animations

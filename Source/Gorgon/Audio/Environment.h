@@ -175,6 +175,66 @@ namespace internal {
             return location;
         }
 
+        /// Returns the world forward orientation vector of the listener.
+        Geometry::Point3D GetOrientation() const {
+            return orientation;
+        }
+
+        /// Returns the world up vector of the listener.
+        Geometry::Point3D GetUp() const {
+            return up;
+        }
+
+        /// Returns the target location of the listener.
+        Geometry::Point3D GetTargetLocation() const {
+            return target_location;
+        }
+
+        /// Returns the target velocity of the listener.
+        Geometry::Point3D GetTargetVelocity() const {
+            return target_velocity;
+        }
+
+        /// Returns the acceleration of the listener in units per second squared.
+        float GetAcceleration() const {
+            return acceleration;
+        }
+
+        /// Returns whether the listener is moving toward a target location.
+        bool HasTargetLocation() const {
+            return has_target_location;
+        }
+
+        /// Returns whether the listener is currently moving.
+        bool IsMoving() const {
+            return has_target_location || current_velocity.Distance() > 0;
+        }
+
+        /// Returns the target 2D rotation of the listener in radians.
+        float GetTargetRotation() const {
+            return target_rotation;
+        }
+
+        /// Returns the target rotational speed of the listener in radians per second.
+        float GetTargetRotationalSpeed() const {
+            return target_rotational_speed;
+        }
+
+        /// Returns the rotational acceleration of the listener in radians per second squared.
+        float GetRotationalAcceleration() const {
+            return rotational_acceleration;
+        }
+
+        /// Returns whether the listener is rotating toward a target angle.
+        bool HasTargetRotation() const {
+            return has_target_rotation;
+        }
+
+        /// Returns whether the listener is currently rotating.
+        bool IsRotating() const {
+            return has_target_rotation || current_rotational_speed != 0;
+        }
+
     private:
         static float normalizeangle(float angle) {
             angle = std::fmod(angle + PI, 2.f * PI);
@@ -271,10 +331,55 @@ namespace internal {
         Environment() : listener(*this) {
             init();
         }
+
+        /// Sets the number of world units per meter.
+        void SetUnitsPerMeter(float value) {
+            unitspermeter = value;
+        }
+
+        /// Returns the number of world units per meter.
+        float GetUnitsPerMeter() const {
+            return unitspermeter;
+        }
+
+        /// Sets the speed of sound in world units per second.
+        void SetSpeedOfSound(float value) {
+            speedofsound = value;
+        }
+
+        /// Returns the speed of sound in world units per second.
+        float GetSpeedOfSound() const {
+            return speedofsound;
+        }
+
+        /// Sets the reference recording distance in world units.
+        void SetRecordingDistance(float value) {
+            recordingdistance = value;
+        }
+
+        /// Returns the reference recording distance in world units.
+        float GetRecordingDistance() const {
+            return recordingdistance;
+        }
         
         /// Changes the attunation factor, higher values will attunate sound more, causing a faster fall off.
         void SetAttuniationFactor(float value) {
             attuniationfactor=value;
+        }
+
+        /// Returns the attenuation factor.
+        float GetAttuniationFactor() const {
+            return attuniationfactor;
+        }
+
+        /// Sets the maximum audible distance in world units.
+        void SetMaxDistance(float value) {
+            maxdistance = value;
+        }
+
+        /// Returns the maximum audible distance in world units.
+        float GetMaxDistance() const {
+            return maxdistance;
         }
         
         /// Changes the radius of the head of listener.
@@ -283,10 +388,30 @@ namespace internal {
             
             listener.poscalc();
         }
+
+        /// Returns the radius of the head of listener.
+        float GetHeadRadius() const {
+            return headradius;
+        }
+
+        /// Sets the HRTF perimeter distance used for cross-ear travel.
+        void SetHRTFDistance(float value) {
+            hrtfdistance = value;
+        }
+
+        /// Returns the HRTF perimeter distance used for cross-ear travel.
+        float GetHRTFDistance() const {
+            return hrtfdistance;
+        }
         
         /// Changes the percent of sound not blocked by the head. This calculation might change in time.
         void SetNonBlocked(float value) {
             nonblocked = value;
+        }
+
+        /// Returns the percent of sound not blocked by the head.
+        float GetNonBlocked() const {
+            return nonblocked;
         }
         
         /// Changes the difference of hearing direction cause by the auricles.
@@ -295,6 +420,11 @@ namespace internal {
             
             left  = { std::cos(PI-auricleangle), -std::sin(PI-auricleangle), 0};
             right = { std::cos(   auricleangle), -std::sin(   auricleangle), 0};
+        }
+
+        /// Returns the difference of hearing direction caused by the auricles in radians.
+        float GetAuricleAngle() const {
+            return auricleangle;
         }
         
         /// Sets the real world location of the speakers.
@@ -305,6 +435,24 @@ namespace internal {
             speaker_locations[index] = value;
             
             init();
+        }
+
+        /// Returns the real world location of the specified speaker.
+        Geometry::Point3D GetSpeakerLocation(int index) const {
+            if(index<0 || index>=4)
+                throw std::runtime_error("There are 4 speakers that can be configured");
+
+            return speaker_locations[index];
+        }
+
+        /// Sets the simulation microstep duration in seconds (default 0.002s = 2ms).
+        void SetMicrostepDuration(double seconds) {
+            microstepduration = seconds;
+        }
+
+        /// Returns the simulation microstep duration in seconds.
+        double GetMicrostepDuration() const {
+            return microstepduration;
         }
         
         /// Returns the current listener object
@@ -329,6 +477,8 @@ namespace internal {
         float attuniationfactor  = 0.1f;    //Higher values will attenuation more
         
         float maxdistance        = 200.f;   //units
+
+        double microstepduration = 0.002;   //seconds (2ms)
         
         float nonblocked         = 0.2f;    //amount of sound that is not blocked by head
         
