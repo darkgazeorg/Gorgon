@@ -9,6 +9,7 @@ set(ManualTests
 	Gscript
 	Generic
 	Audio
+	PositionalAudio
 	PDParser
 	Scene
 	Window
