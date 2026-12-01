@@ -167,6 +167,11 @@ namespace WindowManager {
     
     /// Xinerama extension to query physical monitors, this is for legacy systems
     extern bool xinerama;
+
+    /// XKB extension availability, event base, and current active keyboard group
+    extern bool xkb;
+    extern int xkb_event_base;
+    extern int xkb_group;
     
 
     ///@{ waits for specific events

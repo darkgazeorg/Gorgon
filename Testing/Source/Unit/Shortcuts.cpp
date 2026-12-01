@@ -16,9 +16,13 @@
 #endif
 #include <Gorgon/UI.h>
 
+#include <cstdlib>
+
 #if defined(LINUX)
-#include <X11/Xlib.h>
-#undef None
+#include <Gorgon/WindowManager/X11/X11.h>
+constexpr int X11_KeyPress = KeyPress;
+constexpr int X11_KeyRelease = KeyRelease;
+constexpr int X11_MappingNotify = MappingNotify;
 #undef KeyPress
 #undef KeyRelease
 #undef FocusIn
@@ -221,12 +225,20 @@ public:
     void render() override { }
 };
 
-TEST_CASE("Window and Scene Scoping", "[Shortcuts]") {
+static void ensureGorgonInitialized() {
+    static bool initialized = false;
+    if(!initialized) {
 #if defined(LINUX)
-    XSetErrorHandler(&suppressXError);
+        XSetErrorHandler(&suppressXError);
 #endif
-    Initialize("ShortcutsWindowTest");
-    UI::Initialize();
+        Initialize("ShortcutsWindowTest");
+        UI::Initialize();
+        initialized = true;
+    }
+}
+
+TEST_CASE("Window and Scene Scoping", "[Shortcuts]") {
+    ensureGorgonInitialized();
 
     SceneManager manager({200, 200}, "ShortcutsManager");
 
@@ -439,4 +451,52 @@ TEST_CASE("OpenRGB Multi-Zone and Mode Settings", "[OpenRGB]") {
     Devices::OpenRGB::RestoreAll();
 }
 #endif
+
+TEST_CASE("Keyboard LayoutChangedEvent", "[Keyboard][Shortcuts]") {
+    int count = 0;
+    auto token = Keyboard::LayoutChangedEvent.Register([&]() {
+        count++;
+    });
+
+    Keyboard::LayoutChangedEvent();
+    REQUIRE(count == 1);
+
+    Keyboard::LayoutChangedEvent.Unregister(token);
+    Keyboard::LayoutChangedEvent();
+    REQUIRE(count == 1);
+
+#if defined(LINUX)
+    if(const char *disp = std::getenv("DISPLAY"); disp && disp[0] != '\0') {
+        ensureGorgonInitialized();
+        Gorgon::Window win({100, 100}, "LayoutChangedTestWin", "LayoutChangedTestWin", false, false);
+
+        if(WindowManager::display) {
+            auto *wdata = WindowManager::internal::getdata(win);
+            REQUIRE(wdata != nullptr);
+            REQUIRE(wdata->handle != 0);
+
+            int x11_count = 0;
+            auto xtoken = Keyboard::LayoutChangedEvent.Register([&]() {
+                x11_count++;
+            });
+
+            XEvent ev{};
+            ev.xmapping.type = X11_MappingNotify;
+            ev.xmapping.display = WindowManager::display;
+            ev.xmapping.window = wdata->handle;
+            ev.xmapping.request = MappingKeyboard;
+            ev.xmapping.first_keycode = 8;
+            ev.xmapping.count = 248;
+
+            XSendEvent(WindowManager::display, wdata->handle, False, 0, &ev);
+            XSync(WindowManager::display, False);
+
+            win.processmessages();
+            REQUIRE(x11_count == 1);
+
+            Keyboard::LayoutChangedEvent.Unregister(xtoken);
+        }
+    }
+#endif
+}
 

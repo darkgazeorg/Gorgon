@@ -628,6 +628,16 @@ int main() {
         return false;
     });
 
+    // React to live OS keyboard layout / group changes
+    auto layoutToken = Gorgon::Input::Keyboard::LayoutChangedEvent.Register([&]() {
+        std::string sampleKey = Keycodes::GetName(Keycodes::OSTransport + 34);
+        std::string msg = "Keyboard layout changed";
+        if(!sampleKey.empty() && sampleKey != "\xEF\xBF\xBD")
+            msg += " (key 34 -> " + sampleKey + ")";
+        statusLbl.SetText("Status: " + msg + ".");
+        std::cout << "[Layout] " << msg << "\n";
+    });
+
     std::cout << "========================================================\n"
               << " Gorgon OpenRGB & Shortcut Keys Interactive Guide Running\n"
               << "========================================================\n"
@@ -641,5 +651,6 @@ int main() {
               << " Press Escape or click Exit to quit.\n";
 
     window.Run();
+    Gorgon::Input::Keyboard::LayoutChangedEvent.Unregister(layoutToken);
     return 0;
 }

@@ -34,6 +34,11 @@ namespace Gorgon :: WindowManager {
     
     /// Xinerama extension to query physical monitors, this is for legacy systems
     bool xinerama = false;
+
+    /// XKB extension availability, event base, and current active keyboard group
+    bool xkb = false;
+    int xkb_event_base = 0;
+    int xkb_group = 0;
     
     ///@{ X11 atoms for various data identifiers
     Atom XA_CLIPBOARD;
@@ -192,6 +197,21 @@ namespace Gorgon :: WindowManager {
         
         xinerama=(bool)XineramaQueryExtension(display, &eventbase, &errorbase);
         xinerama=xinerama && (bool)XineramaIsActive(display);
+
+        int xkb_opcode = 0, xkb_error = 0;
+        int xkb_major = XkbMajorVersion, xkb_minor = XkbMinorVersion;
+        xkb = (bool)XkbQueryExtension(display, &xkb_opcode, &xkb_event_base, &xkb_error, &xkb_major, &xkb_minor);
+        if(xkb) {
+            XkbSelectEvents(display, XkbUseCoreKbd,
+                XkbNewKeyboardNotifyMask | XkbMapNotifyMask,
+                XkbNewKeyboardNotifyMask | XkbMapNotifyMask);
+            XkbSelectEventDetails(display, XkbUseCoreKbd, XkbStateNotify,
+                XkbGroupStateMask, XkbGroupStateMask);
+            XkbStateRec state{};
+            if(XkbGetState(display, XkbUseCoreKbd, &state) == Success) {
+                xkb_group = state.group;
+            }
+        }
         
         Monitor::Refresh(true);
         

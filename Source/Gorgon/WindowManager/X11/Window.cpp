@@ -6,6 +6,7 @@
 #include "../../Graphics/Layer.h"
 #include "X11Keysym.h"
 #include <X11/cursorfont.h>
+#include <X11/XKBlib.h>
 
 namespace Gorgon { namespace WindowManager {
 
@@ -657,6 +658,8 @@ namespace internal {
         if(cursorover)
             mouse_location();
 
+        bool layout_changed = false;
+
         while(XEventsQueued(WindowManager::display, QueuedAfterReading)) {
             XNextEvent(WindowManager::display, &event);
             // KeySym key;
@@ -787,11 +790,44 @@ namespace internal {
                     WindowManager::handleinputevent(event, *this);
                     
                     break;
+
+                case MappingNotify:
+                    if(event.xmapping.request == MappingKeyboard || event.xmapping.request == MappingModifier) {
+                        XRefreshKeyboardMapping(&event.xmapping);
+                        layout_changed = true;
+                    }
+                    break;
                     
                 default:
+                    if(WindowManager::xkb && event.type == WindowManager::xkb_event_base) {
+                        auto &xkbev = reinterpret_cast<XkbEvent &>(event);
+                        if(xkbev.any.xkb_type == XkbNewKeyboardNotify) {
+                            XkbStateRec state{};
+                            if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &state) == Success)
+                                WindowManager::xkb_group = state.group;
+                            layout_changed = true;
+                        }
+                        else if(xkbev.any.xkb_type == XkbMapNotify) {
+                            XkbRefreshKeyboardMapping(&xkbev.map);
+                            XkbStateRec state{};
+                            if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &state) == Success)
+                                WindowManager::xkb_group = state.group;
+                            layout_changed = true;
+                        }
+                        else if(xkbev.any.xkb_type == XkbStateNotify) {
+                            if(xkbev.state.group != WindowManager::xkb_group) {
+                                WindowManager::xkb_group = xkbev.state.group;
+                                layout_changed = true;
+                            }
+                        }
+                    }
                     //std::cout<<xeventname(event)<<std::endl;
                     break;
             }
+        }
+
+        if(layout_changed) {
+            Input::Keyboard::LayoutChangedEvent();
         }
     }
 

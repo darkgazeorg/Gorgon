@@ -1017,22 +1017,12 @@ namespace {
 
                 int hit = HitTestKey(pt);
                 selectedLed = hit;
+                UpdateSelectedKeyLabel();
                 if(selectedLed >= 0) {
-                    const auto &leds = kb.GetLEDs();
-                    std::string name = (selectedLed < (int)leds.size()) ? leds[selectedLed].name : ("LED #" + std::to_string(selectedLed));
-                    std::string osLbl = kb.GetKeyLabel(selectedLed);
-                    if(!osLbl.empty() && name != ("Key: " + osLbl))
-                        selectedKeyLbl.SetText("Selected: " + osLbl + " [" + name + "] (#" + std::to_string(selectedLed) + ")");
-                    else
-                        selectedKeyLbl.SetText("Selected: " + name + " (#" + std::to_string(selectedLed) + ")");
-
                     auto col = kb.GetLEDColor(selectedLed);
                     updatingPicker = true;
                     colorPicker = Graphics::RGBAf(col);
                     updatingPicker = false;
-                }
-                else {
-                    selectedKeyLbl.SetText("Selected Key: None (click any key above)");
                 }
                 RedrawKeyboard();
             });
@@ -1286,6 +1276,29 @@ namespace {
                 }
             }
             return -1;
+        }
+
+        void UpdateSelectedKeyLabel() {
+            if(selectedLed >= 0) {
+                const auto &leds = kb.GetLEDs();
+                std::string name = (selectedLed < (int)leds.size()) ? leds[selectedLed].name : ("LED #" + std::to_string(selectedLed));
+                std::string osLbl = kb.GetKeyLabel(selectedLed);
+                if(!osLbl.empty() && name != ("Key: " + osLbl))
+                    selectedKeyLbl.SetText("Selected: " + osLbl + " [" + name + "] (#" + std::to_string(selectedLed) + ")");
+                else
+                    selectedKeyLbl.SetText("Selected: " + name + " (#" + std::to_string(selectedLed) + ")");
+            }
+            else {
+                selectedKeyLbl.SetText("Selected Key: None (click any key above)");
+            }
+        }
+
+        void RefreshLayout() {
+            keyBoxes = BuildKeyboardKeyBoxes(kb);
+            if(selectedLed >= 0)
+                UpdateSelectedKeyLabel();
+            if(kb.IsDirectMode())
+                RedrawKeyboard();
         }
 
         void RedrawKeyboard() {
@@ -2452,6 +2465,7 @@ int main() {
     std::vector<std::unique_ptr<Widgets::MarkdownLabel>> infoLabels;
     std::vector<std::unique_ptr<KeyboardTabState>> kbStates;
     std::vector<std::unique_ptr<MultiZoneDeviceTabState>> devStates;
+    EventToken layoutChangedToken = 0;
 
     auto devices   = OpenRGB::GetDevices();
     auto keyboards = OpenRGB::GetKeyboards();
@@ -2509,9 +2523,19 @@ int main() {
                     st->RedrawDevice();
             }
         });
+
+        // Refresh keycap labels and redraw immediately when the OS keyboard layout or group changes
+        layoutChangedToken = Input::Keyboard::LayoutChangedEvent.Register([&]() {
+            for(auto &st : kbStates) {
+                st->RefreshLayout();
+            }
+        });
     }
 
     wind.Run();
+
+    if(layoutChangedToken)
+        Input::Keyboard::LayoutChangedEvent.Unregister(layoutChangedToken);
 
     OpenRGB::Shutdown(bool(restoreOnExitChk));
     return 0;

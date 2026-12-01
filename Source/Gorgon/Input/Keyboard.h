@@ -311,4 +311,7 @@ namespace Keyboard {
 
 	/// Current keyboard modifier, this is a global value.
 	extern Modifier CurrentModifier;
+
+	/// Fired when the system keyboard layout or active layout group changes.
+	extern Event<> LayoutChangedEvent;
 } }

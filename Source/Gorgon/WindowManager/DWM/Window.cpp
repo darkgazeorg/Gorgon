@@ -90,6 +90,10 @@ namespace internal {
 			parent->MovedEvent();
 			break;
 
+		case WM_INPUTLANGCHANGE:
+			Input::Keyboard::LayoutChangedEvent();
+			break;
+
 
 		case WM_SIZE:
 		{
