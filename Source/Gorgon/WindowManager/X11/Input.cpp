@@ -108,7 +108,7 @@ namespace Gorgon :: WindowManager {
     
     Input::Keyboard::Key mapx11key(KeySym key, unsigned int keycode) {
         if(key == 'i') {
-            int keycount;
+            int keycount = 0;
             
             KeySym *keys = XGetKeyboardMapping(WindowManager::display,
                 keycode,
@@ -116,11 +116,14 @@ namespace Gorgon :: WindowManager {
                 &keycount
             );
             
-            if(keycount < 2) return 'I';
+            if(!keys) return 'I';
+            if(keycount < 2) {
+                XFree(keys);
+                return 'I';
+            }
             
-            KeySym keysym;
-            
-            keysym = keys[1]; //capital key
+            KeySym keysym = keys[1]; //capital key
+            XFree(keys);
             
             if(keysym != 'I')
                 return keycode + Input::Keyboard::Keycodes::OSTransport;
