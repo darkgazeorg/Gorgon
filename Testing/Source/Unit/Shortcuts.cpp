@@ -575,5 +575,103 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
     REQUIRE(preview_events[6] == std::pair<Key, float>{Keycodes::S, 0.0f});
     REQUIRE(preview_events[7] == std::pair<Key, float>{Keycodes::Control, 0.0f});
 }
+
+TEST_CASE("X11 XIM/XIC CharacterEvent, AllowCharEvent, and Shortcuts Integration", "[Keyboard][Shortcuts]") {
+    if(const char *disp = std::getenv("DISPLAY"); !disp || disp[0] == '\0')
+        return;
+
+    ensureGorgonInitialized();
+    Gorgon::Window win({100, 100}, "XICTestWin", "XICTestWin", false, false);
+    REQUIRE(WindowManager::display != nullptr);
+
+    auto *wdata = WindowManager::internal::getdata(win);
+    REQUIRE(wdata != nullptr);
+    REQUIRE(wdata->handle != 0);
+
+    Keyboard::CurrentModifier = Keyboard::Modifier::None;
+
+    std::vector<Keyboard::Char> chars;
+    win.CharacterEvent.Register([&](Keyboard::Char c) {
+        chars.push_back(c);
+        return true;
+    });
+
+    bool consume_key = false;
+    bool allow_char = false;
+    win.KeyEvent.Register([&](Key k, float state) {
+        if(state > 0.0f && k == Keycodes::A && consume_key) {
+            AllowCharEvent = allow_char;
+            return true;
+        }
+        return false;
+    });
+
+    int ctrl_s_count = 0;
+    int s_preview_press = 0;
+    win.KeyPreviewEvent.Register([&](Key k, float state) {
+        if(k == Keycodes::S && state > 0.0f)
+            s_preview_press++;
+    });
+    win.Shortcuts.Set(Keycodes::S, Keyboard::Modifier::Ctrl, [&]() {
+        ctrl_s_count++;
+    });
+
+    auto sendKey = [&](int type, KeySym sym, unsigned int state, ::Time t) {
+        KeyCode kc = XKeysymToKeycode(WindowManager::display, sym);
+        REQUIRE(kc != 0);
+        XEvent ev{};
+        ev.xkey.type = type;
+        ev.xkey.display = WindowManager::display;
+        ev.xkey.window = wdata->handle;
+        ev.xkey.root = DefaultRootWindow(WindowManager::display);
+        ev.xkey.time = t;
+        ev.xkey.keycode = kc;
+        ev.xkey.state = state;
+        ev.xkey.same_screen = True;
+        XSendEvent(WindowManager::display, wdata->handle, False,
+                   type == X11_KeyPress ? KeyPressMask : KeyReleaseMask, &ev);
+    };
+
+    // 1. Plain printable 'a' emits CharacterEvent('a') via XIC / Xutf8LookupString
+    sendKey(X11_KeyPress, XK_a, 0, 2000);
+    sendKey(X11_KeyRelease, XK_a, 0, 2001);
+    XSync(WindowManager::display, False);
+    win.processmessages();
+    REQUIRE(chars == std::vector<Keyboard::Char>{'a'});
+
+    // 2. Consuming KeyEvent blocks CharacterEvent
+    chars.clear();
+    consume_key = true;
+    allow_char = false;
+    sendKey(X11_KeyPress, XK_a, 0, 2002);
+    sendKey(X11_KeyRelease, XK_a, 0, 2003);
+    XSync(WindowManager::display, False);
+    win.processmessages();
+    REQUIRE(chars.empty());
+
+    // 3. Setting AllowCharEvent = true allows CharacterEvent even when KeyEvent returns true
+    allow_char = true;
+    sendKey(X11_KeyPress, XK_a, 0, 2004);
+    sendKey(X11_KeyRelease, XK_a, 0, 2005);
+    XSync(WindowManager::display, False);
+    win.processmessages();
+    REQUIRE(chars == std::vector<Keyboard::Char>{'a'});
+    consume_key = false;
+    allow_char = false;
+
+    // 4. Ctrl + S fires Shortcut & KeyPreviewEvent, emits no 's' char, and clears modifier on release
+    chars.clear();
+    sendKey(X11_KeyPress, XK_Control_L, 0, 2006);
+    sendKey(X11_KeyPress, XK_s, ControlMask, 2007);
+    sendKey(X11_KeyRelease, XK_s, ControlMask, 2008);
+    sendKey(X11_KeyRelease, XK_Control_L, ControlMask, 2009);
+    XSync(WindowManager::display, False);
+    win.processmessages();
+
+    REQUIRE(ctrl_s_count == 1);
+    REQUIRE(s_preview_press == 1);
+    REQUIRE(chars.empty());
+    REQUIRE(Keyboard::CurrentModifier == Keyboard::Modifier::None);
+}
 #endif
 

@@ -13,6 +13,9 @@
 
 #include "X11Keysym.h"
 #include <limits.h>
+#include <clocale>
+#include <cctype>
+#include <cstring>
 
 #undef None
 
@@ -22,6 +25,9 @@ namespace Gorgon :: WindowManager {
     /// @cond INTERNAL
     /// X11 display information
     Display *display = nullptr;
+
+    /// X11 input method
+    XIM xim = nullptr;
     
     /// Depends on monitor, might be moved
     Visual  *visual  = nullptr;
@@ -132,9 +138,28 @@ namespace Gorgon :: WindowManager {
     /// @endcond
     
     void init() {
+        // Configure LC_CTYPE only (keep LC_NUMERIC at "C" so decimal formatting/parsing never breaks).
+        // Upgrade "C"/"POSIX" or Turkish single-byte CTYPE (where tolower('I') != 'i') to UTF-8.
+        const char *ctype = std::setlocale(LC_CTYPE, "");
+        if(!ctype || std::strcmp(ctype, "C") == 0 || std::strcmp(ctype, "POSIX") == 0 ||
+           std::tolower(static_cast<unsigned char>('I')) != 'i') {
+            if(!std::setlocale(LC_CTYPE, "C.UTF-8"))
+                std::setlocale(LC_CTYPE, "en_US.UTF-8");
+        }
+
         //get display
         display = XOpenDisplay(NULL);
         visual = XDefaultVisualOfScreen(DefaultScreenOfDisplay(display));
+
+        if(XSupportsLocale()) {
+            if(!XSetLocaleModifiers(""))
+                XSetLocaleModifiers("@im=none");
+            xim = XOpenIM(display, nullptr, nullptr, nullptr);
+            if(!xim) {
+                XSetLocaleModifiers("@im=none");
+                xim = XOpenIM(display, nullptr, nullptr, nullptr);
+            }
+        }
         
         //query atoms
         XA_PRIMARY  =XInternAtom(display, "PRIMARY", False);

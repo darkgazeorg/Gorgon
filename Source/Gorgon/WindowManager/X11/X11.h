@@ -39,6 +39,7 @@ namespace internal {
         Geometry::Point moveto;
         bool ismapped=false;
         GLXContext context=0;
+        XIC xic = nullptr;
         bool focused = false;
         Geometry::Point ppoint = {std::numeric_limits<int>::min(), std::numeric_limits<int>::min()};
         
@@ -155,6 +156,9 @@ namespace WindowManager {
     
     /// X11 display information
     extern Display *display;
+
+    /// X11 input method
+    extern XIM xim;
     
     /// Depends on monitor, might be moved
     extern Visual  *visual;
