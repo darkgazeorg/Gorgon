@@ -1,5 +1,6 @@
 #include "X11.h"
 #include "X11Keysym.h"
+#include <X11/XKBlib.h>
 
 
 long keysym2ucs(KeySym keysym)
@@ -43,33 +44,64 @@ long keysym2ucs(KeySym keysym)
 }
 
 namespace Gorgon :: WindowManager {
-    
+
+    namespace {
+        int currentxkbgroup() {
+            if(WindowManager::display && WindowManager::xkb) {
+                XkbStateRec state{};
+                if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &state) == Success) {
+                    WindowManager::xkb_group = state.group;
+                    return state.group;
+                }
+                return WindowManager::xkb_group;
+            }
+            return 0;
+        }
+
+        KeySym lookupkeysym(KeyCode kc, int group, bool shifted = false) {
+            if(!WindowManager::display || kc == 0)
+                return NoSymbol;
+
+            if(WindowManager::xkb) {
+                unsigned int mods_rtrn = 0;
+                KeySym sym = NoSymbol;
+                if(XkbLookupKeySym(WindowManager::display, kc, XkbBuildCoreState(shifted ? ShiftMask : 0, group & 0x3), &mods_rtrn, &sym))
+                    return sym;
+                return NoSymbol;
+            }
+
+            int keycount = 0;
+            KeySym *keys = XGetKeyboardMapping(WindowManager::display, kc, 1, &keycount);
+            if(!keys)
+                return NoSymbol;
+
+            KeySym sym = NoSymbol;
+            int idx = shifted ? 1 : 0;
+            if(keycount > idx)
+                sym = keys[idx];
+            XFree(keys);
+            return sym;
+        }
+    }
 
     std::string osgetkeyname(Input::Keyboard::Key key) {
-        int keycount;
-        
-        KeySym *keys = XGetKeyboardMapping(display,
-            key,
-            1,
-            &keycount
-        );
-        
-        if(keycount < 1 || !keys) return "";
-        
-        KeySym keysym = keys[0];
+        int group = currentxkbgroup();
+        KeySym keysym = lookupkeysym((KeyCode)key, group, false);
+        if(keysym == NoSymbol)
+            return "";
+
         // Use the shifted (capital) keysym only when the unshifted keysym is a letter
         // (e.g. 'ı' -> 'I', 'i' -> 'İ', 'ğ' -> 'Ğ', 'ü' -> 'Ü', 'ş' -> 'Ş', 'ö' -> 'Ö', 'ç' -> 'Ç'),
         // while keeping the primary unshifted symbol for punctuation keys (',', '.', '*', '-', '"', '<').
-        if(keycount > 1 && keys[1] != NoSymbol) {
-            Char u0 = keysym2ucs(keys[0]);
+        KeySym shifted = lookupkeysym((KeyCode)key, group, true);
+        if(shifted != NoSymbol && shifted != keysym) {
+            Char u0 = keysym2ucs(keysym);
             if((u0 >= 'a' && u0 <= 'z') || u0 > 0x7f) {
-                Char u1 = keysym2ucs(keys[1]);
+                Char u1 = keysym2ucs(shifted);
                 if(u1 != 0xfffd && u1 > 0x20)
-                    keysym = keys[1];
+                    keysym = shifted;
             }
         }
-        
-        XFree(keys);
         
         std::string ret;
         Char c = keysym2ucs(keysym);
@@ -106,26 +138,11 @@ namespace Gorgon :: WindowManager {
         }
     }
     
-    Input::Keyboard::Key mapx11key(KeySym key, unsigned int keycode) {
+    Input::Keyboard::Key mapx11key(KeySym key, unsigned int keycode, int group) {
         if(key == 'i') {
-            int keycount = 0;
-            
-            KeySym *keys = XGetKeyboardMapping(WindowManager::display,
-                keycode,
-                1,
-                &keycount
-            );
-            
-            if(!keys) return 'I';
-            if(keycount < 2) {
-                XFree(keys);
-                return 'I';
-            }
-            
-            KeySym keysym = keys[1]; //capital key
-            XFree(keys);
-            
-            if(keysym != 'I')
+            int g = (group >= 0) ? group : currentxkbgroup();
+            KeySym keysym = lookupkeysym((KeyCode)keycode, g, true);
+            if(keysym != NoSymbol && keysym != 'I')
                 return keycode + Input::Keyboard::Keycodes::OSTransport;
         }
         
@@ -277,15 +294,13 @@ namespace Gorgon :: WindowManager {
     namespace {
         bool isaltgrheld(const Gorgon::internal::windowdata *data) {
             if(!data) return false;
+            int group = currentxkbgroup();
             for(auto stored : data->pressed) {
                 KeyCode kc = (stored < 256) ? (KeyCode)stored : XKeysymToKeycode(WindowManager::display, stored);
                 if(kc != 0) {
-                    int keycount = 0;
-                    if(KeySym *ks = XGetKeyboardMapping(WindowManager::display, kc, 1, &keycount)) {
-                        bool is_altgr = (keycount >= 1 && (ks[0] == XK_ISO_Level3_Shift || ks[0] == XK_Mode_switch));
-                        XFree(ks);
-                        if(is_altgr) return true;
-                    }
+                    KeySym ks0 = lookupkeysym(kc, group, false);
+                    if(ks0 == XK_ISO_Level3_Shift || ks0 == XK_Mode_switch)
+                        return true;
                 }
             }
             return false;
@@ -304,16 +319,12 @@ namespace Gorgon :: WindowManager {
 
         void syncaltmodifier(const Gorgon::internal::windowdata *data) {
             if(!data) return;
+            int group = currentxkbgroup();
             for(auto stored : data->pressed) {
                 KeyCode kc = (stored < 256) ? (KeyCode)stored : XKeysymToKeycode(WindowManager::display, stored);
                 if(kc != 0) {
-                    int keycount = 0;
-                    KeySym ks0 = NoSymbol;
-                    if(KeySym *ks = XGetKeyboardMapping(WindowManager::display, kc, 1, &keycount)) {
-                        if(keycount >= 1) ks0 = ks[0];
-                        XFree(ks);
-                    }
-                    auto k = mapx11key(ks0, kc);
+                    KeySym ks0 = lookupkeysym(kc, group, false);
+                    auto k = mapx11key(ks0, kc, group);
                     if(k == Input::Keyboard::Keycodes::Alt || k == Input::Keyboard::Keycodes::RAlt) {
                         Input::Keyboard::CurrentModifier.Add(Input::Keyboard::Modifier::Alt);
                         return;
@@ -326,25 +337,15 @@ namespace Gorgon :: WindowManager {
     void assertkeys(Window &wind, Gorgon::internal::windowdata *data) {
         char keys[32];
         XQueryKeymap(WindowManager::display, keys);
+        int group = currentxkbgroup();
         
         for(auto it=data->pressed.begin(); it!=data->pressed.end();) {
             auto stored = *it;
             // stored is either an X11 hardware KeyCode (< 256) or a legacy KeySym
             KeyCode kc = (stored < 256) ? (KeyCode)stored : XKeysymToKeycode(WindowManager::display, stored);
             if(kc == 0 || (keys[kc >> 3] & (1 << (kc & 7))) == 0) {
-                int keycount = 0;
-                KeySym key = NoSymbol;
-                if(kc != 0) {
-                    if(KeySym *ks = XGetKeyboardMapping(WindowManager::display, kc, 1, &keycount)) {
-                        if(keycount >= 1)
-                            key = ks[0];
-                        XFree(ks);
-                    }
-                }
-                else {
-                    key = stored;
-                }
-                auto ggekey = mapx11key(key, kc);
+                KeySym key = (kc != 0) ? lookupkeysym(kc, group, false) : (KeySym)stored;
+                auto ggekey = mapx11key(key, kc, group);
                 
                 it = data->pressed.erase(it);
                 
@@ -370,12 +371,13 @@ namespace Gorgon :: WindowManager {
     }
         
     void handlekeypressevent(XEvent event, Window &wind) { 
-        auto key=XLookupKeysym(&event.xkey,0);
+        int group = WindowManager::xkb ? XkbGroupForCoreState(event.xkey.state) : 0;
+        auto key = lookupkeysym((KeyCode)event.xkey.keycode, group, false);
         auto data = WindowManager::internal::getdata(wind);
         
         data->pressed.insert(event.xkey.keycode);
         
-        auto ggekey = WindowManager::mapx11key(key, event.xkey.keycode);
+        auto ggekey = WindowManager::mapx11key(key, event.xkey.keycode, group);
         Input::Keyboard::CurrentModifier.Add(ggekey);
 
         // Preview event is broadcast to all preview listeners on press
@@ -401,10 +403,11 @@ namespace Gorgon :: WindowManager {
     }
     
     void handlekeyreleaseevent(XEvent event, Window &wind) {
-        auto key=XLookupKeysym(&event.xkey,0);
+        int group = WindowManager::xkb ? XkbGroupForCoreState(event.xkey.state) : 0;
+        auto key = lookupkeysym((KeyCode)event.xkey.keycode, group, false);
         auto data = WindowManager::internal::getdata(wind);
             
-        auto ggekey = WindowManager::mapx11key(key, event.xkey.keycode);
+        auto ggekey = WindowManager::mapx11key(key, event.xkey.keycode, group);
             
         if(XEventsQueued(WindowManager::display, QueuedAfterReading)) {
             XEvent nextevent;

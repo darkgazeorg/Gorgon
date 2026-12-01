@@ -145,7 +145,7 @@ namespace WindowManager {
     
     Input::Mouse::Button buttonfromx11(unsigned btn);
     
-    Input::Keyboard::Key mapx11key(KeySym key, unsigned int keycode);
+    Input::Keyboard::Key mapx11key(KeySym key, unsigned int keycode, int group = -1);
     
     void assertkeys(Window &wind, Gorgon::internal::windowdata *data);
     

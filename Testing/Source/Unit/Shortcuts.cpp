@@ -20,6 +20,7 @@
 
 #if defined(LINUX)
 #include <Gorgon/WindowManager/X11/X11.h>
+#include <X11/keysym.h>
 constexpr int X11_KeyPress = KeyPress;
 constexpr int X11_KeyRelease = KeyRelease;
 constexpr int X11_MappingNotify = MappingNotify;
@@ -499,4 +500,80 @@ TEST_CASE("Keyboard LayoutChangedEvent", "[Keyboard][Shortcuts]") {
     }
 #endif
 }
+
+#if defined(LINUX)
+TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]") {
+    if(const char *disp = std::getenv("DISPLAY"); !disp || disp[0] == '\0')
+        return;
+
+    ensureGorgonInitialized();
+    Gorgon::Window win({100, 100}, "XKBGroupTestWin", "XKBGroupTestWin", false, false);
+    REQUIRE(WindowManager::display != nullptr);
+
+    auto *wdata = WindowManager::internal::getdata(win);
+    REQUIRE(wdata != nullptr);
+    REQUIRE(wdata->handle != 0);
+
+    REQUIRE(Keycodes::GetName(Keycodes::A) == "A");
+    REQUIRE(Keycodes::GetName(Keycodes::Escape) == "Escape");
+    REQUIRE_FALSE(Keycodes::GetName(Keycodes::OSTransport + 34).empty());
+
+    Keyboard::CurrentModifier = Keyboard::Modifier::None;
+
+    std::vector<std::pair<Key, float>> preview_events;
+    win.KeyPreviewEvent.Register([&](Key k, float state) {
+        preview_events.emplace_back(k, state);
+    });
+
+    int ctrl_s_count = 0;
+    win.Shortcuts.Set(Keycodes::S, Keyboard::Modifier::Ctrl, [&]() {
+        ctrl_s_count++;
+    });
+
+    auto sendKey = [&](int type, KeySym sym, unsigned int state, ::Time t) {
+        KeyCode kc = XKeysymToKeycode(WindowManager::display, sym);
+        REQUIRE(kc != 0);
+        XEvent ev{};
+        ev.xkey.type = type;
+        ev.xkey.display = WindowManager::display;
+        ev.xkey.window = wdata->handle;
+        ev.xkey.root = DefaultRootWindow(WindowManager::display);
+        ev.xkey.time = t;
+        ev.xkey.keycode = kc;
+        ev.xkey.state = state;
+        ev.xkey.same_screen = True;
+        XSendEvent(WindowManager::display, wdata->handle, False,
+                   type == X11_KeyPress ? KeyPressMask : KeyReleaseMask, &ev);
+    };
+
+    constexpr unsigned int Group1State = (1u << 13);
+
+    // 1. Escape in Group 1
+    sendKey(X11_KeyPress, XK_Escape, Group1State, 1000);
+    sendKey(X11_KeyRelease, XK_Escape, Group1State, 1001);
+    // 2. Shift_L in Group 1
+    sendKey(X11_KeyPress, XK_Shift_L, Group1State, 1002);
+    sendKey(X11_KeyRelease, XK_Shift_L, Group1State | ShiftMask, 1003);
+    // 3. Control_L + S in Group 1 -> triggers Ctrl+S shortcut
+    sendKey(X11_KeyPress, XK_Control_L, Group1State, 1004);
+    sendKey(X11_KeyPress, XK_s, Group1State | ControlMask, 1005);
+    sendKey(X11_KeyRelease, XK_s, Group1State | ControlMask, 1006);
+    sendKey(X11_KeyRelease, XK_Control_L, Group1State | ControlMask, 1007);
+
+    XSync(WindowManager::display, False);
+    win.processmessages();
+
+    REQUIRE(ctrl_s_count == 1);
+    REQUIRE(Keyboard::CurrentModifier == Keyboard::Modifier::None);
+    REQUIRE(preview_events.size() == 8);
+    REQUIRE(preview_events[0] == std::pair<Key, float>{Keycodes::Escape, 1.0f});
+    REQUIRE(preview_events[1] == std::pair<Key, float>{Keycodes::Escape, 0.0f});
+    REQUIRE(preview_events[2] == std::pair<Key, float>{Keycodes::Shift, 1.0f});
+    REQUIRE(preview_events[3] == std::pair<Key, float>{Keycodes::Shift, 0.0f});
+    REQUIRE(preview_events[4] == std::pair<Key, float>{Keycodes::Control, 1.0f});
+    REQUIRE(preview_events[5] == std::pair<Key, float>{Keycodes::S, 1.0f});
+    REQUIRE(preview_events[6] == std::pair<Key, float>{Keycodes::S, 0.0f});
+    REQUIRE(preview_events[7] == std::pair<Key, float>{Keycodes::Control, 0.0f});
+}
+#endif
 
