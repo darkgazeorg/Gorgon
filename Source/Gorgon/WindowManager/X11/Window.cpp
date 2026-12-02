@@ -6,8 +6,30 @@
 #include "../../Graphics/Layer.h"
 #include "X11Keysym.h"
 #include <X11/cursorfont.h>
+#include <X11/XKBlib.h>
 
-namespace Gorgon { namespace WindowManager {
+namespace Gorgon {
+
+namespace {
+    void init_window_ic(Gorgon::internal::windowdata *data, unsigned long base_event_mask) {
+        if(!WindowManager::xim || !data || !data->handle)
+            return;
+
+        data->xic = XCreateIC(WindowManager::xim,
+            XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+            XNClientWindow, data->handle,
+            XNFocusWindow, data->handle,
+            nullptr);
+        if(data->xic) {
+            unsigned long fevents = 0;
+            if(XGetICValues(data->xic, XNFilterEvents, &fevents, nullptr) == nullptr && fevents != 0) {
+                XSelectInput(WindowManager::display, data->handle, base_event_mask | fevents);
+            }
+        }
+    }
+}
+
+namespace WindowManager {
 
 namespace internal {
     
@@ -91,6 +113,7 @@ namespace internal {
             0, depth, InputOutput, 
             WindowManager::visual, CWEventMask, &attributes
         );
+        init_window_ic(data, attributes.event_mask);
         
         XClassHint *classhint=XAllocClassHint();
         classhint->res_name=(char*)malloc(name.length()+1);
@@ -195,6 +218,7 @@ namespace internal {
             0, depth, InputOutput, 
             WindowManager::visual, CWEventMask, &attributes
         );
+        init_window_ic(data, attributes.event_mask);
         
         XClassHint *classhint=XAllocClassHint();
         classhint->res_name=(char*)malloc(name.length()+1);
@@ -335,6 +359,11 @@ namespace internal {
         //already closed
         if(data->handle == 0)
             return;
+
+        if(data->xic) {
+            XDestroyIC(data->xic);
+            data->xic = nullptr;
+        }
         
 #ifdef GORGON_GL_VULKAN
         //surface should be destroyed before its window
@@ -679,8 +708,14 @@ namespace internal {
         if(cursorover)
             mouse_location();
 
+        bool layout_changed = false;
+
         while(XEventsQueued(WindowManager::display, QueuedAfterReading)) {
             XNextEvent(WindowManager::display, &event);
+            if(event.type != KeyPress && event.type != KeyRelease) {
+                if(XFilterEvent(&event, 0))
+                    continue;
+            }
             // KeySym key;
             //std::cout<<"XEV: "<<xeventname(event)<<std::endl;
             
@@ -766,6 +801,8 @@ namespace internal {
                     break;
                     
                 case FocusIn: {
+                    if(data->xic)
+                        XSetICFocus(data->xic);
                     WindowManager::assertkeys(*this, data);
                     
                     if(event.xfocus.mode == NotifyNormal) {
@@ -778,6 +815,8 @@ namespace internal {
                 break;
                     
                 case FocusOut: {
+                    if(data->xic)
+                        XUnsetICFocus(data->xic);
                     if(data->focused) {
                         LostFocusEvent();
                         data->focused = false;
@@ -809,11 +848,44 @@ namespace internal {
                     WindowManager::handleinputevent(event, *this);
                     
                     break;
+
+                case MappingNotify:
+                    if(event.xmapping.request == MappingKeyboard || event.xmapping.request == MappingModifier) {
+                        XRefreshKeyboardMapping(&event.xmapping);
+                        layout_changed = true;
+                    }
+                    break;
                     
                 default:
+                    if(WindowManager::xkb && event.type == WindowManager::xkb_event_base) {
+                        auto &xkbev = reinterpret_cast<XkbEvent &>(event);
+                        if(xkbev.any.xkb_type == XkbNewKeyboardNotify) {
+                            XkbStateRec state{};
+                            if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &state) == Success)
+                                WindowManager::xkb_group = state.group;
+                            layout_changed = true;
+                        }
+                        else if(xkbev.any.xkb_type == XkbMapNotify) {
+                            XkbRefreshKeyboardMapping(&xkbev.map);
+                            XkbStateRec state{};
+                            if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &state) == Success)
+                                WindowManager::xkb_group = state.group;
+                            layout_changed = true;
+                        }
+                        else if(xkbev.any.xkb_type == XkbStateNotify) {
+                            if(xkbev.state.group != WindowManager::xkb_group) {
+                                WindowManager::xkb_group = xkbev.state.group;
+                                layout_changed = true;
+                            }
+                        }
+                    }
                     //std::cout<<xeventname(event)<<std::endl;
                     break;
             }
+        }
+
+        if(layout_changed) {
+            Input::Keyboard::LayoutChangedEvent();
         }
     }
 
