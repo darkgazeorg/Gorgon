@@ -106,6 +106,7 @@ namespace Gorgon :: Devices :: OpenRGB {
         int  matrix_zone = -1;
         std::unordered_map<int, std::vector<int>> keymap;
         std::unordered_map<int, Input::Key> led_to_key;
+        std::unordered_map<int, int> led_to_scancode;
 
         // Per-context layers (state_mtx)
         DeviceLayer global_layer;
@@ -369,6 +370,89 @@ namespace Gorgon :: Devices :: OpenRGB {
         // Key name mapping
         // ---------------------------------------------------------
 
+        struct PhysicalKeyDef {
+            int keycode;
+            bool map_ostransport;
+            std::vector<std::string> leds;
+        };
+
+        /// Physical hardware scancodes (X11 evdev keycodes / Windows Set-1 scancodes) for printable LEDs.
+        /// Used by GetKeyLabel() so alphabetic, numeric, and punctuation keycaps follow the active OS layout
+        /// independently of logical shortcut key bindings.
+        const std::vector<PhysicalKeyDef> &PhysicalScancodes() {
+            static const std::vector<PhysicalKeyDef> table = []() {
+                std::vector<PhysicalKeyDef> v;
+                auto add = [&](int linux_x11_kc, int win_scancode, bool map_ostransport, std::vector<std::string> leds) {
+#ifdef WIN32
+                    int sc = win_scancode;
+#else
+                    int sc = linux_x11_kc;
+#endif
+                    v.push_back({sc, map_ostransport, std::move(leds)});
+                };
+
+                // Number row
+                add(49, 0x29, true,  {"`", "backtick", "grave", "tilde", "~", "section"});
+                add(10, 0x02, false, {"1"});
+                add(11, 0x03, false, {"2"});
+                add(12, 0x04, false, {"3"});
+                add(13, 0x05, false, {"4"});
+                add(14, 0x06, false, {"5"});
+                add(15, 0x07, false, {"6"});
+                add(16, 0x08, false, {"7"});
+                add(17, 0x09, false, {"8"});
+                add(18, 0x0A, false, {"9"});
+                add(19, 0x0B, false, {"0"});
+                add(20, 0x0C, true,  {"-", "minus", "hyphen", "oemminus"});
+                add(21, 0x0D, true,  {"=", "equals", "equal", "plus", "oemplus"});
+
+                // QWERTY row
+                add(24, 0x10, false, {"q"});
+                add(25, 0x11, false, {"w"});
+                add(26, 0x12, false, {"e"});
+                add(27, 0x13, false, {"r"});
+                add(28, 0x14, false, {"t"});
+                add(29, 0x15, false, {"y"});
+                add(30, 0x16, false, {"u"});
+                add(31, 0x17, true,  {"i"});
+                add(32, 0x18, false, {"o"});
+                add(33, 0x19, false, {"p"});
+                add(34, 0x1A, true,  {"[", "leftbracket", "openbracket"});
+                add(35, 0x1B, true,  {"]", "rightbracket", "closebracket"});
+
+                // Home row
+                add(38, 0x1E, false, {"a"});
+                add(39, 0x1F, false, {"s"});
+                add(40, 0x20, false, {"d"});
+                add(41, 0x21, false, {"f"});
+                add(42, 0x22, false, {"g"});
+                add(43, 0x23, false, {"h"});
+                add(44, 0x24, false, {"j"});
+                add(45, 0x25, false, {"k"});
+                add(46, 0x26, false, {"l"});
+                add(47, 0x27, true,  {";", "semicolon", "colon"});
+                add(48, 0x28, true,  {"'", "quote", "apostrophe", "singlequote"});
+                add(51, 0x2B, true,  {"#", "pound", "hash", "numbersign", "\\", "backslash", "ansibackslash", "\\(ansi)"});
+
+                // Bottom row
+                add(94, 0x56, true,  {"\\(iso)", "isobackslash", "<", "less", "nonusbackslash"});
+                add(52, 0x2C, false, {"z"});
+                add(53, 0x2D, false, {"x"});
+                add(54, 0x2E, false, {"c"});
+                add(55, 0x2F, false, {"v"});
+                add(56, 0x30, false, {"b"});
+                add(57, 0x31, false, {"n"});
+                add(58, 0x32, false, {"m"});
+                add(59, 0x33, true,  {",", "comma"});
+                add(60, 0x34, true,  {".", "period", "dot"});
+                add(61, 0x35, true,  {"/", "forwardslash", "slash", "?"});
+
+                return v;
+            }();
+
+            return table;
+        }
+
         /// Candidate (normalized) LED names for every Gorgon key
         const std::map<int, std::vector<std::string>> &KeyNames() {
             static const std::map<int, std::vector<std::string>> names = []() {
@@ -428,45 +512,12 @@ namespace Gorgon :: Devices :: OpenRGB {
                 m[K::Right] = {"rightarrow", "right"};
                 m[K::Down]  = {"downarrow", "down"};
 
-                // Hardware scancode / OSTransport mappings for international & punctuation keys.
-                // OpenRGB names physical LEDs after US-ANSI / UK-ISO keycaps (`[`, `]`, `;`, `'`, `#`, `\ (ISO)`, etc.),
-                // whereas Gorgon's input system reports `OSTransport + hardware_scancode` for layout-specific keys
+                // Register hardware scancode / OSTransport mappings for international & punctuation keys
                 // (e.g., Turkish Ğ, Ü, Ş, İ, Ö, Ç, *, -, ", <, and dotless ı).
-                auto add_scancode = [&](int linux_x11_kc, int win_scancode, std::vector<std::string> leds) {
-#ifdef WIN32
-                    int sc = win_scancode;
-#else
-                    int sc = linux_x11_kc;
-#endif
-                    m[K::OSTransport + sc] = std::move(leds);
-                };
-
-                // Top row left of '1' (` / " / OEM_3)
-                add_scancode(49, 0x29, {"`", "backtick", "grave", "tilde", "~", "section"});
-                // Top row right of '0' (- / * / OEM_MINUS)
-                add_scancode(20, 0x0C, {"-", "minus", "hyphen", "oemminus"});
-                // Top row left of Backspace (= / - / OEM_PLUS)
-                add_scancode(21, 0x0D, {"=", "equals", "equal", "plus", "oemplus"});
-                // QWERTY row 'I' physical position (on Turkish layouts unshifted 'ı' sends OSTransport + 31 / 0x17)
-                add_scancode(31, 0x17, {"i"});
-                // QWERTY row right of 'P' ([ / Ğ / OEM_4)
-                add_scancode(34, 0x1A, {"[", "leftbracket", "openbracket"});
-                // QWERTY row second right of 'P' (] / Ü / OEM_6)
-                add_scancode(35, 0x1B, {"]", "rightbracket", "closebracket"});
-                // Home row right of 'L' (; / Ş / OEM_1)
-                add_scancode(47, 0x27, {";", "semicolon", "colon"});
-                // Home row second right of 'L' (' / İ / OEM_7)
-                add_scancode(48, 0x28, {"'", "quote", "apostrophe", "singlequote"});
-                // ISO key next to Enter or ANSI backslash above Enter (# / , / \ / OEM_5 / OEM_2)
-                add_scancode(51, 0x2B, {"#", "pound", "hash", "numbersign", "\\", "backslash", "ansibackslash", "\\(ansi)"});
-                // ISO key between Left Shift and Z (\ (ISO) / < > | / OEM_102)
-                add_scancode(94, 0x56, {"\\(iso)", "isobackslash", "<", "less", "nonusbackslash"});
-                // Bottom row right of 'M' (, / Ö / OEM_COMMA)
-                add_scancode(59, 0x33, {",", "comma"});
-                // Bottom row second right of 'M' (. / Ç / OEM_PERIOD)
-                add_scancode(60, 0x34, {".", "period", "dot"});
-                // Bottom row left of Right Shift (/ / . / OEM_2)
-                add_scancode(61, 0x35, {"/", "forwardslash", "slash", "?"});
+                for(const auto &pk : PhysicalScancodes()) {
+                    if(pk.map_ostransport)
+                        m[K::OSTransport + pk.keycode] = pk.leds;
+                }
 
                 return m;
             }();
@@ -1767,6 +1818,21 @@ namespace Gorgon :: Devices :: OpenRGB {
                                 // where keycode 31 ('ı' / 'I') is mapped to both 'I' and OSTransport+31
                                 if(d->led_to_key.find(led_idx) == d->led_to_key.end() || p.first >= K::OSTransport)
                                     d->led_to_key[led_idx] = p.first;
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                // Store physical hardware keycodes separately from logical shortcut keys so GetKeyLabel()
+                // resolves printable keycaps (including A-Z and 0-9) under the active OS layout.
+                for(const auto &pk : PhysicalScancodes()) {
+                    for(const auto &cand : pk.leds) {
+                        auto it = byname.find(cand);
+                        if(it != byname.end()) {
+                            for(int led_idx : it->second) {
+                                if(d->led_to_scancode.find(led_idx) == d->led_to_scancode.end())
+                                    d->led_to_scancode[led_idx] = pk.keycode;
                             }
                             break;
                         }
@@ -3633,6 +3699,13 @@ namespace Gorgon :: Devices :: OpenRGB {
     std::string KeyboardDevice::GetKeyLabel(int led_index) const {
         if(led_index < 0 || led_index >= (int)impl->leds.size())
             return "";
+
+        auto sc_it = impl->led_to_scancode.find(led_index);
+        if(sc_it != impl->led_to_scancode.end()) {
+            std::string os_name = Input::Keyboard::Keycodes::GetName(Input::Keyboard::Keycodes::OSTransport + sc_it->second);
+            if(!os_name.empty() && os_name != "\xEF\xBF\xBD")
+                return os_name;
+        }
 
         auto it = impl->led_to_key.find(led_index);
         if(it != impl->led_to_key.end()) {

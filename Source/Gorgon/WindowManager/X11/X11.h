@@ -52,8 +52,14 @@ namespace internal {
         bool focused = false;
         Geometry::Point ppoint = {std::numeric_limits<int>::min(), std::numeric_limits<int>::min()};
         
+        struct pressedkey {
+            Input::Key key = 0;
+            bool altgr = false;
+        };
+
         std::map<Input::Key, ConsumableEvent<Window, Input::Key, bool>::Token> handlers;
-        std::set<KeySym> pressed;
+        std::map<KeyCode, pressedkey> pressed;
+        std::set<KeyCode> filtered_pressed;
         
         struct xdnddata {
             bool filelist = false;

@@ -50,10 +50,8 @@ namespace Gorgon :: WindowManager {
         int currentxkbgroup() {
             if(WindowManager::display && WindowManager::xkb) {
                 XkbStateRec state{};
-                if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &state) == Success) {
-                    WindowManager::xkb_group = state.group;
+                if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &state) == Success)
                     return state.group;
-                }
                 return WindowManager::xkb_group;
             }
             return 0;
@@ -295,14 +293,9 @@ namespace Gorgon :: WindowManager {
     namespace {
         bool isaltgrheld(const Gorgon::internal::windowdata *data) {
             if(!data) return false;
-            int group = currentxkbgroup();
-            for(auto stored : data->pressed) {
-                KeyCode kc = (stored < 256) ? (KeyCode)stored : XKeysymToKeycode(WindowManager::display, stored);
-                if(kc != 0) {
-                    KeySym ks0 = lookupkeysym(kc, group, false);
-                    if(ks0 == XK_ISO_Level3_Shift || ks0 == XK_Mode_switch)
-                        return true;
-                }
+            for(const auto &kv : data->pressed) {
+                if(kv.second.altgr)
+                    return true;
             }
             return false;
         }
@@ -374,9 +367,6 @@ namespace Gorgon :: WindowManager {
 
         void emit_keypress_chars(XEvent &event, Gorgon::internal::windowdata *data, Window &wind) {
             if(data && data->xic) {
-                if(XFilterEvent(&event, data->handle))
-                    return;
-
                 char stack_buf[64];
                 std::vector<char> dyn_buf;
                 char *buf = stack_buf;
@@ -412,17 +402,29 @@ namespace Gorgon :: WindowManager {
 
         void syncaltmodifier(const Gorgon::internal::windowdata *data) {
             if(!data) return;
-            int group = currentxkbgroup();
-            for(auto stored : data->pressed) {
-                KeyCode kc = (stored < 256) ? (KeyCode)stored : XKeysymToKeycode(WindowManager::display, stored);
-                if(kc != 0) {
-                    KeySym ks0 = lookupkeysym(kc, group, false);
-                    auto k = mapx11key(ks0, kc, group);
-                    if(k == Input::Keyboard::Keycodes::Alt || k == Input::Keyboard::Keycodes::RAlt) {
-                        Input::Keyboard::CurrentModifier.Add(Input::Keyboard::Modifier::Alt);
-                        return;
-                    }
+            for(const auto &kv : data->pressed) {
+                auto k = kv.second.key;
+                if(k == Input::Keyboard::Keycodes::Alt || k == Input::Keyboard::Keycodes::RAlt) {
+                    Input::Keyboard::CurrentModifier.Add(Input::Keyboard::Modifier::Alt);
+                    return;
                 }
+            }
+        }
+
+        void dispatch_keyrelease(Window &wind, Gorgon::internal::windowdata *data, Input::Keyboard::Key ggekey) {
+            Input::Keyboard::CurrentModifier.Remove(ggekey);
+            if(ggekey == Input::Keyboard::Keycodes::Alt || ggekey == Input::Keyboard::Keycodes::RAlt)
+                syncaltmodifier(data);
+
+            // Preview event is broadcast to all preview listeners on release
+            wind.KeyPreviewEvent(ggekey, 0.0f);
+
+            if(data->handlers.count(ggekey) > 0 && data->handlers[ggekey] != wind.KeyEvent.EmptyToken) {
+                wind.KeyEvent.FireFor(data->handlers[ggekey], ggekey, 0.f);
+                data->handlers[ggekey] = wind.KeyEvent.EmptyToken;
+            }
+            else {
+                wind.KeyEvent(ggekey, 0.f);
             }
         }
     }
@@ -430,32 +432,21 @@ namespace Gorgon :: WindowManager {
     void assertkeys(Window &wind, Gorgon::internal::windowdata *data) {
         char keys[32];
         XQueryKeymap(WindowManager::display, keys);
-        int group = currentxkbgroup();
-        
-        for(auto it=data->pressed.begin(); it!=data->pressed.end();) {
-            auto stored = *it;
-            // stored is either an X11 hardware KeyCode (< 256) or a legacy KeySym
-            KeyCode kc = (stored < 256) ? (KeyCode)stored : XKeysymToKeycode(WindowManager::display, stored);
-            if(kc == 0 || (keys[kc >> 3] & (1 << (kc & 7))) == 0) {
-                KeySym key = (kc != 0) ? lookupkeysym(kc, group, false) : (KeySym)stored;
-                auto ggekey = mapx11key(key, kc, group);
-                
-                it = data->pressed.erase(it);
-                
-                //modifiers
-                Input::Keyboard::CurrentModifier.Remove(ggekey);
-                if(ggekey == Input::Keyboard::Keycodes::Alt || ggekey == Input::Keyboard::Keycodes::RAlt)
-                    syncaltmodifier(data);
-                
-                wind.KeyPreviewEvent(ggekey, 0.f);
 
-                if(data->handlers.count(ggekey)>0 && data->handlers[ggekey] != wind.KeyEvent.EmptyToken) {
-                    wind.KeyEvent.FireFor(data->handlers[ggekey], ggekey, 0.f);
-                    data->handlers[ggekey] = wind.KeyEvent.EmptyToken;
-                }
-                else {
-                    wind.KeyEvent(ggekey, 0.f);
-                }
+        for(auto it = data->filtered_pressed.begin(); it != data->filtered_pressed.end();) {
+            KeyCode kc = *it;
+            if(kc == 0 || (keys[kc >> 3] & (1 << (kc & 7))) == 0)
+                it = data->filtered_pressed.erase(it);
+            else
+                ++it;
+        }
+
+        for(auto it = data->pressed.begin(); it != data->pressed.end();) {
+            KeyCode kc = it->first;
+            if(kc == 0 || (keys[kc >> 3] & (1 << (kc & 7))) == 0) {
+                auto ggekey = it->second.key;
+                it = data->pressed.erase(it);
+                dispatch_keyrelease(wind, data, ggekey);
             }
             else {
                 ++it;
@@ -465,20 +456,32 @@ namespace Gorgon :: WindowManager {
         
     void handlekeypressevent(XEvent event, Window &wind) { 
         auto data = WindowManager::internal::getdata(wind);
+        KeyCode orig_kc = static_cast<KeyCode>(event.xkey.keycode);
 
-        // Synthetic composed KeyPress emitted by XIM (keycode == 0) carries only characters.
+        if(data && data->xic && XFilterEvent(&event, data->handle)) {
+            if(orig_kc != 0)
+                data->filtered_pressed.insert(orig_kc);
+            return;
+        }
+
+        // Synthetic or XIM-rewritten composed KeyPress (keycode == 0) carries only characters.
         if(event.xkey.keycode == 0) {
+            if(orig_kc != 0)
+                data->filtered_pressed.insert(orig_kc);
             if(canproducechar(data))
                 emit_keypress_chars(event, data, wind);
             return;
         }
 
+        KeyCode kc = orig_kc;
+        data->filtered_pressed.erase(kc);
+
         int group = WindowManager::xkb ? XkbGroupForCoreState(event.xkey.state) : 0;
-        auto key = lookupkeysym((KeyCode)event.xkey.keycode, group, false);
-        
-        data->pressed.insert(event.xkey.keycode);
-        
-        auto ggekey = WindowManager::mapx11key(key, event.xkey.keycode, group);
+        auto key = lookupkeysym(kc, group, false);
+        auto ggekey = WindowManager::mapx11key(key, kc, group);
+        bool is_altgr = (key == XK_ISO_Level3_Shift || key == XK_Mode_switch);
+        data->pressed[kc] = {ggekey, is_altgr};
+
         Input::Keyboard::CurrentModifier.Add(ggekey);
 
         // Preview event is broadcast to all preview listeners on press
@@ -508,12 +511,9 @@ namespace Gorgon :: WindowManager {
         if(event.xkey.keycode == 0)
             return;
 
-        int group = WindowManager::xkb ? XkbGroupForCoreState(event.xkey.state) : 0;
-        auto key = lookupkeysym((KeyCode)event.xkey.keycode, group, false);
+        KeyCode kc = static_cast<KeyCode>(event.xkey.keycode);
         auto data = WindowManager::internal::getdata(wind);
-            
-        auto ggekey = WindowManager::mapx11key(key, event.xkey.keycode, group);
-            
+
         if(XEventsQueued(WindowManager::display, QueuedAfterReading)) {
             XEvent nextevent;
             XPeekEvent(WindowManager::display, &nextevent);
@@ -522,6 +522,29 @@ namespace Gorgon :: WindowManager {
                 nextevent.xkey.keycode == event.xkey.keycode
             ) {
                 XNextEvent(WindowManager::display, &nextevent);
+
+                if(data && data->xic && XFilterEvent(&nextevent, data->handle))
+                    return;
+
+                if(nextevent.xkey.keycode == 0) {
+                    if(canproducechar(data))
+                        emit_keypress_chars(nextevent, data, wind);
+                    return;
+                }
+
+                auto pit = data->pressed.find(kc);
+                if(pit == data->pressed.end() && data->filtered_pressed.count(kc) > 0)
+                    return;
+
+                Input::Keyboard::Key ggekey = 0;
+                if(pit != data->pressed.end()) {
+                    ggekey = pit->second.key;
+                }
+                else {
+                    int group = WindowManager::xkb ? XkbGroupForCoreState(event.xkey.state) : 0;
+                    auto key = lookupkeysym(kc, group, false);
+                    ggekey = WindowManager::mapx11key(key, kc, group);
+                }
 
                 if(data->handlers.count(ggekey)>0 && data->handlers[ggekey] != wind.KeyEvent.EmptyToken) {
                     //if keypress handled, key will not be repeated.
@@ -535,27 +558,25 @@ namespace Gorgon :: WindowManager {
             }
         }
 
-        if(data->xic)
-            XFilterEvent(&event, data->handle);
-        
-        data->pressed.erase(event.xkey.keycode);
-        
-        //modifiers
-        Input::Keyboard::CurrentModifier.Remove(ggekey);
-        if(ggekey == Input::Keyboard::Keycodes::Alt || ggekey == Input::Keyboard::Keycodes::RAlt)
-            syncaltmodifier(data);
+        bool filtered = false;
+        if(data && data->xic)
+            filtered = (XFilterEvent(&event, data->handle) != False);
 
-        // Preview event is broadcast to all preview listeners on release
-        wind.KeyPreviewEvent(ggekey, 0.0f);
-        
-        if(data->handlers.count(ggekey)>0 && data->handlers[ggekey] != wind.KeyEvent.EmptyToken) {
-            wind.KeyEvent.FireFor(data->handlers[ggekey], ggekey, 0.f);
-            data->handlers[ggekey] = wind.KeyEvent.EmptyToken;
+        auto pit = data->pressed.find(kc);
+        if(pit != data->pressed.end()) {
+            auto ggekey = pit->second.key;
+            data->pressed.erase(pit);
+            dispatch_keyrelease(wind, data, ggekey);
+            return;
         }
-        else {
-            wind.KeyEvent(ggekey, 0.f);
-        }
-                
+
+        if(data->filtered_pressed.erase(kc) > 0 || filtered)
+            return;
+
+        int group = WindowManager::xkb ? XkbGroupForCoreState(event.xkey.state) : 0;
+        auto key = lookupkeysym(kc, group, false);
+        auto ggekey = WindowManager::mapx11key(key, kc, group);
+        dispatch_keyrelease(wind, data, ggekey);
     }
     
     void handlebuttonpressevent(XEvent event, Window &wind) {

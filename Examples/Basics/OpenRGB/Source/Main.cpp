@@ -630,10 +630,13 @@ int main() {
 
     // React to live OS keyboard layout / group changes
     auto layoutToken = Gorgon::Input::Keyboard::LayoutChangedEvent.Register([&]() {
-        std::string sampleKey = Keycodes::GetName(Keycodes::OSTransport + 34);
+        std::string sample29 = Keycodes::GetName(Keycodes::OSTransport + 29);
+        std::string sample34 = Keycodes::GetName(Keycodes::OSTransport + 34);
         std::string msg = "Keyboard layout changed";
-        if(!sampleKey.empty() && sampleKey != "\xEF\xBF\xBD")
-            msg += " (key 34 -> " + sampleKey + ")";
+        if((!sample29.empty() && sample29 != "\xEF\xBF\xBD") ||
+           (!sample34.empty() && sample34 != "\xEF\xBF\xBD")) {
+            msg += " (key 29 -> " + sample29 + ", key 34 -> " + sample34 + ")";
+        }
         statusLbl.SetText("Status: " + msg + ".");
         std::cout << "[Layout] " << msg << "\n";
     });
