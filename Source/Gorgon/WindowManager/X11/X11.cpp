@@ -13,6 +13,9 @@
 
 #include "X11Keysym.h"
 #include <limits.h>
+#include <clocale>
+#include <cctype>
+#include <cstring>
 
 #undef None
 
@@ -22,6 +25,9 @@ namespace Gorgon :: WindowManager {
     /// @cond INTERNAL
     /// X11 display information
     Display *display = nullptr;
+
+    /// X11 input method
+    XIM xim = nullptr;
     
     /// Depends on monitor, might be moved
     Visual  *visual  = nullptr;
@@ -34,6 +40,11 @@ namespace Gorgon :: WindowManager {
     
     /// Xinerama extension to query physical monitors, this is for legacy systems
     bool xinerama = false;
+
+    /// XKB extension availability, event base, and current active keyboard group
+    bool xkb = false;
+    int xkb_event_base = 0;
+    int xkb_group = 0;
     
     ///@{ X11 atoms for various data identifiers
     Atom XA_CLIPBOARD;
@@ -135,9 +146,28 @@ namespace Gorgon :: WindowManager {
     /// @endcond
     
     void init() {
+        // Configure LC_CTYPE only (keep LC_NUMERIC at "C" so decimal formatting/parsing never breaks).
+        // Upgrade "C"/"POSIX" or Turkish single-byte CTYPE (where tolower('I') != 'i') to UTF-8.
+        const char *ctype = std::setlocale(LC_CTYPE, "");
+        if(!ctype || std::strcmp(ctype, "C") == 0 || std::strcmp(ctype, "POSIX") == 0 ||
+           std::tolower(static_cast<unsigned char>('I')) != 'i') {
+            if(!std::setlocale(LC_CTYPE, "C.UTF-8"))
+                std::setlocale(LC_CTYPE, "en_US.UTF-8");
+        }
+
         //get display
         display = XOpenDisplay(NULL);
         visual = XDefaultVisualOfScreen(DefaultScreenOfDisplay(display));
+
+        if(XSupportsLocale()) {
+            if(!XSetLocaleModifiers(""))
+                XSetLocaleModifiers("@im=none");
+            xim = XOpenIM(display, nullptr, nullptr, nullptr);
+            if(!xim) {
+                XSetLocaleModifiers("@im=none");
+                xim = XOpenIM(display, nullptr, nullptr, nullptr);
+            }
+        }
         
         //query atoms
         XA_PRIMARY  =XInternAtom(display, "PRIMARY", False);
@@ -200,6 +230,21 @@ namespace Gorgon :: WindowManager {
         
         xinerama=(bool)XineramaQueryExtension(display, &eventbase, &errorbase);
         xinerama=xinerama && (bool)XineramaIsActive(display);
+
+        int xkb_opcode = 0, xkb_error = 0;
+        int xkb_major = XkbMajorVersion, xkb_minor = XkbMinorVersion;
+        xkb = (bool)XkbQueryExtension(display, &xkb_opcode, &xkb_event_base, &xkb_error, &xkb_major, &xkb_minor);
+        if(xkb) {
+            XkbSelectEvents(display, XkbUseCoreKbd,
+                XkbNewKeyboardNotifyMask | XkbMapNotifyMask,
+                XkbNewKeyboardNotifyMask | XkbMapNotifyMask);
+            XkbSelectEventDetails(display, XkbUseCoreKbd, XkbStateNotify,
+                XkbGroupStateMask, XkbGroupStateMask);
+            XkbStateRec state{};
+            if(XkbGetState(display, XkbUseCoreKbd, &state) == Success) {
+                xkb_group = state.group;
+            }
+        }
         
         Monitor::Refresh(true);
         

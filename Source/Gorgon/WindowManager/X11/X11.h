@@ -48,11 +48,18 @@ namespace internal {
 #else
         GLXContext context=0;
 #endif
+        XIC xic = nullptr;
         bool focused = false;
         Geometry::Point ppoint = {std::numeric_limits<int>::min(), std::numeric_limits<int>::min()};
         
+        struct pressedkey {
+            Input::Key key = 0;
+            bool altgr = false;
+        };
+
         std::map<Input::Key, ConsumableEvent<Window, Input::Key, bool>::Token> handlers;
-        std::set<KeySym> pressed;
+        std::map<KeyCode, pressedkey> pressed;
+        std::set<KeyCode> filtered_pressed;
         
         struct xdnddata {
             bool filelist = false;
@@ -154,7 +161,7 @@ namespace WindowManager {
     
     Input::Mouse::Button buttonfromx11(unsigned btn);
     
-    Input::Keyboard::Key mapx11key(KeySym key, unsigned int keycode);
+    Input::Keyboard::Key mapx11key(KeySym key, unsigned int keycode, int group = -1);
     
     void assertkeys(Window &wind, Gorgon::internal::windowdata *data);
     
@@ -164,6 +171,9 @@ namespace WindowManager {
     
     /// X11 display information
     extern Display *display;
+
+    /// X11 input method
+    extern XIM xim;
     
     /// Depends on monitor, might be moved
     extern Visual  *visual;
@@ -176,6 +186,11 @@ namespace WindowManager {
     
     /// Xinerama extension to query physical monitors, this is for legacy systems
     extern bool xinerama;
+
+    /// XKB extension availability, event base, and current active keyboard group
+    extern bool xkb;
+    extern int xkb_event_base;
+    extern int xkb_group;
     
 
     ///@{ waits for specific events
