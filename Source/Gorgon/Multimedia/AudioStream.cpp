@@ -17,10 +17,6 @@
 
 namespace Gorgon { 
     
-namespace Audio :: internal {
-    extern std::mutex ControllerMtx;
-}
-    
 namespace Multimedia {
     
 namespace internal {
@@ -433,7 +429,7 @@ namespace internal {
     void AudioStream::loadbuffer(bufferdata &buffer, unsigned long startoff) {
         auto loaded = streamer->LoadData(startoff, buffer.buffer);
         
-        std::lock_guard<std::mutex> g(Audio::internal::ControllerMtx);
+        std::lock_guard g(Audio::internal::audiosync);
         
         buffer.beg = startoff;
         

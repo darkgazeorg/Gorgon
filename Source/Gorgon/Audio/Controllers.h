@@ -2,16 +2,38 @@
 
 #include "Source.h"
 
-#include "../Containers/Collection.h"
-
-#include <mutex>
+#include <atomic>
+#include <cstdint>
+#include <limits>
+#include <vector>
 
 namespace Gorgon :: Audio {
-    
+
 namespace internal {
-    
+
     class Loop;
-    
+
+    enum class SlotState : uint8_t {
+        Free,
+        Active,
+        PendingDelete
+    };
+
+    template<class Data_>
+    struct ControllerPool {
+        static constexpr std::size_t InitialCapacity = 64;
+
+        ControllerPool() {
+            data.reserve(InitialCapacity);
+            freelist.reserve(InitialCapacity);
+        }
+
+        std::vector<Data_>    data;
+        std::vector<uint32_t> freelist;
+    };
+
+    extern std::atomic<bool> pools_alive;
+
 }
 
     /**
@@ -24,46 +46,83 @@ namespace internal {
     };
     
     /**
-    * This is the base class for all controllers. All controller use fluent interface.
+    * This is the base class for all controllers. All controllers are move-only handles into internal pools
+    * and use fluent interface.
     */
     class Controller {
-        friend void AudioLoop();
     public:
-        /// Default constructor
-        Controller();
-        
+        static constexpr uint32_t Invalid = std::numeric_limits<uint32_t>::max();
+
+        Controller(const Controller &) = delete;
+        Controller &operator=(const Controller &) = delete;
+
         virtual ~Controller();
-        
+
         /// Returns the type of the controller
-        virtual ControllerType Type() const = 0;
-        
+        ControllerType Type() const { return type; }
+
+        /// Returns whether this handle points to a live controller slot
+        bool IsValid() const { return index != Invalid; }
+
     protected:
-        
-        void RemoveMe();
+        Controller(ControllerType type, uint32_t index) : type(type), index(index) {}
+
+        Controller(Controller &&other) noexcept : type(other.type), index(other.index) {
+            other.index = Invalid;
+        }
+
+        Controller &operator=(Controller &&other) noexcept;
+
+        void release() noexcept;
+
+        ControllerType type  = ControllerType::Basic;
+        uint32_t       index = Invalid;
     };
     
     /**
     * Basic controller, allows non-positional playback of data buffer. Timing is stored in seconds.
     */
     class BasicController : public Controller {
-        friend void AudioLoop();
         friend class internal::Loop;
     public:
-        
+        struct Data {
+            // Live state (protected by propertylock; wavedata writes also hold audiosync)
+            internal::SlotState state          = internal::SlotState::Active;
+            bool                autodestroy    = false;
+            const Source       *wavedata       = nullptr;
+            float               volume         = 1.f;
+            double              position       = std::numeric_limits<double>::max(); // in seconds
+            bool                playing        = false;
+            bool                looping        = false;
+            bool                position_dirty = false;
+
+            // Audio-loop frame snapshot (written in Phase 1 under propertylock, rendered in Phase 2 under audiosync)
+            bool   frame_active         = false;
+            float  frame_volume         = 1.f;
+            double frame_position       = 0.0;
+            bool   frame_looping        = false;
+            bool   frame_finished       = false;
+            bool   frame_unknown_source = false;
+
+            float GetDuration() const { return wavedata ? wavedata->GetLength() : 0.f; }
+        };
+
         /// Default constructor
-        BasicController() = default;
-        
+        BasicController();
+
         /// Filling constructor
-        BasicController(const Source &wavedata) : wavedata(&wavedata) { 
-            datachanged();
-        }
-        
-        virtual ~BasicController() {
-            RemoveMe();        
-        }
+        BasicController(const Source &wavedata);
+
+        BasicController(const BasicController &) = delete;
+        BasicController &operator=(const BasicController &) = delete;
+
+        BasicController(BasicController &&) noexcept = default;
+        BasicController &operator=(BasicController &&) noexcept = default;
+
+        ~BasicController() override = default;
         
         /// Returns whether this controller has data
-        bool HasData() const { return wavedata != nullptr; }
+        bool HasData() const;
         
         /// Releases the data being played by this controller
         void ReleaseData();
@@ -123,32 +182,19 @@ namespace internal {
         
         /// Whether the audio is being looped
         bool IsLooping() const;
-        
-        virtual ControllerType Type() const override { return ControllerType::Basic; }
-        
+
     protected:
-        /// Contains the data for this controller
-        const Source *wavedata = nullptr;
+        BasicController(ControllerType type, uint32_t index) : Controller(type, index) {}
 
-        /// Override this function to detect changes in the wave data. It will be called if
-        /// the constructor sets wavedata
-        virtual void datachanged() { }
-        
-
-        /// Override this function to update the controller's state over time. Time passed is in seconds.
-        virtual void progress(double seconds) { }
+        Data &getdata();
+        const Data &getdata() const;
 
     private:
-        float volume   = 1;
-        double position = std::numeric_limits<double>::max(); //in seconds
-        
-        bool playing = false;
-        bool looping = false;
+        BasicController &play(bool loop);
     };
-    
-    namespace internal {
-        extern Containers::Collection<Controller> Controllers;
-        extern std::mutex ControllerMtx;
-    }
+
+    /// Plays a sound source once without returning a controller handle.
+    /// The underlying slot is automatically reclaimed once playback finishes.
+    void PlayOnce(const Source &wavedata, float volume = 1.f);
     
 }
