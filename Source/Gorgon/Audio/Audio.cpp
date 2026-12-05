@@ -133,14 +133,12 @@ namespace Audio {
                 auto &pools = internal::Pools();
                 std::size_t basic_count = 0;
                 std::size_t pos_count   = 0;
-                std::size_t adv_count   = 0;
 
-                BasicController::Data              *basic_data = nullptr;
-                PositionalController::Data         *pos_data   = nullptr;
-                AdvancedPositionalController::Data *adv_data   = nullptr;
+                BasicController::Data      *basic_data = nullptr;
+                PositionalController::Data *pos_data   = nullptr;
 
                 // Phase 1 (brief, under propertylock): reclaim PendingDelete slots, advance listener &
-                // kinematics, cache listener-relative coordinates, and snapshot frame state.
+                // kinematics, cache listener-space gains/lags, and snapshot frame state.
                 {
                     std::lock_guard propguard(internal::propertylock);
 
@@ -150,38 +148,34 @@ namespace Audio {
 
                     reclaim(pools.basic);
                     reclaim(pools.positional);
-                    reclaim(pools.advanced);
 
                     auto &lis = Environment::Current.listener;
                     lis.progress(seconds);
                     auto lis_loc = lis.location;
-                    auto lis_vel = lis.current_velocity;
                     auto lis_tfm = lis.transform;
+
+                    bool is_headphones = Current.IsHeadphones();
+                    bool is_surround   = !is_headphones && Current.FindChannel(Channel::BackLeft) != -1;
 
                     basic_count = pools.basic.data.size();
                     pos_count   = pools.positional.data.size();
-                    adv_count   = pools.advanced.data.size();
 
                     basic_data = pools.basic.data.data();
                     pos_data   = pools.positional.data.data();
-                    adv_data   = pools.advanced.data.data();
 
                     for(std::size_t i = 0; i < basic_count; i++) {
                         prepare_basic(basic_data[i]);
                     }
 
                     for(std::size_t i = 0; i < pos_count; i++) {
-                        if(pos_data[i].state == SlotState::Active)
-                            pos_data[i].cache(lis_loc, lis_tfm);
+                        if(pos_data[i].state == SlotState::Active && pos_data[i].ismoving())
+                            pos_data[i].progress(seconds);
                         prepare_basic(pos_data[i]);
-                    }
-
-                    for(std::size_t i = 0; i < adv_count; i++) {
-                        if(adv_data[i].state == SlotState::Active) {
-                            adv_data[i].progress(seconds);
-                            adv_data[i].cache(lis_loc, lis_vel, lis_tfm);
+                        if(pos_data[i].state == SlotState::Active) {
+                            double start_pos = pos_data[i].frame_active ? pos_data[i].frame_position : 0.0;
+                            double end_pos   = pos_data[i].frame_active ? pos_data[i].frame_position + seconds : 0.0;
+                            pos_data[i].cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
                         }
-                        prepare_basic(adv_data[i]);
                     }
                 }
 
@@ -209,24 +203,6 @@ namespace Audio {
                 for(std::size_t i = 0; i < pos_count; i++)
                     render_slot(pos_data[i]);
 
-                for(std::size_t i = 0; i < adv_count; i++) {
-                    auto &d = adv_data[i];
-                    if(!d.frame_active)
-                        continue;
-
-                    auto wave   = dynamic_cast<const Multimedia::Wave*>(d.wavedata);
-                    auto stream = dynamic_cast<const Multimedia::AudioStream*>(d.wavedata);
-
-                    if(wave)
-                        perform(static_cast<PositionalController::Data&>(d), wave);
-                    else if(stream)
-                        perform(static_cast<PositionalController::Data&>(d), stream);
-                    else {
-                        d.frame_unknown_source = true;
-                        Log << "Unknown source type";
-                    }
-                }
-
                 // Phase 3 (brief, under propertylock): commit playback position and finished/autodestroy state.
                 {
                     std::lock_guard propguard(internal::propertylock);
@@ -236,9 +212,6 @@ namespace Audio {
 
                     for(std::size_t i = 0; i < pos_count; i++)
                         commit_basic(pos_data[i]);
-
-                    for(std::size_t i = 0; i < adv_count; i++)
-                        commit_basic(adv_data[i]);
                 }
                 
                 return true;
@@ -455,15 +428,10 @@ namespace Audio {
                 if(src->FindChannel(Channel::LowFreq) != -1) {
                     //we have a low frequency target, simply copy data
                     if(Current.FindChannel(Channel::LowFreq) != -1) {
-                        auto factor = std::exp(
-                            -Environment::Current.attuniationfactor * 
-                            positional.current_relative_location.Distance()
-                        );
-                        
                         sendto(
-                            positional, src, org, 
-                            src->FindChannel(Channel::LowFreq), Current.FindChannel(Channel::LowFreq), 
-                            factor
+                            positional, src, org,
+                            src->FindChannel(Channel::LowFreq), Current.FindChannel(Channel::LowFreq),
+                            positional.curr_lfe_gain
                         );
                     }
                     else { //otherwise add it to the rest of the channels
@@ -484,141 +452,33 @@ namespace Audio {
                     }
                 }
                 
-                //Distribute collected data in listener space
-                auto safenormalize = [](const Geometry::Point3D &v) -> Geometry::Point3D {
-                    auto d = v.Distance();
-                    return d > 0 ? v / d : Geometry::Point3D{0, 0, 0};
-                };
-
-                //distribute to headphones
-                if(Current.IsHeadphones()) {
-                    auto &env = Environment::Current;
-                    
-                    float leftvol, rightvol;
-                    
-                    auto loc = positional.current_relative_location;
-                    
-                    auto leftvec  = loc - Geometry::Point3D(-env.headradius, 0.f, 0.f);
-                    auto rightvec = loc - Geometry::Point3D( env.headradius, 0.f, 0.f);
-                    
-                    leftvol = safenormalize(leftvec) * env.left;
-                    leftvol += 1;
-                    leftvol /= 2;
-                    
-                    rightvol = safenormalize(rightvec) * env.right;
-                    rightvol += 1;
-                    rightvol /= 2;
-                    
-                    auto total = leftvol + rightvol;
-                    if(total > 0.f) {
-                        leftvol  /= total;
-                        rightvol /= total;
-                    }
-                    else {
-                        leftvol  = 0.5f;
-                        rightvol = 0.5f;
-                    }
-
-                    auto mult = std::exp(-env.attuniationfactor * leftvec.Distance());
-
-                    leftvol = (leftvol * (1 - env.nonblocked) + env.nonblocked) * mult;
-                    
-                    mult = std::exp(-env.attuniationfactor * rightvec.Distance());
-
-                    rightvol = (rightvol * (1 - env.nonblocked) + env.nonblocked) * mult;
-                    
+                //Distribute collected data using cached listener-space gains
+                if(Current.IsHeadphones() || Current.FindChannel(Channel::BackLeft) == -1) {
                     int leftind  = Current.FindChannel(Channel::FrontLeft);
                     int rightind = Current.FindChannel(Channel::FrontRight);
                     
                     if(leftind != -1 && rightind != -1) {
+                        float leftvol  = positional.curr_gain[0];
+                        float rightvol = positional.curr_gain[1];
+
                         for(int s=0; s<size; s++) {
                             data[s*channels+leftind]  += leftvol  * temp[s];
                             data[s*channels+rightind] += rightvol * temp[s];
                         }
                     }
                 }
-                
-                //stereo
-                else if(Current.FindChannel(Channel::BackLeft) == -1) {                        
-                    auto &env = Environment::Current;
-                    
-                    float leftvol, rightvol;
-                    
-                    auto diff = positional.current_relative_location;
-                    auto dist = diff.Distance();
-                    auto w    = dist > 0 ? diff / dist : Geometry::Point3D{0, 0, 0};
-                    
-                    leftvol  = w * env.speaker_vectors[0];                        
-                    rightvol = w * env.speaker_vectors[1];
-                    
-                    leftvol += 1;
-                    leftvol /= 2;
-                    
-                    rightvol += 1;
-                    rightvol /= 2;
-                    
-                    auto total = leftvol + rightvol;
-                    if(total > 0.f) {
-                        leftvol  /= total;
-                        rightvol /= total;
-                    }
-                    else {
-                        leftvol  = 0.5f;
-                        rightvol = 0.5f;
-                    }
-                    
-                    leftvol  *= std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));
-                    rightvol *= std::exp(-env.attuniationfactor * (dist - env.speaker_boost[1]));
-                    
-                    int leftind  = Current.FindChannel(Channel::FrontLeft);
-                    int rightind = Current.FindChannel(Channel::FrontRight);
-                
-                    if(leftind != -1 && rightind != -1) {
-                        for(int s=0; s<size; s++) {
-                            data[s*channels+leftind]  += leftvol  * temp[s];
-                            data[s*channels+rightind] += rightvol * temp[s];
-                        }
-                    }
-                }
-                
-                //surround
-                else {                        
-                    auto &env = Environment::Current;
-                    
-                    float fl, fr, bl, br;
-                    
-                    auto diff = positional.current_relative_location;
-                    auto dist = diff.Distance();
-                    auto w    = dist > 0 ? diff / dist : Geometry::Point3D{0, 0, 0};
-                    
-                    fl = std::max(0.f, float(w * env.speaker_vectors[0]));                        
-                    fr = std::max(0.f, float(w * env.speaker_vectors[1]));                     
-                    bl = std::max(0.f, float(w * env.speaker_vectors[2]));                     
-                    br = std::max(0.f, float(w * env.speaker_vectors[3]));
-                    
-                    auto total = fl + fr + bl + br;
-                    if(total > 0.f) {
-                        fl /= total;
-                        fr /= total;
-                        bl /= total;
-                        br /= total;
-                    }
-                    else {
-                        fl = fr = bl = br = 0.25f;
-                    }
-                    
-                    fl *= std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));
-                    fr *= std::exp(-env.attuniationfactor * (dist - env.speaker_boost[1]));
-                    bl *= std::exp(-env.attuniationfactor * (dist - env.speaker_boost[2]));
-                    br *= std::exp(-env.attuniationfactor * (dist - env.speaker_boost[3]));
-                    
+                else {
                     int flind = Current.FindChannel(Channel::FrontLeft);
                     int frind = Current.FindChannel(Channel::FrontRight);
-                    
                     int blind = Current.FindChannel(Channel::BackLeft);
                     int brind = Current.FindChannel(Channel::BackRight);
                 
                     if(flind != -1 && frind != -1 && blind != -1 && brind != -1) {
+                        float fl = positional.curr_gain[0];
+                        float fr = positional.curr_gain[1];
+                        float bl = positional.curr_gain[2];
+                        float br = positional.curr_gain[3];
+
                         for(int s=0; s<size; s++) {
                             data[s*channels+flind] += fl * temp[s];
                             data[s*channels+frind] += fr * temp[s];

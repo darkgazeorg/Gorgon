@@ -41,8 +41,7 @@ namespace internal {
     */
     enum class ControllerType {
         Basic,
-        Positional,
-        AdvancedPositional
+        Positional
     };
     
     /**

@@ -1,8 +1,10 @@
 #include "Controllers.h"
 #include "PositionalControllers.h"
+#include "Environment.h"
 #include "../Audio.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Gorgon :: Audio {
 
@@ -46,7 +48,6 @@ namespace internal {
             std::lock_guard syncguard(audiosync);
             std::lock_guard propguard(propertylock);
 
-            // A new slot may have been freed while we were waiting for the audio loop to finish.
             if(!pool.freelist.empty()) {
                 uint32_t idx = pool.freelist.back();
                 pool.freelist.pop_back();
@@ -57,7 +58,7 @@ namespace internal {
             }
 
             if(pool.data.size() == pool.data.capacity()) {
-                auto cap = std::min<size_t>(pool.data.capacity(), 1024);
+                auto cap = pool.data.capacity();
                 pool.data.reserve(cap == 0 ? ControllerPool<Data_>::InitialCapacity : cap * 2);
             }
 
@@ -111,9 +112,6 @@ namespace internal {
         case ControllerType::Positional:
             pools.positional.data[i].state = internal::SlotState::PendingDelete;
             break;
-        case ControllerType::AdvancedPositional:
-            pools.advanced.data[i].state = internal::SlotState::PendingDelete;
-            break;
         }
     }
 
@@ -126,8 +124,6 @@ namespace internal {
             return pools.basic.data[index];
         case ControllerType::Positional:
             return pools.positional.data[index];
-        case ControllerType::AdvancedPositional:
-            return pools.advanced.data[index];
         }
         return pools.basic.data[index];
     }
@@ -139,8 +135,6 @@ namespace internal {
             return pools.basic.data[index];
         case ControllerType::Positional:
             return pools.positional.data[index];
-        case ControllerType::AdvancedPositional:
-            return pools.advanced.data[index];
         }
         return pools.basic.data[index];
     }
@@ -361,20 +355,143 @@ namespace internal {
         return getdata().playing;
     }
 
+    // ------------------------------------------------------------------ PositionalController::Data
+
+    void PositionalController::Data::cache(const Geometry::Point3D &listenerlocation,
+                                           const Geometry::Transform3D &listenertransform,
+                                           const Environment &env,
+                                           bool is_headphones,
+                                           bool is_surround,
+                                           double step_start_pos,
+                                           double step_end_pos) {
+        auto v = location - listenerlocation;
+        // Rotation part of the transform is orthonormal, so its inverse is its transpose.
+        Geometry::Point3D rel_loc(
+            v.X * listenertransform.Get(0, 0) + v.Y * listenertransform.Get(1, 0) + v.Z * listenertransform.Get(2, 0),
+            v.X * listenertransform.Get(0, 1) + v.Y * listenertransform.Get(1, 1) + v.Z * listenertransform.Get(2, 1),
+            v.X * listenertransform.Get(0, 2) + v.Y * listenertransform.Get(1, 2) + v.Z * listenertransform.Get(2, 2)
+        );
+
+        auto safenormalize = [](const Geometry::Point3D &p) -> Geometry::Point3D {
+            auto d = p.Distance();
+            return d > 0 ? p / d : Geometry::Point3D{0, 0, 0};
+        };
+
+        float  new_gain[4]  = {0.f, 0.f, 0.f, 0.f};
+        float  new_lfe_gain = std::exp(-env.attuniationfactor * rel_loc.Distance());
+        double new_lag[2]   = {0.0, 0.0};
+        double inv_c        = env.speedofsound > 0.f ? 1.0 / double(env.speedofsound) : 0.0;
+
+        if(is_headphones) {
+            auto leftvec   = rel_loc - Geometry::Point3D(-env.headradius, 0.f, 0.f);
+            auto rightvec  = rel_loc - Geometry::Point3D( env.headradius, 0.f, 0.f);
+            auto leftdist  = leftvec.Distance();
+            auto rightdist = rightvec.Distance();
+
+            float leftvol  = (safenormalize(leftvec)  * env.left  + 1.f) * 0.5f;
+            float rightvol = (safenormalize(rightvec) * env.right + 1.f) * 0.5f;
+
+            auto total = leftvol + rightvol;
+            if(total > 0.f) {
+                leftvol  /= total;
+                rightvol /= total;
+            }
+            else {
+                leftvol  = 0.5f;
+                rightvol = 0.5f;
+            }
+
+            new_gain[0] = (leftvol  * (1.f - env.nonblocked) + env.nonblocked) * std::exp(-env.attuniationfactor * leftdist);
+            new_gain[1] = (rightvol * (1.f - env.nonblocked) + env.nonblocked) * std::exp(-env.attuniationfactor * rightdist);
+            new_lag[0]  = double(leftdist)  * inv_c;
+            new_lag[1]  = double(rightdist) * inv_c;
+        }
+        else if(!is_surround) {
+            auto dist = rel_loc.Distance();
+            auto w    = dist > 0 ? rel_loc / dist : Geometry::Point3D{0, 0, 0};
+
+            float leftvol  = (w * env.speaker_vectors[0] + 1.f) * 0.5f;
+            float rightvol = (w * env.speaker_vectors[1] + 1.f) * 0.5f;
+
+            auto total = leftvol + rightvol;
+            if(total > 0.f) {
+                leftvol  /= total;
+                rightvol /= total;
+            }
+            else {
+                leftvol  = 0.5f;
+                rightvol = 0.5f;
+            }
+
+            new_gain[0] = leftvol  * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));
+            new_gain[1] = rightvol * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[1]));
+            new_lag[0]  = double(dist) * inv_c;
+            new_lag[1]  = new_lag[0];
+        }
+        else {
+            auto dist = rel_loc.Distance();
+            auto w    = dist > 0 ? rel_loc / dist : Geometry::Point3D{0, 0, 0};
+
+            float fl = std::max(0.f, float(w * env.speaker_vectors[0]));
+            float fr = std::max(0.f, float(w * env.speaker_vectors[1]));
+            float bl = std::max(0.f, float(w * env.speaker_vectors[2]));
+            float br = std::max(0.f, float(w * env.speaker_vectors[3]));
+
+            auto total = fl + fr + bl + br;
+            if(total > 0.f) {
+                fl /= total;
+                fr /= total;
+                bl /= total;
+                br /= total;
+            }
+            else {
+                fl = fr = bl = br = 0.25f;
+            }
+
+            new_gain[0] = fl * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));
+            new_gain[1] = fr * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[1]));
+            new_gain[2] = bl * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[2]));
+            new_gain[3] = br * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[3]));
+            new_lag[0]  = double(dist) * inv_c;
+            new_lag[1]  = new_lag[0];
+        }
+
+        if(!cached) {
+            for(int i = 0; i < 4; i++)
+                prev_gain[i] = new_gain[i];
+            prev_lfe_gain = new_lfe_gain;
+            prev_lag[0]   = new_lag[0];
+            prev_lag[1]   = new_lag[1];
+            cached        = true;
+        }
+        else {
+            for(int i = 0; i < 4; i++)
+                prev_gain[i] = curr_gain[i];
+            prev_lfe_gain = curr_lfe_gain;
+            prev_lag[0]   = curr_lag[0];
+            prev_lag[1]   = curr_lag[1];
+        }
+
+        for(int i = 0; i < 4; i++)
+            curr_gain[i] = new_gain[i];
+        curr_lfe_gain = new_lfe_gain;
+        curr_lag[0]   = new_lag[0];
+        curr_lag[1]   = new_lag[1];
+
+        pos_start[0] = step_start_pos - prev_lag[0];
+        pos_start[1] = step_start_pos - prev_lag[1];
+        pos_end[0]   = step_end_pos   - curr_lag[0];
+        pos_end[1]   = step_end_pos   - curr_lag[1];
+    }
+
     // ------------------------------------------------------------------ PositionalController
 
     PositionalController::Data &PositionalController::getposdata() {
-        auto &pools = internal::Pools();
-        if(type == ControllerType::AdvancedPositional)
-            return pools.advanced.data[index];
-        return pools.positional.data[index];
+        return internal::Pools().positional.data[index];
     }
 
     const PositionalController::Data &PositionalController::getposdata() const {
-        const auto &pools = internal::Pools();
-        if(type == ControllerType::AdvancedPositional)
-            return pools.advanced.data[index];
-        return pools.positional.data[index];
+        return internal::Pools().positional.data[index];
     }
 
     PositionalController::PositionalController()
@@ -393,11 +510,58 @@ namespace internal {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return;
-        getposdata().location = target;
+        auto &d               = getposdata();
+        d.location            = target;
+        d.target_location     = target;
+        d.current_velocity    = {0, 0, 0};
+        d.target_velocity     = {0, 0, 0};
+        d.has_target_location = false;
     }
 
     void PositionalController::Move(const Geometry::Pointf &target) {
         Move(Geometry::Point3D{target, 0});
+    }
+
+    void PositionalController::Move(const Geometry::Point3D &target, float maxspeed) {
+        std::lock_guard guard(internal::propertylock);
+        if(!IsValid())
+            return;
+        auto &d               = getposdata();
+        auto  direction       = target - d.location;
+        auto  distance        = direction.Distance();
+        d.target_velocity     = distance > 0 ? direction * (maxspeed / distance) : Geometry::Point3D{};
+        d.target_location     = target;
+        d.has_target_location = true;
+    }
+
+    void PositionalController::Move(const Geometry::Pointf &target, float maxspeed) {
+        Move(Geometry::Point3D{target, 0}, maxspeed);
+    }
+
+    void PositionalController::Move(const Geometry::Point3D &target, float maxspeed, float accel) {
+        std::lock_guard guard(internal::propertylock);
+        if(!IsValid())
+            return;
+        getposdata().acceleration = accel;
+        Move(target, maxspeed);
+    }
+
+    void PositionalController::Move(const Geometry::Pointf &target, float maxspeed, float accel) {
+        Move(Geometry::Point3D{target, 0}, maxspeed, accel);
+    }
+
+    void PositionalController::SetVelocity(const Geometry::Point3D &target) {
+        std::lock_guard guard(internal::propertylock);
+        if(!IsValid())
+            return;
+        auto &d               = getposdata();
+        d.current_velocity    = target;
+        d.target_velocity     = target;
+        d.has_target_location = false;
+    }
+
+    void PositionalController::SetVelocity(const Geometry::Pointf &target) {
+        SetVelocity(Geometry::Point3D{target, 0});
     }
 
     Geometry::Point3D PositionalController::GetLocation() const {
@@ -407,111 +571,46 @@ namespace internal {
         return getposdata().location;
     }
 
-    // ------------------------------------------------------------------ AdvancedPositionalController
-
-    AdvancedPositionalController::Data &AdvancedPositionalController::getadvdata() {
-        return internal::Pools().advanced.data[index];
-    }
-
-    const AdvancedPositionalController::Data &AdvancedPositionalController::getadvdata() const {
-        return internal::Pools().advanced.data[index];
-    }
-
-    AdvancedPositionalController::AdvancedPositionalController()
-        : PositionalController(ControllerType::AdvancedPositional,
-                               internal::AllocateSlot(internal::Pools().advanced, [](Data &) {}))
-    {}
-
-    AdvancedPositionalController::AdvancedPositionalController(const Source &wavedata)
-        : PositionalController(ControllerType::AdvancedPositional,
-                               internal::AllocateSlot(internal::Pools().advanced, [&](Data &d) {
-                                   d.wavedata = &wavedata;
-                               }))
-    {}
-
-    void AdvancedPositionalController::SetVelocity(const Geometry::Point3D &target) {
-        std::lock_guard guard(internal::propertylock);
-        if(!IsValid())
-            return;
-        auto &d               = getadvdata();
-        d.current_velocity    = target;
-        d.target_velocity     = target;
-        d.has_target_location = false;
-    }
-
-    void AdvancedPositionalController::SetVelocity(const Geometry::Pointf &target) {
-        SetVelocity(Geometry::Point3D{target, 0});
-    }
-
-    Geometry::Point3D AdvancedPositionalController::GetVelocity() const {
+    Geometry::Point3D PositionalController::GetVelocity() const {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return {};
-        return getadvdata().current_velocity;
+        return getposdata().current_velocity;
     }
 
-    void AdvancedPositionalController::Move(const Geometry::Point3D &target, float maxspeed) {
-        std::lock_guard guard(internal::propertylock);
-        if(!IsValid())
-            return;
-        auto &d               = getadvdata();
-        auto  direction       = target - d.location;
-        auto  distance        = direction.Distance();
-        d.target_velocity     = distance > 0 ? direction * (maxspeed / distance) : Geometry::Point3D{};
-        d.target_location     = target;
-        d.has_target_location = true;
-    }
-
-    void AdvancedPositionalController::Move(const Geometry::Pointf &target, float maxspeed) {
-        Move(Geometry::Point3D{target, 0}, maxspeed);
-    }
-
-    void AdvancedPositionalController::Move(const Geometry::Point3D &target, float maxspeed, float accel) {
-        std::lock_guard guard(internal::propertylock);
-        if(!IsValid())
-            return;
-        getadvdata().acceleration = accel;
-        Move(target, maxspeed);
-    }
-
-    void AdvancedPositionalController::Move(const Geometry::Pointf &target, float maxspeed, float accel) {
-        Move(Geometry::Point3D{target, 0}, maxspeed, accel);
-    }
-
-    Geometry::Point3D AdvancedPositionalController::GetTargetLocation() const {
+    Geometry::Point3D PositionalController::GetTargetLocation() const {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return {};
-        return getadvdata().target_location;
+        return getposdata().target_location;
     }
 
-    Geometry::Point3D AdvancedPositionalController::GetTargetVelocity() const {
+    Geometry::Point3D PositionalController::GetTargetVelocity() const {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return {};
-        return getadvdata().target_velocity;
+        return getposdata().target_velocity;
     }
 
-    float AdvancedPositionalController::GetAcceleration() const {
+    float PositionalController::GetAcceleration() const {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return 0.f;
-        return getadvdata().acceleration;
+        return getposdata().acceleration;
     }
 
-    bool AdvancedPositionalController::HasTargetLocation() const {
+    bool PositionalController::HasTargetLocation() const {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return false;
-        return getadvdata().has_target_location;
+        return getposdata().has_target_location;
     }
 
-    bool AdvancedPositionalController::IsMoving() const {
+    bool PositionalController::IsMoving() const {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return false;
-        const auto &d = getadvdata();
-        return d.has_target_location || d.current_velocity.Distance() > 0;
+        return getposdata().ismoving();
     }
 
     // ------------------------------------------------------------------ Fire-and-Forget Helpers
@@ -531,9 +630,9 @@ namespace internal {
         });
     }
 
-    void PlayOnce(const Source &wavedata, const Geometry::Point3D &location, float volume, bool advanced) {
-        auto ret  = wavedata.StartSeeking(0);
-        auto init = [&](PositionalController::Data &d) {
+    void PlayOnce(const Source &wavedata, const Geometry::Point3D &location, float volume) {
+        auto ret = wavedata.StartSeeking(0);
+        internal::AllocateSlot(internal::Pools().positional, [&](PositionalController::Data &d) {
             d.wavedata    = &wavedata;
             d.volume      = volume;
             d.location    = location;
@@ -544,12 +643,7 @@ namespace internal {
                 d.position_dirty = true;
             }
             d.playing = true;
-        };
-
-        if(advanced)
-            internal::AllocateSlot(internal::Pools().advanced, init);
-        else
-            internal::AllocateSlot(internal::Pools().positional, init);
+        });
     }
 
 }

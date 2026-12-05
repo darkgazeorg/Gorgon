@@ -11,6 +11,7 @@ namespace internal {
 }
     
     class Environment;
+    class PositionalController;
     
     /**
      * The environment which the audio system works on. Default unit is meters. Current design of enviroment would change.
@@ -19,6 +20,7 @@ namespace internal {
     class Environment {
         friend void AudioLoop();
         friend class Listener;
+        friend class PositionalController;
         friend class internal::Loop;
     public:
         Environment() : listener(*this) {

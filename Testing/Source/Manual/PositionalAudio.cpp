@@ -63,15 +63,13 @@ using Encoding::JSON;
 enum EntityKind {
     KindListener,
     KindBasic,
-    KindPositional,
-    KindAdvanced
+    KindPositional
 };
 
 DefineEnumStrings(EntityKind, {
     {KindListener,   "Listener"},
     {KindBasic,      "Basic"},
-    {KindPositional, "Positional"},
-    {KindAdvanced,   "Advanced"}
+    {KindPositional, "Positional"}
 });
 
 enum ActionType {
@@ -141,7 +139,7 @@ struct ActionData {
 /// Persistent part of an entity. The action list is stored next to this in JSON.
 struct EntityData {
     std::string name;
-    int   kind = KindAdvanced;
+    int   kind = KindPositional;
     float r = 1.f, g = 1.f, b = 1.f;
     float x = 0.f, y = 0.f, z = 0.f;
     float rotation = 0.f; //degrees, listener only
@@ -158,7 +156,7 @@ bool IsAllowed(int kind, int type) {
         return kind != KindListener;
     case ActStartMoving:
     case ActStopMoving:
-        return kind == KindListener || kind == KindAdvanced;
+        return kind == KindListener || kind == KindPositional;
     case ActJumpTo:
         return kind != KindBasic;
     case ActRotateTo:
@@ -322,6 +320,8 @@ bool LoadScenario(const fs::path &path, Scenario &sc) {
         for(auto &ev : std::get<JSON::Array>(root["entities"].GetVariant())) {
             Entity e;
             e.data = ev.ToStruct<EntityData>();
+            if(e.data.kind > KindPositional)
+                e.data.kind = KindPositional;
             
             if(ev.Has("actions")) {
                 for(auto &av : std::get<JSON::Array>(ev["actions"].GetVariant()))
@@ -490,7 +490,7 @@ int main() {
     
     Widgets::Label entitylabel("Entities");
     Widgets::SimpleListbox<std::string> entitylist;
-    Widgets::Button addbasic("+Basic"), addpositional("+Pos."), addadvanced("+Adv."), deleteentity("Delete");
+    Widgets::Button addbasic("+Basic"), addpositional("+Pos."), deleteentity("Delete");
     
     Widgets::Label actionlabel("Actions");
     Widgets::SimpleListbox<std::string> actionlist;
@@ -510,10 +510,9 @@ int main() {
     
     place(entitylabel,    leftx,       220, leftw,    24);
     place(entitylist,     leftx,       245, leftw,    200);
-    place(addbasic,       leftx,       449, 58,       28);
-    place(addpositional,  leftx + 60,  449, 58,       28);
-    place(addadvanced,    leftx + 120, 449, 58,       28);
-    place(deleteentity,   leftx + 180, 449, 58,       28);
+    place(addbasic,       leftx,       449, 76,       28);
+    place(addpositional,  leftx + 80,  449, 76,       28);
+    place(deleteentity,   leftx + 160, 449, 76,       28);
     
     place(actionlabel,    leftx,       485, leftw,    24);
     place(actionlist,     leftx,       510, leftw,    330);
@@ -854,10 +853,6 @@ int main() {
                 e.controller = std::make_unique<Audio::PositionalController>();
                 static_cast<Audio::PositionalController&>(*e.controller).Move(initialloc(e));
                 break;
-            case KindAdvanced:
-                e.controller = std::make_unique<Audio::AdvancedPositionalController>();
-                static_cast<Audio::AdvancedPositionalController&>(*e.controller).Move(initialloc(e));
-                break;
             }
             
             if(hasaudio)
@@ -915,15 +910,8 @@ int main() {
             }
             break;
             
-        case KindPositional:
-            if(a.type == ActJumpTo) {
-                static_cast<Audio::PositionalController&>(*e.controller).Move(target);
-                e.shadow.Jump(target);
-            }
-            break;
-            
-        case KindAdvanced: {
-            auto &c = static_cast<Audio::AdvancedPositionalController&>(*e.controller);
+        case KindPositional: {
+            auto &c = static_cast<Audio::PositionalController&>(*e.controller);
             
             switch(a.type) {
             case ActStartMoving:
@@ -935,7 +923,6 @@ int main() {
                 e.shadow.SetVelocity({});
                 break;
             case ActJumpTo:
-                c.SetVelocity(Geometry::Point3D{});
                 c.Move(target);
                 e.shadow.Jump(target);
                 break;
@@ -1005,10 +992,7 @@ int main() {
                     rot = listener.GetRotation();
                 }
                 else if(e.data.kind == KindPositional) {
-                    loc = static_cast<Audio::PositionalController&>(*e.controller).GetLocation();
-                }
-                else if(e.data.kind == KindAdvanced) {
-                    auto &c = static_cast<Audio::AdvancedPositionalController&>(*e.controller);
+                    auto &c = static_cast<Audio::PositionalController&>(*e.controller);
                     loc = c.GetLocation();
                     vel = c.GetVelocity();
                     target = c.GetTargetLocation();
@@ -1154,7 +1138,6 @@ int main() {
     
     addbasic.ClickEvent.Register([&] { addentity(KindBasic); });
     addpositional.ClickEvent.Register([&] { addentity(KindPositional); });
-    addadvanced.ClickEvent.Register([&] { addentity(KindAdvanced); });
     
     deleteentity.ClickEvent.Register([&] {
         if(selent <= 0 || selent >= (int)sc.entities.size()) //listener cannot be deleted

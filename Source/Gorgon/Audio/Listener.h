@@ -46,7 +46,11 @@ namespace internal {
             return current_velocity;
         }
 
-        /// Changes the current location of the listener.
+        /// Changes the current location of the listener immediately and stops active movement.
+        /// @warning Jumping instantly while positional audio is playing can cause a brief backward
+        /// or sped-up audio artifact over one microstep due to the sudden change in acoustic lag.
+        /// Prefer velocity/target-based Move() during playback and reserve instant jumps for setup
+        /// or scene switches.
         void Move(const Geometry::Point3D &location) {
             std::lock_guard guard(internal::propertylock);
             
@@ -57,7 +61,11 @@ namespace internal {
             target_velocity = {0, 0, 0};
         }
 
-        /// Changes the current location of the listener.
+        /// Changes the current location of the listener immediately and stops active movement.
+        /// @warning Jumping instantly while positional audio is playing can cause a brief backward
+        /// or sped-up audio artifact over one microstep due to the sudden change in acoustic lag.
+        /// Prefer velocity/target-based Move() during playback and reserve instant jumps for setup
+        /// or scene switches.
         void Move(const Geometry::Pointf &location) {
             Move({location, 0});
         }
@@ -110,7 +118,11 @@ namespace internal {
             return current_rotational_speed;
         }
 
-        /// Changes the current 2D rotation of the listener in radians.
+        /// Changes the current 2D rotation of the listener in radians immediately and stops active rotation.
+        /// @warning Snapping rotation instantly while positional audio is playing can cause a brief
+        /// backward or sped-up audio artifact over one microstep due to the sudden change in
+        /// ear-to-source acoustic lag. Prefer target/speed-based Rotate() during playback and
+        /// reserve instant snaps for setup or scene switches.
         void Rotate(float angle) {
             std::lock_guard guard(internal::propertylock);
 
