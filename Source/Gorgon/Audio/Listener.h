@@ -34,6 +34,7 @@ namespace internal {
             std::lock_guard guard(internal::propertylock);
             this->current_velocity = velocity;
             target_velocity = velocity;
+            max_speed = 0;
             has_target_location = false;
         }
 
@@ -59,6 +60,8 @@ namespace internal {
             target_location = location;
             current_velocity = {0, 0, 0};
             target_velocity = {0, 0, 0};
+            max_speed = 0;
+            has_target_location = false;
         }
 
         /// Changes the current location of the listener immediately and stops active movement.
@@ -78,7 +81,8 @@ namespace internal {
 
             auto direction = target - GetLocation();
             auto distance = direction.Distance();
-            target_velocity = distance > 0 ? direction * (maxspeed / distance) : Geometry::Point3D{};
+            max_speed = std::max(0.f, maxspeed);
+            target_velocity = distance > 0 ? direction * (max_speed / distance) : Geometry::Point3D{};
             target_location = target;
             has_target_location = true;
         }
@@ -110,6 +114,7 @@ namespace internal {
             std::lock_guard guard(internal::propertylock);
             current_rotational_speed = speed;
             target_rotational_speed = speed;
+            max_rotational_speed = 0;
             has_target_rotation = false;
         }
 
@@ -130,6 +135,7 @@ namespace internal {
             target_rotation = rotation;
             current_rotational_speed = 0;
             target_rotational_speed = 0;
+            max_rotational_speed = 0;
             has_target_rotation = false;
 
             rotcalc();
@@ -141,7 +147,8 @@ namespace internal {
             std::lock_guard guard(internal::propertylock);
 
             auto diff = normalizeangle(target - rotation);
-            target_rotational_speed = diff > 0 ? std::abs(maxspeed) : (diff < 0 ? -std::abs(maxspeed) : 0.f);
+            max_rotational_speed = std::abs(maxspeed);
+            target_rotational_speed = diff > 0 ? max_rotational_speed : (diff < 0 ? -max_rotational_speed : 0.f);
             target_rotation = normalizeangle(target);
             has_target_rotation = true;
         }
@@ -262,7 +269,19 @@ namespace internal {
 
         /// Advances the listener by the given time in seconds.
         void progress(double seconds) {
-            //update velocity
+            if(!IsMoving() && !IsRotating())
+                return;
+
+            //update velocity with smooth braking envelope
+            auto remaining = target_location - location;
+            if(has_target_location) {
+                auto dist = remaining.Distance();
+                float desired_speed = max_speed;
+                if(acceleration > 0 && dist > 0)
+                    desired_speed = std::min(desired_speed, std::sqrt(2.f * acceleration * dist));
+                target_velocity = dist > 0 ? remaining * (desired_speed / dist) : Geometry::Point3D{};
+            }
+
             auto velocity_delta = target_velocity - current_velocity;
             auto delta_length = velocity_delta.Distance();
             auto max_change = acceleration * float(seconds);
@@ -272,19 +291,27 @@ namespace internal {
                 current_velocity += velocity_delta * (max_change / delta_length);
 
             //update position
-            auto remaining = target_location - location;
             auto step = current_velocity * float(seconds);
-            if(has_target_location && step.Distance() > 0 && remaining * step >= step * step) {
-                Move(target_location);
+            if(has_target_location && remaining * step >= remaining * remaining) {
+                location = target_location;
                 current_velocity = {};
                 target_velocity = {};
+                max_speed = 0;
                 has_target_location = false;
             }
             else {
                 location += step;
             }
 
-            //update rotational acceleration
+            //update rotational acceleration with smooth braking envelope
+            auto rot_remaining = normalizeangle(target_rotation - rotation);
+            if(has_target_rotation) {
+                float desired_rot_speed = max_rotational_speed;
+                if(rotational_acceleration > 0)
+                    desired_rot_speed = std::min(desired_rot_speed, std::sqrt(2.f * rotational_acceleration * std::abs(rot_remaining)));
+                target_rotational_speed = rot_remaining > 0 ? desired_rot_speed : (rot_remaining < 0 ? -desired_rot_speed : 0.f);
+            }
+
             auto rot_delta = target_rotational_speed - current_rotational_speed;
             auto rot_max_change = rotational_acceleration * float(seconds);
             if(rotational_acceleration <= 0 || std::abs(rot_delta) <= rot_max_change)
@@ -293,13 +320,15 @@ namespace internal {
                 current_rotational_speed += rot_delta > 0 ? rot_max_change : -rot_max_change;
 
             //update rotation
-            auto rot_remaining = normalizeangle(target_rotation - rotation);
             auto rot_step = current_rotational_speed * float(seconds);
-            if(has_target_rotation && std::abs(rot_step) > 0 &&
-               ((rot_remaining >= 0 && rot_step >= rot_remaining) || (rot_remaining <= 0 && rot_step <= rot_remaining))) {
+            if(has_target_rotation &&
+               (rot_remaining == 0.f ||
+                (rot_remaining > 0.f && rot_step >= rot_remaining) ||
+                (rot_remaining < 0.f && rot_step <= rot_remaining))) {
                 rotation = target_rotation;
                 current_rotational_speed = 0;
                 target_rotational_speed = 0;
+                max_rotational_speed = 0;
                 has_target_rotation = false;
                 rotcalc();
             }
@@ -307,6 +336,27 @@ namespace internal {
                 rotation = normalizeangle(rotation + rot_step);
                 rotcalc();
             }
+        }
+
+        bool haschanged() const {
+            if(!cached)
+                return false;
+            return location.X != cached_location.X || location.Y != cached_location.Y || location.Z != cached_location.Z ||
+                   orientation.X != cached_orientation.X || orientation.Y != cached_orientation.Y || orientation.Z != cached_orientation.Z ||
+                   up.X != cached_up.X || up.Y != cached_up.Y || up.Z != cached_up.Z ||
+                   rotation != cached_rotation;
+        }
+
+        bool isdynamic() const {
+            return IsMoving() || IsRotating() || haschanged();
+        }
+
+        void cache() {
+            cached_location    = location;
+            cached_orientation = orientation;
+            cached_up          = up;
+            cached_rotation    = rotation;
+            cached             = true;
         }
 
         void orientcalc();
@@ -317,6 +367,7 @@ namespace internal {
         Geometry::Point3D up          = {0, 0, 1};
 
         Geometry::Point3D current_velocity = {0, 0, 0};
+        float max_speed = 0;
         float acceleration = 0; // 0 means instant speed change. Otherwise this is the change in speed per second.
         Geometry::Point3D target_velocity = {0, 0, 0};
         Geometry::Point3D target_location = {0, 0, 0};
@@ -324,10 +375,17 @@ namespace internal {
 
         float rotation = 0;
         float current_rotational_speed = 0;
+        float max_rotational_speed = 0;
         float rotational_acceleration = 0; // 0 means instant speed change. Otherwise this is the change in speed per second.
         float target_rotational_speed = 0;
         float target_rotation = 0;
         bool has_target_rotation = false;
+
+        Geometry::Point3D cached_location    = {0, 0, 0};
+        Geometry::Point3D cached_orientation = {0, 1, 0};
+        Geometry::Point3D cached_up          = {0, 0, 1};
+        float             cached_rotation    = 0.f;
+        bool              cached             = false;
 
         Geometry::Transform3D world_transform;
         Geometry::Transform3D transform;

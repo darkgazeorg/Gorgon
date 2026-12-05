@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <limits>
@@ -107,8 +108,6 @@ namespace Audio {
                 int datasize = channels * internal::BufferSize;
                 
                 data.resize(datasize);
-                
-                temp.resize(internal::BufferSize);
 
                 channelvolume.assign(channels, 1.f);
             }
@@ -130,6 +129,11 @@ namespace Audio {
 
                 std::lock_guard syncguard(internal::audiosync);
 
+                bool is_headphones = Current.IsHeadphones();
+                bool is_surround   = !is_headphones && Current.FindChannel(Channel::BackLeft) != -1;
+                double microstep_sec = Environment::Current.microstepduration;
+                int step_samples = microstep_sec > 0.0 ? std::clamp(int(std::round(microstep_sec * freq)), 1, size) : size;
+
                 auto &pools = internal::Pools();
                 std::size_t basic_count = 0;
                 std::size_t pos_count   = 0;
@@ -137,8 +141,11 @@ namespace Audio {
                 BasicController::Data      *basic_data = nullptr;
                 PositionalController::Data *pos_data   = nullptr;
 
-                // Phase 1 (brief, under propertylock): reclaim PendingDelete slots, advance listener &
-                // kinematics, cache listener-space gains/lags, and snapshot frame state.
+                bool lis_dynamic       = false;
+                bool any_pos_microstep = false;
+
+                // Phase 1 (brief, under propertylock): reclaim PendingDelete slots, snapshot state,
+                // determine static vs microstepped positional sources, and cache static sources once.
                 {
                     std::lock_guard propguard(internal::propertylock);
 
@@ -148,14 +155,6 @@ namespace Audio {
 
                     reclaim(pools.basic);
                     reclaim(pools.positional);
-
-                    auto &lis = Environment::Current.listener;
-                    lis.progress(seconds);
-                    auto lis_loc = lis.location;
-                    auto lis_tfm = lis.transform;
-
-                    bool is_headphones = Current.IsHeadphones();
-                    bool is_surround   = !is_headphones && Current.FindChannel(Channel::BackLeft) != -1;
 
                     basic_count = pools.basic.data.size();
                     pos_count   = pools.positional.data.size();
@@ -167,41 +166,137 @@ namespace Audio {
                         prepare_basic(basic_data[i]);
                     }
 
+                    auto &lis = Environment::Current.listener;
+                    lis_dynamic = lis.isdynamic();
+
                     for(std::size_t i = 0; i < pos_count; i++) {
-                        if(pos_data[i].state == SlotState::Active && pos_data[i].ismoving())
-                            pos_data[i].progress(seconds);
-                        prepare_basic(pos_data[i]);
-                        if(pos_data[i].state == SlotState::Active) {
-                            double start_pos = pos_data[i].frame_active ? pos_data[i].frame_position : 0.0;
-                            double end_pos   = pos_data[i].frame_active ? pos_data[i].frame_position + seconds : 0.0;
-                            pos_data[i].cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
+                        auto &d = pos_data[i];
+                        prepare_basic(d);
+                        if(d.state == SlotState::Active) {
+                            d.frame_microstep = (lis_dynamic || d.ismoving() || d.hasjumped());
+                            if(d.frame_microstep && d.frame_active)
+                                any_pos_microstep = true;
+                        }
+                        else {
+                            d.frame_microstep = false;
+                        }
+                    }
+
+                    if(!any_pos_microstep) {
+                        lis.progress(seconds);
+                        lis.cache();
+                        auto lis_loc = lis.location;
+                        auto lis_tfm = lis.transform;
+
+                        for(std::size_t i = 0; i < pos_count; i++) {
+                            auto &d = pos_data[i];
+                            if(d.state == SlotState::Active) {
+                                if(d.ismoving())
+                                    d.progress(seconds);
+                                double start_pos = d.frame_active ? d.frame_position : 0.0;
+                                double end_pos   = d.frame_active ? d.frame_position + seconds : 0.0;
+                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
+                            }
+                        }
+                    }
+                    else if(!lis_dynamic) {
+                        lis.cache();
+                        auto lis_loc = lis.location;
+                        auto lis_tfm = lis.transform;
+
+                        for(std::size_t i = 0; i < pos_count; i++) {
+                            auto &d = pos_data[i];
+                            if(d.state == SlotState::Active && !d.frame_microstep) {
+                                double start_pos = d.frame_active ? d.frame_position : 0.0;
+                                double end_pos   = d.frame_active ? d.frame_position + seconds : 0.0;
+                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
+                            }
                         }
                     }
                 }
 
-                // Phase 2 (under audiosync only): render 0 .. count-1 by index from snapshots.
-                auto render_slot = [&](auto &slot) {
-                    if(!slot.frame_active)
-                        return;
+                // Phase 2a (under audiosync only): render basic controllers (full frame, unmodified).
+                for(std::size_t i = 0; i < basic_count; i++) {
+                    auto &d = basic_data[i];
+                    if(!d.frame_active)
+                        continue;
 
-                    auto wave   = dynamic_cast<const Multimedia::Wave*>(slot.wavedata);
-                    auto stream = dynamic_cast<const Multimedia::AudioStream*>(slot.wavedata);
+                    auto wave   = dynamic_cast<const Multimedia::Wave*>(d.wavedata);
+                    auto stream = dynamic_cast<const Multimedia::AudioStream*>(d.wavedata);
 
                     if(wave)
-                        perform(slot, wave);
+                        perform(d, wave);
                     else if(stream)
-                        perform(slot, stream);
+                        perform(d, stream);
                     else {
-                        slot.frame_unknown_source = true;
+                        d.frame_unknown_source = true;
+                        Log << "Unknown source type";
+                    }
+                }
+
+                auto render_positional_chunk = [&](PositionalController::Data &d, int offset, int chunk) {
+                    auto wave   = dynamic_cast<const Multimedia::Wave*>(d.wavedata);
+                    auto stream = dynamic_cast<const Multimedia::AudioStream*>(d.wavedata);
+
+                    if(wave)
+                        perform_positional_chunk(d, wave, offset, chunk, is_headphones, is_surround);
+                    else if(stream)
+                        perform_positional_chunk(d, stream, offset, chunk, is_headphones, is_surround);
+                    else {
+                        d.frame_unknown_source = true;
                         Log << "Unknown source type";
                     }
                 };
 
-                for(std::size_t i = 0; i < basic_count; i++)
-                    render_slot(basic_data[i]);
+                // Phase 2b (under audiosync only): render static positional controllers in one full-frame pass.
+                for(std::size_t i = 0; i < pos_count; i++) {
+                    auto &d = pos_data[i];
+                    if(!d.frame_active || d.frame_microstep)
+                        continue;
 
-                for(std::size_t i = 0; i < pos_count; i++)
-                    render_slot(pos_data[i]);
+                    render_positional_chunk(d, 0, size);
+                }
+
+                // Phase 2c: microstepped positional controllers (brief propertylock per chunk for physics + cache).
+                if(any_pos_microstep) {
+                    for(int offset = 0; offset < size; offset += step_samples) {
+                        int chunk       = std::min(step_samples, size - offset);
+                        double chunk_dt = double(chunk) / double(freq);
+
+                        {
+                            std::lock_guard propguard(internal::propertylock);
+
+                            auto &lis = Environment::Current.listener;
+                            lis.progress(chunk_dt);
+                            lis.cache();
+                            auto lis_loc = lis.location;
+                            auto lis_tfm = lis.transform;
+
+                            for(std::size_t i = 0; i < pos_count; i++) {
+                                auto &d = pos_data[i];
+                                if(!d.frame_microstep)
+                                    continue;
+                                if(d.state != SlotState::Active) {
+                                    d.frame_active = false;
+                                    continue;
+                                }
+                                if(d.ismoving())
+                                    d.progress(chunk_dt);
+                                double start_pos = (d.frame_active && !d.frame_finished) ? d.frame_position : 0.0;
+                                double end_pos   = (d.frame_active && !d.frame_finished) ? d.frame_position + chunk_dt : 0.0;
+                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
+                            }
+                        }
+
+                        for(std::size_t i = 0; i < pos_count; i++) {
+                            auto &d = pos_data[i];
+                            if(!d.frame_active || !d.frame_microstep || d.frame_finished || d.frame_unknown_source)
+                                continue;
+
+                            render_positional_chunk(d, offset, chunk);
+                        }
+                    }
+                }
 
                 // Phase 3 (brief, under propertylock): commit playback position and finished/autodestroy state.
                 {
@@ -385,108 +480,194 @@ namespace Audio {
             }
             
             template<class S_>
-            void perform(PositionalController::Data &positional, S_ *src) {
-                auto org = positional.frame_position;
+            void perform_positional_chunk(PositionalController::Data &positional, S_ *src,
+                                          int offset, int chunk, bool is_headphones, bool is_surround) {
+                double duration = double(positional.GetDuration());
+                bool   looping  = positional.frame_looping;
 
-                std::memset(temp.data(), 0, sizeof(float) * size);
-                
-                //collect data
-                if(src->FindChannel(Channel::Mono) != -1) { //preferred way, no additional cost
-                    int ind = src->FindChannel(Channel::Mono);
-                    
-                    for(int s=0; s<size; s++) {                            
-                        float val = frame_mastervolume * positional.frame_volume * interpolate(positional, src, ind);
+                int mono_ind = src->FindChannel(Channel::Mono);
+                int lfe_ind  = src->FindChannel(Channel::LowFreq);
+                int dest_lfe = Current.FindChannel(Channel::LowFreq);
 
-                        if(positional.frame_position >= positional.GetDuration() && !positional.frame_looping)
-                            break;
-                        
-                        temp[s] = val;
-                        
-                        positional.frame_position += secpersample;
-                    }
+                int main_chs[16];
+                int main_ch_count = 0;
+
+                if(mono_ind != -1) {
+                    main_chs[main_ch_count++] = mono_ind;
                 }
                 else {
-                    for(int s=0; s<size; s++) {
-                        float val = 0;
-                        
-                        for(int ch =0; ch <(int)src->GetChannelCount(); ch++) {
-                            if(src->GetChannelType(ch) != Channel::LowFreq) {
-                                val += frame_mastervolume * positional.frame_volume * interpolate(positional, src, ch);
+                    for(int ch = 0; ch < (int)src->GetChannelCount() && main_ch_count < 16; ch++) {
+                        if(src->GetChannelType(ch) != Channel::LowFreq)
+                            main_chs[main_ch_count++] = ch;
+                    }
+                }
+
+                if(lfe_ind != -1 && dest_lfe == -1 && main_ch_count < 16)
+                    main_chs[main_ch_count++] = lfe_ind;
+
+                auto sample_main = [&](double t) -> float {
+                    if(main_ch_count == 1)
+                        return sample_at(src, t, main_chs[0], looping, duration);
+                    float sum = 0.f;
+                    for(int k = 0; k < main_ch_count; k++)
+                        sum += sample_at(src, t, main_chs[k], looping, duration);
+                    return sum;
+                };
+
+                float  base_vol  = frame_mastervolume * positional.frame_volume;
+                double inv_chunk = 1.0 / double(chunk);
+
+                // Dedicated LFE output
+                if(lfe_ind != -1 && dest_lfe != -1) {
+                    double p    = positional.pos_start[0];
+                    double dp   = (positional.pos_end[0] - positional.pos_start[0]) * inv_chunk;
+                    float  g    = positional.prev_lfe_gain * base_vol * channelvolume[dest_lfe];
+                    float  dg   = (positional.curr_lfe_gain - positional.prev_lfe_gain) * base_vol * channelvolume[dest_lfe] * float(inv_chunk);
+
+                    for(int s = 0; s < chunk; s++) {
+                        data[(offset + s) * channels + dest_lfe] += g * sample_at(src, p, lfe_ind, looping, duration);
+                        p += dp;
+                        g += dg;
+                    }
+                }
+
+                if(main_ch_count > 0) {
+                    if(is_headphones) {
+                        int leftind  = Current.FindChannel(Channel::FrontLeft);
+                        int rightind = Current.FindChannel(Channel::FrontRight);
+
+                        if(leftind != -1 && rightind != -1) {
+                            double pl  = positional.pos_start[0];
+                            double pr  = positional.pos_start[1];
+                            double dpl = (positional.pos_end[0] - positional.pos_start[0]) * inv_chunk;
+                            double dpr = (positional.pos_end[1] - positional.pos_start[1]) * inv_chunk;
+
+                            float gl  = positional.prev_gain[0] * base_vol * channelvolume[leftind];
+                            float gr  = positional.prev_gain[1] * base_vol * channelvolume[rightind];
+                            float dgl = (positional.curr_gain[0] - positional.prev_gain[0]) * base_vol * channelvolume[leftind]  * float(inv_chunk);
+                            float dgr = (positional.curr_gain[1] - positional.prev_gain[1]) * base_vol * channelvolume[rightind] * float(inv_chunk);
+
+                            for(int s = 0; s < chunk; s++) {
+                                int base = (offset + s) * channels;
+                                data[base + leftind]  += gl * sample_main(pl);
+                                data[base + rightind] += gr * sample_main(pr);
+                                pl += dpl;
+                                pr += dpr;
+                                gl += dgl;
+                                gr += dgr;
                             }
                         }
-
-                        if(positional.frame_position >= positional.GetDuration() && !positional.frame_looping)
-                            break;
-                        
-                        temp[s] = val;
-                        
-                        positional.frame_position += secpersample;
                     }
-                }
-                
-                //handle low frequency if it exists
-                if(src->FindChannel(Channel::LowFreq) != -1) {
-                    //we have a low frequency target, simply copy data
-                    if(Current.FindChannel(Channel::LowFreq) != -1) {
-                        sendto(
-                            positional, src, org,
-                            src->FindChannel(Channel::LowFreq), Current.FindChannel(Channel::LowFreq),
-                            positional.curr_lfe_gain
-                        );
-                    }
-                    else { //otherwise add it to the rest of the channels
-                        int ind = src->FindChannel(Channel::LowFreq);
-                        positional.frame_position = org;
-                        positional.frame_finished = false;
-                        
-                        for(int s=0; s<size; s++) {                            
-                            float val = frame_mastervolume * positional.frame_volume * interpolate(positional, src, ind);
+                    else if(!is_surround) {
+                        int leftind  = Current.FindChannel(Channel::FrontLeft);
+                        int rightind = Current.FindChannel(Channel::FrontRight);
 
-                            if(positional.frame_position >= positional.GetDuration() && !positional.frame_looping)
-                                break;
-                            
-                            temp[s] += val;
-                            
-                            positional.frame_position += secpersample;
+                        if(leftind != -1 && rightind != -1) {
+                            double p  = positional.pos_start[0];
+                            double dp = (positional.pos_end[0] - positional.pos_start[0]) * inv_chunk;
+
+                            float gl  = positional.prev_gain[0] * base_vol * channelvolume[leftind];
+                            float gr  = positional.prev_gain[1] * base_vol * channelvolume[rightind];
+                            float dgl = (positional.curr_gain[0] - positional.prev_gain[0]) * base_vol * channelvolume[leftind]  * float(inv_chunk);
+                            float dgr = (positional.curr_gain[1] - positional.prev_gain[1]) * base_vol * channelvolume[rightind] * float(inv_chunk);
+
+                            for(int s = 0; s < chunk; s++) {
+                                float val = sample_main(p);
+                                int base  = (offset + s) * channels;
+                                data[base + leftind]  += gl * val;
+                                data[base + rightind] += gr * val;
+                                p  += dp;
+                                gl += dgl;
+                                gr += dgr;
+                            }
+                        }
+                    }
+                    else {
+                        int flind = Current.FindChannel(Channel::FrontLeft);
+                        int frind = Current.FindChannel(Channel::FrontRight);
+                        int blind = Current.FindChannel(Channel::BackLeft);
+                        int brind = Current.FindChannel(Channel::BackRight);
+
+                        if(flind != -1 && frind != -1 && blind != -1 && brind != -1) {
+                            double p  = positional.pos_start[0];
+                            double dp = (positional.pos_end[0] - positional.pos_start[0]) * inv_chunk;
+
+                            float fl  = positional.prev_gain[0] * base_vol * channelvolume[flind];
+                            float fr  = positional.prev_gain[1] * base_vol * channelvolume[frind];
+                            float bl  = positional.prev_gain[2] * base_vol * channelvolume[blind];
+                            float br  = positional.prev_gain[3] * base_vol * channelvolume[brind];
+                            float dfl = (positional.curr_gain[0] - positional.prev_gain[0]) * base_vol * channelvolume[flind] * float(inv_chunk);
+                            float dfr = (positional.curr_gain[1] - positional.prev_gain[1]) * base_vol * channelvolume[frind] * float(inv_chunk);
+                            float dbl = (positional.curr_gain[2] - positional.prev_gain[2]) * base_vol * channelvolume[blind] * float(inv_chunk);
+                            float dbr = (positional.curr_gain[3] - positional.prev_gain[3]) * base_vol * channelvolume[brind] * float(inv_chunk);
+
+                            for(int s = 0; s < chunk; s++) {
+                                float val = sample_main(p);
+                                int base  = (offset + s) * channels;
+                                data[base + flind] += fl * val;
+                                data[base + frind] += fr * val;
+                                data[base + blind] += bl * val;
+                                data[base + brind] += br * val;
+                                p  += dp;
+                                fl += dfl;
+                                fr += dfr;
+                                bl += dbl;
+                                br += dbr;
+                            }
                         }
                     }
                 }
-                
-                //Distribute collected data using cached listener-space gains
-                if(Current.IsHeadphones() || Current.FindChannel(Channel::BackLeft) == -1) {
-                    int leftind  = Current.FindChannel(Channel::FrontLeft);
-                    int rightind = Current.FindChannel(Channel::FrontRight);
-                    
-                    if(leftind != -1 && rightind != -1) {
-                        float leftvol  = positional.curr_gain[0];
-                        float rightvol = positional.curr_gain[1];
 
-                        for(int s=0; s<size; s++) {
-                            data[s*channels+leftind]  += leftvol  * temp[s];
-                            data[s*channels+rightind] += rightvol * temp[s];
-                        }
+                positional.frame_position += double(chunk) / double(freq);
+
+                if(!looping) {
+                    if(std::min(positional.pos_end[0], positional.pos_end[1]) >= duration) {
+                        positional.frame_position = duration;
+                        positional.frame_finished = true;
                     }
                 }
-                else {
-                    int flind = Current.FindChannel(Channel::FrontLeft);
-                    int frind = Current.FindChannel(Channel::FrontRight);
-                    int blind = Current.FindChannel(Channel::BackLeft);
-                    int brind = Current.FindChannel(Channel::BackRight);
-                
-                    if(flind != -1 && frind != -1 && blind != -1 && brind != -1) {
-                        float fl = positional.curr_gain[0];
-                        float fr = positional.curr_gain[1];
-                        float bl = positional.curr_gain[2];
-                        float br = positional.curr_gain[3];
-
-                        for(int s=0; s<size; s++) {
-                            data[s*channels+flind] += fl * temp[s];
-                            data[s*channels+frind] += fr * temp[s];
-                            data[s*channels+blind] += bl * temp[s];
-                            data[s*channels+brind] += br * temp[s];
-                        }
-                    }
+                else if(duration > 0.0) {
+                    double max_lag = std::max(positional.curr_lag[0], positional.curr_lag[1]);
+                    if(positional.frame_position >= 2.0 * duration + max_lag)
+                        positional.frame_position -= duration;
                 }
+            }
+
+            template<class S_>
+            float sample_at(S_ *source, double time_sec, int ch, bool looping, double duration) {
+                if(time_sec < 0.0)
+                    return 0.f;
+
+                auto src_size = source->GetSize();
+                if(src_size == 0 || duration <= 0.0)
+                    return 0.f;
+
+                if(time_sec >= duration) {
+                    if(!looping)
+                        return 0.f;
+                    time_sec = std::fmod(time_sec, duration);
+                    if(time_sec < 0.0)
+                        time_sec += duration;
+                }
+
+                double pos = time_sec * double(source->GetSampleRate());
+                unsigned long x1 = static_cast<unsigned long>(pos);
+                if(x1 >= src_size) {
+                    if(!looping)
+                        return 0.f;
+                    x1 %= src_size;
+                }
+                unsigned long x2 = x1 + 1;
+
+                float x2r = float(pos - double(x1));
+                float x1r = 1.f - x2r;
+
+                if(x2 >= src_size) {
+                    return looping ? (x1r * get(source, x1, ch) + x2r * get(source, 0, ch))
+                                   : (x1r * get(source, x1, ch));
+                }
+
+                return x1r * get(source, x1, ch) + x2r * get(source, x2, ch);
             }
                 
             float get(const Multimedia::Wave *src, unsigned long int sample, int ch) {
@@ -581,7 +762,7 @@ namespace Audio {
             int   channels     = Current.GetChannelCount();
             float frame_mastervolume = 1.f;
             std::vector<float> channelvolume;
-            std::vector<float> data, temp;
+            std::vector<float> data;
         };
         
     }

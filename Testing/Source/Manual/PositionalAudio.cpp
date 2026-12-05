@@ -24,6 +24,7 @@
 #include <Gorgon/Widgets/Listbox.h>
 #include <Gorgon/Widgets/Numberbox.h>
 #include <Gorgon/Widgets/Textbox.h>
+#include <Gorgon/UI/Dialog.h>
 #include <Gorgon/UI/Window.h>
 
 #include <algorithm>
@@ -127,7 +128,7 @@ struct ActionData {
     float y         = 0.f;
     float z         = 0.f;
     float speed     = 1.f;
-    float accel     = 0.f;
+    float accel     = 5.f;
     float angle     = 0.f;
     float rotspeed  = 90.f;
     float rotaccel  = 0.f;
@@ -181,9 +182,10 @@ float ToRad(float deg) { return deg * PI / 180.f; }
 struct Shadow {
     Geometry::Point3D loc, vel, tvel, target;
     bool  hastarget = false;
+    float maxspeed  = 0;
     float accel     = 0;
     
-    float rot = 0, rvel = 0, trvel = 0, rtarget = 0, racc = 0;
+    float rot = 0, rvel = 0, trvel = 0, rtarget = 0, maxrvel = 0, racc = 0;
     bool  hasrtarget = false;
     
     void Reset(Geometry::Point3D l, float r) {
@@ -193,39 +195,50 @@ struct Shadow {
     }
     
     void Jump(Geometry::Point3D l) {
-        loc = l; vel = {}; tvel = {}; hastarget = false;
+        loc = l; vel = {}; tvel = {}; maxspeed = 0; hastarget = false;
     }
     
     void SetVelocity(Geometry::Point3D v) {
-        vel = v; tvel = v; hastarget = false;
+        vel = v; tvel = v; maxspeed = 0; hastarget = false;
     }
     
     void StartMoving(Geometry::Point3D t, float speed, float acc) {
         accel = acc;
+        maxspeed = std::max(0.f, speed);
         auto d = t - loc;
         auto dist = d.Distance();
-        tvel = dist > 0 ? d * (speed / dist) : Geometry::Point3D{};
+        tvel = dist > 0 ? d * (maxspeed / dist) : Geometry::Point3D{};
         target = t;
         hastarget = true;
     }
     
     void Snap(float r) {
-        rot = NormalizeAngle(r); rvel = 0; trvel = 0; hasrtarget = false;
+        rot = NormalizeAngle(r); rvel = 0; trvel = 0; maxrvel = 0; hasrtarget = false;
     }
     
-    void RotateTo(float t, float maxspeed, float acc) {
+    void RotateTo(float t, float speed, float acc) {
         racc = acc;
+        maxrvel = std::abs(speed);
         auto diff = NormalizeAngle(t - rot);
-        trvel = diff > 0 ? std::abs(maxspeed) : (diff < 0 ? -std::abs(maxspeed) : 0.f);
+        trvel = diff > 0 ? maxrvel : (diff < 0 ? -maxrvel : 0.f);
         rtarget = NormalizeAngle(t);
         hasrtarget = true;
     }
     
     void StopRotating() {
-        rvel = 0; trvel = 0; hasrtarget = false;
+        rvel = 0; trvel = 0; maxrvel = 0; hasrtarget = false;
     }
     
     void Step(float seconds) {
+        auto remaining = target - loc;
+        if(hastarget) {
+            auto dist = remaining.Distance();
+            float desired_speed = maxspeed;
+            if(accel > 0 && dist > 0)
+                desired_speed = std::min(desired_speed, std::sqrt(2.f * accel * dist));
+            tvel = dist > 0 ? remaining * (desired_speed / dist) : Geometry::Point3D{};
+        }
+
         auto vd = tvel - vel;
         auto dl = vd.Distance();
         auto mc = accel * seconds;
@@ -234,14 +247,21 @@ struct Shadow {
         else
             vel += vd * (mc / dl);
         
-        auto remaining = target - loc;
         auto step = vel * seconds;
-        if(hastarget && step.Distance() > 0 && remaining * step >= step * step) {
-            loc = target; vel = {}; tvel = {}; hastarget = false;
+        if(hastarget && remaining * step >= remaining * remaining) {
+            loc = target; vel = {}; tvel = {}; maxspeed = 0; hastarget = false;
         }
         else
             loc = loc + step;
         
+        auto rrem = NormalizeAngle(rtarget - rot);
+        if(hasrtarget) {
+            float desired_rvel = maxrvel;
+            if(racc > 0)
+                desired_rvel = std::min(desired_rvel, std::sqrt(2.f * racc * std::abs(rrem)));
+            trvel = rrem > 0 ? desired_rvel : (rrem < 0 ? -desired_rvel : 0.f);
+        }
+
         auto rd = trvel - rvel;
         auto rmc = racc * seconds;
         if(racc <= 0 || std::abs(rd) <= rmc)
@@ -249,10 +269,12 @@ struct Shadow {
         else
             rvel += rd > 0 ? rmc : -rmc;
         
-        auto rrem = NormalizeAngle(rtarget - rot);
         auto rstep = rvel * seconds;
-        if(hasrtarget && std::abs(rstep) > 0 && ((rrem >= 0 && rstep >= rrem) || (rrem <= 0 && rstep <= rrem))) {
-            rot = rtarget; rvel = 0; trvel = 0; hasrtarget = false;
+        if(hasrtarget &&
+           (rrem == 0.f ||
+            (rrem > 0.f && rstep >= rrem) ||
+            (rrem < 0.f && rstep <= rrem))) {
+            rot = rtarget; rvel = 0; trvel = 0; maxrvel = 0; hasrtarget = false;
         }
         else if(rstep != 0)
             rot = NormalizeAngle(rot + rstep);
@@ -453,6 +475,7 @@ int main() {
     Audio::Log.InitializeConsole();
     
     Scenario sc = NewScenario("untitled");
+    bool     scenariosaved = false;
     
     SimState state   = SimState::Stopped;
     float    simtime = 0;
@@ -482,11 +505,13 @@ int main() {
     
     // -------------------------------------------------------------------------- widgets: lists
     
-    const int leftx = 5, leftw = 240;
+    const int pad = 8;
+    const int leftx = pad, leftw = 260;
+    const int rightpanelw = 440;
     
     Widgets::Label scenariolabel("Scenarios");
     Widgets::SimpleListbox<std::string> scenariolist;
-    Widgets::Button newscenario("New"), savescenario("Save"), deletescenario("Delete");
+    Widgets::Button newscenario("New"), savescenario("Save"), renamescenario("Rename"), deletescenario("Delete");
     
     Widgets::Label entitylabel("Entities");
     Widgets::SimpleListbox<std::string> entitylist;
@@ -496,41 +521,54 @@ int main() {
     Widgets::SimpleListbox<std::string> actionlist;
     Widgets::Button addaction("Add"), deleteaction("Delete");
     
+    struct RightItem {
+        UI::Widget *widget;
+        int relx, rely;
+    };
+    std::vector<RightItem> rightitems;
+
     auto place = [&](UI::Widget &w, int x, int y, int width, int height) {
         app.wind.Add(w);
         w.Move(Pixels(x, y));
         w.Resize(Pixels(width, height));
     };
+
+    auto placeright = [&](UI::Widget &w, int relx, int rely, int width, int height) {
+        app.wind.Add(w);
+        w.Resize(Pixels(width, height));
+        rightitems.push_back({&w, relx, rely});
+    };
     
-    place(scenariolabel,  leftx,       5,   leftw,    24);
-    place(scenariolist,   leftx,       30,  leftw,    150);
-    place(newscenario,    leftx,       184, 76,       28);
-    place(savescenario,   leftx + 80,  184, 76,       28);
-    place(deletescenario, leftx + 160, 184, 76,       28);
+    place(scenariolabel,  leftx,       8,   leftw, 24);
+    place(scenariolist,   leftx,       34,  leftw, 140);
+    place(newscenario,    leftx,       178, 128,   32);
+    place(savescenario,   leftx + 132, 178, 128,   32);
+    place(renamescenario, leftx,       214, 128,   32);
+    place(deletescenario, leftx + 132, 214, 128,   32);
     
-    place(entitylabel,    leftx,       220, leftw,    24);
-    place(entitylist,     leftx,       245, leftw,    200);
-    place(addbasic,       leftx,       449, 76,       28);
-    place(addpositional,  leftx + 80,  449, 76,       28);
-    place(deleteentity,   leftx + 160, 449, 76,       28);
+    place(entitylabel,    leftx,       254, leftw, 24);
+    place(entitylist,     leftx,       280, leftw, 180);
+    place(addbasic,       leftx,       464, 84,    32);
+    place(addpositional,  leftx + 88,  464, 84,    32);
+    place(deleteentity,   leftx + 176, 464, 84,    32);
     
-    place(actionlabel,    leftx,       485, leftw,    24);
-    place(actionlist,     leftx,       510, leftw,    330);
-    place(addaction,      leftx,       844, 116,      28);
-    place(deleteaction,   leftx + 120, 844, 116,      28);
+    place(actionlabel,    leftx,       504, leftw, 24);
+    place(actionlist,     leftx,       530, leftw, 320);
+    place(addaction,      leftx,       856, 128,   32);
+    place(deleteaction,   leftx + 132, 856, 128,   32);
     
     // -------------------------------------------------------------------------- widgets: map
     
-    const int mapx = 250, mapw = 560, maph = 560;
+    const int mapx = leftx + leftw + pad;
     
     Widgets::Layerbox maplayerbox{Widgets::Registry::Layerbox_Regular};
     Graphics::Layer   mapgfx;
     Input::Layer      mapinput;
-    place(maplayerbox, mapx, 5, mapw, maph);
+    place(maplayerbox, mapx, pad, 500, 500);
     maplayerbox.GetLayer().Add(mapgfx);
     maplayerbox.GetLayer().Add(mapinput);
     
-    Graphics::Bitmap mapbmp(mapw - 8, maph - 8, Graphics::ColorMode::RGBA);
+    Graphics::Bitmap mapbmp(492, 492, Graphics::ColorMode::RGBA);
     
     // -------------------------------------------------------------------------- widgets: fields
     
@@ -547,13 +585,16 @@ int main() {
     
     std::function<void()> refreshlists;
     
-    auto addfield = [&](const std::string &name, int x, int y, std::function<float()> get, std::function<void(float)> set) {
+    const int colw = 216, col2x = 224;
+    const int lblw = 124, boxw = 88, rowh = 28;
+
+    auto addfield = [&](const std::string &name, int relx, int rely, std::function<float()> get, std::function<void(float)> set) {
         auto &f = fields.emplace_back(name);
         f.get = get;
         f.set = set;
         
-        place(f.label, x,      y, 100, 26);
-        place(f.box,   x + 100, y, 90,  26);
+        placeright(f.label, relx,            rely, lblw, rowh);
+        placeright(f.box,   relx + lblw + 4, rely, boxw, rowh);
         
         f.box.ChangedEvent.Register([&f, &updating, &refreshlists] {
             if(updating)
@@ -567,17 +608,15 @@ int main() {
         return &f;
     };
     
-    const int rightx = 820, rightw = 190;
-    
     // entity properties
     Widgets::Label entityprops("Selected entity");
-    place(entityprops, rightx, 5, 380, 24);
+    placeright(entityprops, 0, 8, rightpanelw, 24);
     
     Widgets::Textbox entityname;
-    place(entityname, rightx, 30, 380, 26);
+    placeright(entityname, 0, 34, rightpanelw, 28);
     
     Widgets::ColorPicker entitycolor;
-    place(entitycolor, rightx, 60, 380, 26);
+    placeright(entitycolor, 0, 66, rightpanelw, 28);
     
     auto ent = [&]() -> EntityData & {
         static EntityData dummy;
@@ -585,14 +624,14 @@ int main() {
         return e ? e->data : dummy;
     };
     
-    addfield("X",   rightx,       90, [&] { return ent().x; },   [&](float v) { ent().x = v; });
-    addfield("Y",   rightx + 190, 90, [&] { return ent().y; },   [&](float v) { ent().y = v; });
-    addfield("Z",   rightx,       120, [&] { return ent().z; },  [&](float v) { ent().z = v; });
-    addfield("Rotation \xC2\xB0", rightx + 190, 120, [&] { return ent().rotation; }, [&](float v) { ent().rotation = v; });
+    addfield("X",                 0,     100, [&] { return ent().x; },        [&](float v) { ent().x = v; });
+    addfield("Y",                 col2x, 100, [&] { return ent().y; },        [&](float v) { ent().y = v; });
+    addfield("Z",                 0,     132, [&] { return ent().z; },        [&](float v) { ent().z = v; });
+    addfield("Rotation \xC2\xB0", col2x, 132, [&] { return ent().rotation; }, [&](float v) { ent().rotation = v; });
     
     // action properties
     Widgets::Label actionprops("Selected action (angles in degrees)");
-    place(actionprops, rightx, 160, 380, 24);
+    placeright(actionprops, 0, 174, rightpanelw, 24);
     
     auto act = [&]() -> ActionData & {
         static ActionData dummy;
@@ -601,63 +640,94 @@ int main() {
     };
     
     Widgets::DropdownList<ActionType> actiontype(begin(Enumerate<ActionType>()), end(Enumerate<ActionType>()));
-    place(actiontype, rightx, 190, 380, 26);
+    placeright(actiontype, 0, 200, rightpanelw, 28);
     
-    addfield("Start time (s)", rightx,       220, [&] { return act().time; },      [&](float v) { act().time = v; });
-    addfield("Frequency",      rightx + 190, 220, [&] { return act().frequency; }, [&](float v) { act().frequency = v; });
-    addfield("Volume",         rightx,       250, [&] { return act().volume; },    [&](float v) { act().volume = v; });
-    addfield("Slide (s)",      rightx + 190, 250, [&] { return act().duration; },  [&](float v) { act().duration = v; });
-    addfield("Target X",       rightx,       280, [&] { return act().x; },         [&](float v) { act().x = v; });
-    addfield("Target Y",       rightx + 190, 280, [&] { return act().y; },         [&](float v) { act().y = v; });
-    addfield("Target Z",       rightx,       310, [&] { return act().z; },         [&](float v) { act().z = v; });
-    addfield("Speed",          rightx + 190, 310, [&] { return act().speed; },     [&](float v) { act().speed = v; });
-    addfield("Acceleration",   rightx,       340, [&] { return act().accel; },     [&](float v) { act().accel = v; });
-    addfield("Angle",          rightx + 190, 340, [&] { return act().angle; },     [&](float v) { act().angle = v; });
-    addfield("Rot. speed",     rightx,       370, [&] { return act().rotspeed; },  [&](float v) { act().rotspeed = v; });
-    addfield("Rot. accel.",    rightx + 190, 370, [&] { return act().rotaccel; },  [&](float v) { act().rotaccel = v; });
+    addfield("Start time (s)", 0,     234, [&] { return act().time; },      [&](float v) { act().time = v; });
+    addfield("Frequency",      col2x, 234, [&] { return act().frequency; }, [&](float v) { act().frequency = v; });
+    addfield("Volume",         0,     266, [&] { return act().volume; },    [&](float v) { act().volume = v; });
+    addfield("Slide (s)",      col2x, 266, [&] { return act().duration; },  [&](float v) { act().duration = v; });
+    addfield("Target X",       0,     298, [&] { return act().x; },         [&](float v) { act().x = v; });
+    addfield("Target Y",       col2x, 298, [&] { return act().y; },         [&](float v) { act().y = v; });
+    addfield("Target Z",       0,     330, [&] { return act().z; },         [&](float v) { act().z = v; });
+    addfield("Speed",          col2x, 330, [&] { return act().speed; },     [&](float v) { act().speed = v; });
+    addfield("Acceleration",   0,     362, [&] { return act().accel; },     [&](float v) { act().accel = v; });
+    addfield("Angle",          col2x, 362, [&] { return act().angle; },     [&](float v) { act().angle = v; });
+    addfield("Rot. speed",     0,     394, [&] { return act().rotspeed; },  [&](float v) { act().rotspeed = v; });
+    addfield("Rot. accel.",    col2x, 394, [&] { return act().rotaccel; },  [&](float v) { act().rotaccel = v; });
     
     // global settings
     Widgets::Label settingsprops("Global settings");
-    place(settingsprops, rightx, 410, 380, 24);
+    placeright(settingsprops, 0, 436, rightpanelw, 24);
     
     auto &s = sc.settings; //reference stays valid, scenario is assigned member-wise, never replaced
     (void)s;
     
     auto set = [&]() -> SettingsData & { return sc.settings; };
     
-    addfield("Units / meter",   rightx,       440, [&] { return set().unitspermeter; },     [&](float v) { set().unitspermeter = v; });
-    addfield("Speed of sound",  rightx + 190, 440, [&] { return set().speedofsound; },      [&](float v) { set().speedofsound = v; });
-    addfield("Attenuation",     rightx,       470, [&] { return set().attenuation; },       [&](float v) { set().attenuation = v; });
-    addfield("Max distance",    rightx + 190, 470, [&] { return set().maxdistance; },       [&](float v) { set().maxdistance = v; });
-    addfield("Head radius",     rightx,       500, [&] { return set().headradius; },        [&](float v) { set().headradius = v; });
-    addfield("Non blocked",     rightx + 190, 500, [&] { return set().nonblocked; },        [&](float v) { set().nonblocked = v; });
-    addfield("Auricle angle",   rightx,       530, [&] { return set().auricleangle; },      [&](float v) { set().auricleangle = v; });
-    addfield("Rec. distance",   rightx + 190, 530, [&] { return set().recordingdistance; }, [&](float v) { set().recordingdistance = v; });
-    addfield("Microstep (s)",   rightx,       560, [&] { return set().microstep; },         [&](float v) { set().microstep = v; });
-    addfield("Sim. speed",      rightx + 190, 560, [&] { return set().simspeed; },          [&](float v) { 
+    addfield("Units / meter",   0,     464, [&] { return set().unitspermeter; },     [&](float v) { set().unitspermeter = v; });
+    addfield("Speed of sound",  col2x, 464, [&] { return set().speedofsound; },      [&](float v) { set().speedofsound = v; });
+    addfield("Attenuation",     0,     496, [&] { return set().attenuation; },       [&](float v) { set().attenuation = v; });
+    addfield("Max distance",    col2x, 496, [&] { return set().maxdistance; },       [&](float v) { set().maxdistance = v; });
+    addfield("Head radius",     0,     528, [&] { return set().headradius; },        [&](float v) { set().headradius = v; });
+    addfield("Non blocked",     col2x, 528, [&] { return set().nonblocked; },        [&](float v) { set().nonblocked = v; });
+    addfield("Auricle angle",   0,     560, [&] { return set().auricleangle; },      [&](float v) { set().auricleangle = v; });
+    addfield("Rec. distance",   col2x, 560, [&] { return set().recordingdistance; }, [&](float v) { set().recordingdistance = v; });
+    addfield("Microstep (s)",   0,     592, [&] { return set().microstep; },         [&](float v) { set().microstep = v; });
+    addfield("Sim. speed",      col2x, 592, [&] { return set().simspeed; },          [&](float v) { 
         set().simspeed = v; 
         
         if(state == SimState::Running) {
             simgov.SetTimeMultiplier(v);
         }
     });
-    addfield("Time limit (s)",  rightx,       590, [&] { return set().timelimit; },         [&](float v) { set().timelimit = v; });
-    addfield("Map zoom (px)",   rightx + 190, 590, [&] { return set().mapzoom; },           [&](float v) { set().mapzoom = std::max(v, 1.f); });
+    addfield("Time limit (s)",  0,     624, [&] { return set().timelimit; },         [&](float v) { set().timelimit = v; });
+    addfield("Map zoom (px)",   col2x, 624, [&] { return set().mapzoom; },           [&](float v) { set().mapzoom = std::max(v, 1.f); });
     
     Widgets::Checkbox showvectors("Show movement vectors");
-    place(showvectors, rightx, 625, 380, 26);
+    placeright(showvectors, 0, 660, rightpanelw, 28);
     
     // simulation controls
     Widgets::Button startbtn("Start"), pausebtn("Pause"), resetbtn("Reset");
-    place(startbtn, rightx,       665, 120, 32);
-    place(pausebtn, rightx + 130, 665, 120, 32);
-    place(resetbtn, rightx + 260, 665, 120, 32);
+    placeright(startbtn, 0,   698, 140, 34);
+    placeright(pausebtn, 150, 698, 140, 34);
+    placeright(resetbtn, 300, 698, 140, 34);
     
     Widgets::Label timelabel("t = 0.00 s");
-    place(timelabel, rightx, 705, 380, 26);
+    placeright(timelabel, 0, 742, rightpanelw, 26);
     
     Widgets::Label notelabel("Solid = read back from audio system. Hollow ring = expected motion.");
-    place(notelabel, rightx, 735, 380, 50);
+    placeright(notelabel, 0, 772, rightpanelw, 50);
+
+    auto layout = [&] {
+        auto wsz  = app.wind.GetInteriorSize();
+        int  winw = wsz.Width;
+        int  winh = wsz.Height;
+
+        int rightx = std::max(mapx + 200 + pad, winw - rightpanelw - pad);
+        for(auto &item : rightitems)
+            item.widget->Move(Pixels(rightx + item.relx, item.rely));
+
+        int actbtny = std::max(530 + 60 + 4, winh - pad - 32);
+        int acth    = std::max(60, actbtny - 4 - 530);
+        actionlist.Resize(Pixels(leftw, acth));
+        addaction.Move(Pixels(leftx, actbtny));
+        deleteaction.Move(Pixels(leftx + 132, actbtny));
+
+        int mapw = std::max(200, rightx - mapx - pad);
+        int maph = std::max(200, winh - pad * 2);
+        maplayerbox.Move(Pixels(mapx, pad));
+        maplayerbox.Resize(Pixels(mapw, maph));
+        maplayerbox.Refresh();
+
+        auto isz = maplayerbox.GetLayer().GetSize();
+        int  bw  = std::max(1, isz.Width  > 0 ? isz.Width  : mapw - 8);
+        int  bh  = std::max(1, isz.Height > 0 ? isz.Height : maph - 8);
+        if(mapbmp.GetWidth() != bw || mapbmp.GetHeight() != bh)
+            mapbmp.Resize(bw, bh, Graphics::ColorMode::RGBA);
+    };
+
+    layout();
+    app.wind.ResizedEvent.Register([&] { layout(); });
     
     // -------------------------------------------------------------------------- list refresh
     
@@ -768,11 +838,13 @@ int main() {
         
         for(int i = 0; i < (int)sc.entities.size() && i < entitylist.GetCount(); i++)
             entitylist[i] = entitytext(sc.entities[i]);
+        entitylist.Refresh();
         
         auto e = currententity();
         if(e) {
             for(int i = 0; i < (int)e->actions.size() && i < actionlist.GetCount(); i++)
                 actionlist[i] = actiontext(e->actions[i]);
+            actionlist.Refresh();
         }
         
         updating = false;
@@ -1057,6 +1129,7 @@ int main() {
         Scenario loaded;
         if(LoadScenario(ScenarioDirectory() / (scenarionames[index] + ".json"), loaded)) {
             sc = std::move(loaded);
+            scenariosaved = true;
             selent = 0;
             selact = -1;
             
@@ -1088,6 +1161,12 @@ int main() {
         selact = (int)index;
         refreshfields();
     });
+
+    auto validscenarioname = [](const std::string &name) {
+        if(name.empty() || name == "." || name == "..")
+            return false;
+        return name.find_first_of("/\\:*?\"<>|") == std::string::npos;
+    };
     
     newscenario.ClickEvent.Register([&] {
         if(state != SimState::Stopped)
@@ -1098,6 +1177,7 @@ int main() {
             n++;
         
         sc = NewScenario("scenario_" + std::to_string(n));
+        scenariosaved = false;
         selent = 0;
         selact = -1;
         
@@ -1105,13 +1185,60 @@ int main() {
     });
     
     savescenario.ClickEvent.Register([&] {
-        SaveScenario(sc);
-        refreshscenarios();
+        if(!scenariosaved) {
+            UI::Input<std::string>(
+                "Save Scenario",
+                "Enter a name for this scenario:",
+                "Name:",
+                [&](const std::string &name) {
+                    sc.name = name;
+                    SaveScenario(sc);
+                    scenariosaved = true;
+                    refreshscenarios();
+                },
+                sc.name,
+                validscenarioname,
+                UI::CloseOption::Cancel
+            );
+        }
+        else {
+            SaveScenario(sc);
+            refreshscenarios();
+        }
+    });
+
+    renamescenario.ClickEvent.Register([&] {
+        UI::Input<std::string>(
+            "Rename Scenario",
+            "Enter a new name for this scenario:",
+            "Name:",
+            [&](const std::string &newname) {
+                if(newname == sc.name)
+                    return;
+
+                std::string oldname = sc.name;
+                sc.name = newname;
+
+                if(scenariosaved) {
+                    SaveScenario(sc);
+                    std::error_code ec;
+                    fs::remove(ScenarioDirectory() / (oldname + ".json"), ec);
+                }
+
+                refreshscenarios();
+            },
+            sc.name,
+            validscenarioname,
+            UI::CloseOption::Cancel
+        );
     });
     
     deletescenario.ClickEvent.Register([&] {
-        std::error_code ec;
-        fs::remove(ScenarioDirectory() / (sc.name + ".json"), ec);
+        if(scenariosaved) {
+            std::error_code ec;
+            fs::remove(ScenarioDirectory() / (sc.name + ".json"), ec);
+            scenariosaved = false;
+        }
         
         refreshscenarios();
     });

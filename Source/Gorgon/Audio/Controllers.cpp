@@ -482,6 +482,8 @@ namespace internal {
         pos_start[1] = step_start_pos - prev_lag[1];
         pos_end[0]   = step_end_pos   - curr_lag[0];
         pos_end[1]   = step_end_pos   - curr_lag[1];
+
+        last_cached_location = location;
     }
 
     // ------------------------------------------------------------------ PositionalController
@@ -515,6 +517,7 @@ namespace internal {
         d.target_location     = target;
         d.current_velocity    = {0, 0, 0};
         d.target_velocity     = {0, 0, 0};
+        d.max_speed           = 0;
         d.has_target_location = false;
     }
 
@@ -529,7 +532,8 @@ namespace internal {
         auto &d               = getposdata();
         auto  direction       = target - d.location;
         auto  distance        = direction.Distance();
-        d.target_velocity     = distance > 0 ? direction * (maxspeed / distance) : Geometry::Point3D{};
+        d.max_speed           = std::max(0.f, maxspeed);
+        d.target_velocity     = distance > 0 ? direction * (d.max_speed / distance) : Geometry::Point3D{};
         d.target_location     = target;
         d.has_target_location = true;
     }
@@ -557,6 +561,7 @@ namespace internal {
         auto &d               = getposdata();
         d.current_velocity    = target;
         d.target_velocity     = target;
+        d.max_speed           = 0;
         d.has_target_location = false;
     }
 

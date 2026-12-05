@@ -5,6 +5,9 @@
 #include "../Geometry/Point3D.h"
 #include "../Geometry/Transform3D.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Gorgon :: Audio {
 
     class Environment;
@@ -25,6 +28,7 @@ namespace Gorgon :: Audio {
             Geometry::Point3D target_location     = {0, 0, 0};
             Geometry::Point3D current_velocity    = {0, 0, 0};
             Geometry::Point3D target_velocity     = {0, 0, 0};
+            float             max_speed           = 0;
             float             acceleration        = 0; // 0 means instant speed change. Otherwise this is the change in speed per second.
             bool              has_target_location = false;
 
@@ -38,14 +42,31 @@ namespace Gorgon :: Audio {
             double curr_lag[2]   = {0.0, 0.0};
             double pos_start[2]  = {0.0, 0.0}; // retarded playback position at start of step (seconds)
             double pos_end[2]    = {0.0, 0.0}; // retarded playback position at end of step (seconds)
-            bool   cached        = false;
+            Geometry::Point3D last_cached_location = {0, 0, 0};
+            bool   cached          = false;
+            bool   frame_microstep = false;
 
             bool ismoving() const {
                 return has_target_location || current_velocity.Distance() > 0;
             }
 
+            bool hasjumped() const {
+                return cached && (location.X != last_cached_location.X ||
+                                  location.Y != last_cached_location.Y ||
+                                  location.Z != last_cached_location.Z);
+            }
+
             /// Advances the sound source by the given time in seconds.
             void progress(double seconds) {
+                auto remaining = target_location - location;
+                if(has_target_location) {
+                    auto dist = remaining.Distance();
+                    float desired_speed = max_speed;
+                    if(acceleration > 0 && dist > 0)
+                        desired_speed = std::min(desired_speed, std::sqrt(2.f * acceleration * dist));
+                    target_velocity = dist > 0 ? remaining * (desired_speed / dist) : Geometry::Point3D{};
+                }
+
                 auto velocity_delta = target_velocity - current_velocity;
                 auto delta_length   = velocity_delta.Distance();
                 auto max_change     = acceleration * float(seconds);
@@ -54,12 +75,12 @@ namespace Gorgon :: Audio {
                 else
                     current_velocity += velocity_delta * (max_change / delta_length);
 
-                auto remaining = target_location - location;
-                auto step      = current_velocity * float(seconds);
-                if(has_target_location && step.Distance() > 0 && remaining * step >= step * step) {
+                auto step = current_velocity * float(seconds);
+                if(has_target_location && remaining * step >= remaining * remaining) {
                     location            = target_location;
                     current_velocity    = {};
                     target_velocity     = {};
+                    max_speed           = 0;
                     has_target_location = false;
                 }
                 else {
