@@ -8,6 +8,7 @@ target_sources(Gorgon
 		Controllers.h
         PositionalControllers.h
 		Environment.h
+        Listener.h
         Source.h
 )
 
@@ -16,6 +17,7 @@ target_sources(Gorgon
 		Audio.cpp
 		Controllers.cpp
 		Environment.cpp
+		Listener.cpp
 )
 
 if(AUDIOLIB STREQUAL "PULSE")

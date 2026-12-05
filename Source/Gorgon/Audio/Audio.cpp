@@ -39,7 +39,8 @@ namespace Audio {
         float mastervolume = 1;
         std::vector<float> volume = {1.f, 1.f};
 
-        std::recursive_mutex positionlock;
+        std::recursive_mutex propertylock;
+        std::recursive_mutex audiosync;
 
         void exitfn() {
             exiting = true;
@@ -48,10 +49,14 @@ namespace Audio {
     }
     
     void SetVolume(float volume) {
+        std::lock_guard guard(internal::propertylock);
+
         internal::mastervolume = volume;
     }
 
     void SetVolume(Channel channel, float volume) {
+        std::lock_guard guard(internal::propertylock);
+
         for(int i=0;i<Current.GetChannelCount(); i++) {
             if(Current.GetChannel(i) == channel) {
                 internal::volume[i] = volume;
@@ -84,11 +89,8 @@ namespace Audio {
         public:
             
             Loop() {
-                Environment::Current.init();
-
                 if(internal::BufferSize == 0)
                     internal::BufferSize = int(freq * internal::BufferDuration);
-                
 
                 int datasize = channels * internal::BufferSize;
                 
@@ -111,7 +113,7 @@ namespace Audio {
                 std::memset(&data[0], 0, sizeof(float) * size * channels);
 
                 { // we update all movement here and use cached values from this point on. 
-                    std::lock_guard guard(internal::positionlock);
+                    std::lock_guard guard(internal::propertylock);
 
                     
 
@@ -593,6 +595,7 @@ namespace Audio {
         internal::Loop loop;
         
         auto ctime=Time::GetTime();
+
         while(!exiting) {
             
             if(loop()) {

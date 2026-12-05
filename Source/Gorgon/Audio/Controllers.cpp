@@ -1,4 +1,5 @@
 #include "Controllers.h"
+#include "Gorgon/Audio.h"
 
 namespace Gorgon :: Audio {
     
@@ -47,6 +48,8 @@ namespace Gorgon :: Audio {
     }
     
     BasicController &BasicController::Play() {
+        std::lock_guard guard(internal::propertylock);
+
         if(wavedata) {
             if(position >= wavedata->GetLength()) {
                 Seek(0);
@@ -63,6 +66,8 @@ namespace Gorgon :: Audio {
     }
 
     BasicController &BasicController::Loop() {
+        std::lock_guard guard(internal::propertylock);
+
         Play();
         looping = true;
         
@@ -82,6 +87,8 @@ namespace Gorgon :: Audio {
     }
     
     BasicController &BasicController::Seek(float target) {
+        std::lock_guard guard(internal::propertylock);
+        
         if(wavedata) {
             auto ret = wavedata->StartSeeking(long(target * wavedata->GetSampleRate()));
             
@@ -96,6 +103,8 @@ namespace Gorgon :: Audio {
     }
 
     BasicController &BasicController::SeekTo(float target) {
+        std::lock_guard guard(internal::propertylock);
+
         if(wavedata) {
             Seek(wavedata->GetLength() * target);
         }
@@ -107,6 +116,8 @@ namespace Gorgon :: Audio {
     }
     
     BasicController &BasicController::SetVolume(float volume) {
+        std::lock_guard guard(internal::propertylock);
+
         this->volume = volume;
         
         return *this;
@@ -135,7 +146,7 @@ namespace Gorgon :: Audio {
     }
 
     bool BasicController::IsFinished() const {
-        return (position >= wavedata->GetLength() && !playing);
+        return !wavedata || (position >= wavedata->GetLength() && !playing);
     }
 
     bool BasicController::IsLooping() const {

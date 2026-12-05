@@ -146,7 +146,13 @@ namespace Audio {
 		extern float mastervolume;
 		extern std::vector<float> volume;
 
-		extern std::recursive_mutex positionlock;
+		//locks position and rotation changes to the listener and sound sources. This lock
+		//is held very briefly, so it should not cause any performance issues.
+		extern std::recursive_mutex propertylock;
+
+		//allows high impact changes to wait for the audio loop to finish its current full
+		//frame processing. This might block the audio loop for a while, so use it with care.
+		extern std::recursive_mutex audiosync;
 	}
 }
 }

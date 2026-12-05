@@ -8,7 +8,7 @@
 namespace Gorgon :: Audio {
 
 	namespace internal {
-        extern std::recursive_mutex positionlock;
+        extern std::recursive_mutex propertylock;
     }
 
     /**
@@ -41,7 +41,7 @@ namespace Gorgon :: Audio {
         
         /// Changes the location of the sound source.
         void Move(const Geometry::Pointf &target) {
-            std::lock_guard guard(internal::positionlock);
+            std::lock_guard guard(internal::propertylock);
 
             location = {target, 0};
         }
@@ -66,7 +66,7 @@ namespace Gorgon :: Audio {
 
         /// Changes the velocity of the sound source immediately.
         void SetVelocity(const Geometry::Point3D &target) {
-            std::lock_guard guard(internal::positionlock);
+            std::lock_guard guard(internal::propertylock);
 
             current_velocity = target;
             target_velocity = target;
@@ -89,7 +89,7 @@ namespace Gorgon :: Audio {
         /// Moves the sound source to the target location constrained by the maximum speed. 
         /// The sound source will accelerate to the target speed based on the acceleration value.
         void Move(const Geometry::Point3D &target, float maxspeed) {
-            std::lock_guard guard(internal::positionlock);
+            std::lock_guard guard(internal::propertylock);
 
             auto direction = target - GetLocation();
             auto distance = direction.Distance();
@@ -107,7 +107,7 @@ namespace Gorgon :: Audio {
         /// The sound source will accelerate to the target speed based on the acceleration value.
         /// Updates the acceleration value to the new value.
         void Move(const Geometry::Point3D &target, float maxspeed, float accel) {
-            std::lock_guard guard(internal::positionlock);
+            std::lock_guard guard(internal::propertylock);
 
             acceleration = accel;
             Move(target, maxspeed);
