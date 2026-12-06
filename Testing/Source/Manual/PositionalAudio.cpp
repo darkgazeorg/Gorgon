@@ -964,6 +964,63 @@ int main() {
         simspeedfield->box.Enable();
     };
     
+    auto execute = [&](Entity &e, const ActionData &a) {
+        Geometry::Point3D target(a.x, a.y, a.z);
+        float sp_scale  = run_simspeed;
+        float acc_scale = run_simspeed * run_simspeed;
+        
+        switch(e.data.kind) {
+        case KindListener:
+            switch(a.type) {
+            case ActStartMoving:
+                listener.Move(target, a.speed * sp_scale, a.accel * acc_scale);
+                e.shadow.StartMoving(target, a.speed * sp_scale, a.accel * acc_scale);
+                break;
+            case ActStopMoving:
+                listener.SetVelocity(Geometry::Point3D{});
+                e.shadow.SetVelocity({});
+                break;
+            case ActJumpTo:
+                listener.Move(target);
+                e.shadow.Jump(target);
+                break;
+            case ActRotateTo:
+                listener.Rotate(ToRad(a.angle), ToRad(a.rotspeed) * sp_scale, ToRad(a.rotaccel) * acc_scale);
+                e.shadow.RotateTo(ToRad(a.angle), ToRad(a.rotspeed) * sp_scale, ToRad(a.rotaccel) * acc_scale);
+                break;
+            case ActStopRotating:
+                listener.SetRotationalSpeed(0);
+                e.shadow.StopRotating();
+                break;
+            case ActSnapRotation:
+                listener.Rotate(ToRad(a.angle));
+                e.shadow.Snap(ToRad(a.angle));
+                break;
+            }
+            break;
+            
+        case KindPositional: {
+            auto &c = static_cast<Audio::PositionalController&>(*e.controller);
+            
+            switch(a.type) {
+            case ActStartMoving:
+                c.Move(target, a.speed * sp_scale, a.accel * acc_scale);
+                e.shadow.StartMoving(target, a.speed * sp_scale, a.accel * acc_scale);
+                break;
+            case ActStopMoving:
+                c.SetVelocity(Geometry::Point3D{});
+                e.shadow.SetVelocity({});
+                break;
+            case ActJumpTo:
+                c.Move(target);
+                e.shadow.Jump(target);
+                break;
+            }
+            break;
+        }
+        }
+    };
+    
     auto startsimulation = [&] {
         auto &st = sc.settings;
         float speed = EffectiveSimSpeed(st.simspeed);
@@ -1034,6 +1091,11 @@ int main() {
         simtime = 0;
         
         for(auto &e : sc.entities) {
+            while(e.next < e.sorted.size() && e.sorted[e.next].time <= 0.f)
+                execute(e, e.sorted[e.next++]);
+        }
+        
+        for(auto &e : sc.entities) {
             if(e.controller && e.controller->HasData())
                 e.controller->Play();
         }
@@ -1044,63 +1106,6 @@ int main() {
         state = SimState::Running;
         startbtn.Text = "Restart";
         simspeedfield->box.Disable();
-    };
-    
-    auto execute = [&](Entity &e, const ActionData &a) {
-        Geometry::Point3D target(a.x, a.y, a.z);
-        float sp_scale  = run_simspeed;
-        float acc_scale = run_simspeed * run_simspeed;
-        
-        switch(e.data.kind) {
-        case KindListener:
-            switch(a.type) {
-            case ActStartMoving:
-                listener.Move(target, a.speed * sp_scale, a.accel * acc_scale);
-                e.shadow.StartMoving(target, a.speed * sp_scale, a.accel * acc_scale);
-                break;
-            case ActStopMoving:
-                listener.SetVelocity(Geometry::Point3D{});
-                e.shadow.SetVelocity({});
-                break;
-            case ActJumpTo:
-                listener.Move(target);
-                e.shadow.Jump(target);
-                break;
-            case ActRotateTo:
-                listener.Rotate(ToRad(a.angle), ToRad(a.rotspeed) * sp_scale, ToRad(a.rotaccel) * acc_scale);
-                e.shadow.RotateTo(ToRad(a.angle), ToRad(a.rotspeed) * sp_scale, ToRad(a.rotaccel) * acc_scale);
-                break;
-            case ActStopRotating:
-                listener.SetRotationalSpeed(0);
-                e.shadow.StopRotating();
-                break;
-            case ActSnapRotation:
-                listener.Rotate(ToRad(a.angle));
-                e.shadow.Snap(ToRad(a.angle));
-                break;
-            }
-            break;
-            
-        case KindPositional: {
-            auto &c = static_cast<Audio::PositionalController&>(*e.controller);
-            
-            switch(a.type) {
-            case ActStartMoving:
-                c.Move(target, a.speed * sp_scale, a.accel * acc_scale);
-                e.shadow.StartMoving(target, a.speed * sp_scale, a.accel * acc_scale);
-                break;
-            case ActStopMoving:
-                c.SetVelocity(Geometry::Point3D{});
-                e.shadow.SetVelocity({});
-                break;
-            case ActJumpTo:
-                c.Move(target);
-                e.shadow.Jump(target);
-                break;
-            }
-            break;
-        }
-        }
     };
     
     // -------------------------------------------------------------------------- drawing
@@ -1617,14 +1622,28 @@ int main() {
         float dt = Time::DeltaTime() / 1000.f;
         
         if(state == SimState::Running) {
-            float sdt = dt * run_simspeed;
-            simtime += sdt;
+            float prev_simtime = simtime;
+            float next_simtime = prev_simtime + dt * run_simspeed;
+            simtime = next_simtime;
             
             for(auto &e : sc.entities) {
-                while(e.next < e.sorted.size() && e.sorted[e.next].time <= simtime) 
+                float cur_t = prev_simtime;
+                while(e.next < e.sorted.size() && e.sorted[e.next].time <= next_simtime) {
+                    float act_t = e.sorted[e.next].time;
+                    if(act_t > cur_t) {
+                        e.shadow.Step((act_t - cur_t) / run_simspeed);
+                        cur_t = act_t;
+                    }
                     execute(e, e.sorted[e.next++]);
+                }
                 
-                e.shadow.Step(dt);
+                if(cur_t == prev_simtime) {
+                    if(dt > 0.f)
+                        e.shadow.Step(dt);
+                }
+                else if(next_simtime > cur_t) {
+                    e.shadow.Step((next_simtime - cur_t) / run_simspeed);
+                }
             }
             
             if(simtime >= sc.settings.timelimit) {
