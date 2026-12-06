@@ -548,16 +548,22 @@ namespace Audio {
                     }
                 }
 
-                if(lfe_ind != -1 && dest_lfe == -1 && main_ch_count < 16)
-                    main_chs[main_ch_count++] = lfe_ind;
+                bool fold_lfe = (lfe_ind != -1 && dest_lfe == -1);
 
                 auto sample_main = [&](double t) -> float {
-                    if(main_ch_count == 1)
-                        return sample_at(src, t, main_chs[0], looping, duration);
-                    float sum = 0.f;
-                    for(int k = 0; k < main_ch_count; k++)
-                        sum += sample_at(src, t, main_chs[k], looping, duration);
-                    return sum * (1.f / float(main_ch_count));
+                    float val = 0.f;
+                    if(main_ch_count == 1) {
+                        val = sample_at(src, t, main_chs[0], looping, duration);
+                    }
+                    else if(main_ch_count > 1) {
+                        float sum = 0.f;
+                        for(int k = 0; k < main_ch_count; k++)
+                            sum += sample_at(src, t, main_chs[k], looping, duration);
+                        val = sum * (1.f / float(main_ch_count));
+                    }
+                    if(fold_lfe)
+                        val += sample_at(src, t, lfe_ind, looping, duration);
+                    return val;
                 };
 
                 float  base_vol  = frame_mastervolume * positional.frame_volume;
@@ -585,7 +591,7 @@ namespace Audio {
                     }
                 }
 
-                if(any_gain && main_ch_count > 0) {
+                if(any_gain && (main_ch_count > 0 || fold_lfe)) {
                     auto render_mono_fallback = [&] {
                         int monoind = Current.FindChannel(Channel::Mono);
                         if(monoind == -1)
