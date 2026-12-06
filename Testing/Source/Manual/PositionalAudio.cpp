@@ -1036,7 +1036,6 @@ int main() {
     
     auto draw = [&] {
         using namespace CGI;
-        namespace Color = Graphics::Color;
         
         Graphics::RGBA bg = Graphics::RGBAf(0.1f, 0.11f, 0.13f, 1.f);
         mapbmp.ForAllPixels([&](int x, int y) { mapbmp.SetRGBAAt(x, y, bg); });

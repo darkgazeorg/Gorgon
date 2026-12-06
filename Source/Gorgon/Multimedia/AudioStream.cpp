@@ -335,7 +335,7 @@ namespace internal {
         
         std::lock_guard<std::mutex> g(guard);
         
-        auto lastsample = this->lastsample;//local copy
+        auto lastsample = this->lastsample.load(std::memory_order_relaxed);//local copy
         
         if(isseeking && !seekcomplete) {
             Audio::Log << "Seek detected: " << seektarget << " currently at " << lastsample;
@@ -344,6 +344,7 @@ namespace internal {
             for(std::size_t i=0; i<buffers.size(); i++) {
                 if(seektarget >= buffers[i].beg  && seektarget < buffers[i].end) {
                     Audio::Log << "Seek done immediately";
+                    this->lastsample.store(seektarget, std::memory_order_relaxed);
                     seekcomplete = true;
                     return;
                 }
@@ -371,6 +372,7 @@ namespace internal {
             this->loadbuffer(loading, seektarget);
             Audio::Log << "Stream buffer " << loadbuffer << " loaded from " << loading.beg << " to " << loading.end;
             Audio::Log << "Seek done";
+            this->lastsample.store(seektarget, std::memory_order_relaxed);
             seekcomplete = true;
             
             return;
@@ -464,8 +466,8 @@ namespace internal {
         other.streamer = nullptr;
         buffers  = std::move(other.buffers);
         
-        lastsample = other.lastsample;
-        other.lastsample = 0;
+        lastsample.store(other.lastsample.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        other.lastsample.store(0, std::memory_order_relaxed);
 
         seektarget = other.seektarget;
         other.seektarget = 0;
@@ -495,8 +497,8 @@ namespace internal {
         other.streamer = nullptr;
         buffers  = std::move(other.buffers);
         
-        lastsample = other.lastsample;
-        other.lastsample = 0;
+        lastsample.store(other.lastsample.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        other.lastsample.store(0, std::memory_order_relaxed);
 
         seektarget = other.seektarget;
         other.seektarget = 0;

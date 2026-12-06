@@ -6,9 +6,10 @@
 
 #include "Stream.h"
 
-#include <thread>
-#include <mutex>
 #include <array>
+#include <atomic>
+#include <mutex>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -251,7 +252,7 @@ namespace Multimedia {
         
         unsigned long totalsize  = 0;
         /// Last sample accessed by audio loop
-        mutable unsigned long lastsample = 0;
+        mutable std::atomic<unsigned long> lastsample{0};
         
         // Seek operation is not considered as modifying
         mutable unsigned long seektarget = 0;

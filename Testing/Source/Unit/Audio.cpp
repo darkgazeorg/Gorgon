@@ -468,3 +468,42 @@ TEST_CASE_METHOD(AudioTestFixture, "AudioStream integration with PositionalContr
     REQUIRE(renderer.Render(2048));
     REQUIRE(pos.IsPlaying());
 }
+
+TEST_CASE_METHOD(AudioTestFixture, "Headphone AudioStream ring-buffer boundary continuity", "[Audio][Stream]") {
+    SetStereo(true, 44100);
+    Audio::internal::OfflineRenderer renderer(4096);
+
+    auto const_wave = MakeConstantWave(44100 * 2, 44100, 1.0f);
+
+    for(float sign : {1.f, -1.f}) {
+        auto *ss = new std::stringstream(std::ios::in | std::ios::out | std::ios::binary);
+        REQUIRE(const_wave.GetData().ExportWav(*ss, 16));
+        ss->seekg(0);
+
+        Multimedia::AudioStream hp_stream(1024);
+        REQUIRE(hp_stream.StreamWav(*ss, true));
+
+        Audio::PositionalController hp_pos(hp_stream);
+        hp_pos.Move(Geometry::Point3D{5.f * sign, 0.f, 0.f});
+        hp_pos.Play();
+
+        for(int i = 0; i < 3; i++)
+            hp_stream.FillBuffer();
+
+        int rendered_frames = 0;
+        for(int step = 0; step < 96; step++) {
+            REQUIRE(renderer.Render(64));
+            hp_stream.FillBuffer();
+            hp_stream.FillBuffer();
+
+            if(rendered_frames >= 2000) {
+                const auto &buf = renderer.GetData();
+                for(int f = 0; f < 64; f++) {
+                    REQUIRE(buf[f * 2 + 0] > 0.05f);
+                    REQUIRE(buf[f * 2 + 1] > 0.05f);
+                }
+            }
+            rendered_frames += 64;
+        }
+    }
+}

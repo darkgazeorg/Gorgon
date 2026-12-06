@@ -521,6 +521,8 @@ namespace Audio {
                         }
                     }
                 }
+
+                update_stream_anchor(src, basic.frame_position, basic.frame_looping, double(basic.GetDuration()));
             }
             
             template<class S_>
@@ -702,6 +704,9 @@ namespace Audio {
                         positional.frame_finished = true;
                     }
                 }
+
+                double anchor_t = std::min(positional.pos_end[0], positional.pos_end[1]);
+                update_stream_anchor(src, anchor_t, looping, duration);
             }
 
             template<class S_>
@@ -761,11 +766,39 @@ namespace Audio {
                     return 0.f;
                 }
                 else {
-                    src->lastsample = sample;
-                    
                     auto &cur = src->buffers[bufferind];
                     return cur.buffer.Get(sample-cur.beg, ch);
                 }
+            }
+
+            void update_stream_anchor(const Multimedia::Wave *, double, bool, double) {}
+
+            void update_stream_anchor(const Multimedia::AudioStream *stream, double time_sec, bool looping, double duration) {
+                auto src_size = stream->GetSize();
+                if(src_size == 0 || duration <= 0.0)
+                    return;
+
+                if(time_sec < 0.0) {
+                    stream->lastsample.store(0, std::memory_order_relaxed);
+                    return;
+                }
+
+                if(time_sec >= duration) {
+                    if(!looping)
+                        return;
+                    time_sec = std::fmod(time_sec, duration);
+                    if(time_sec < 0.0)
+                        time_sec += duration;
+                }
+
+                unsigned long idx = static_cast<unsigned long>(time_sec * double(stream->GetSampleRate()));
+                if(idx >= src_size) {
+                    if(!looping)
+                        return;
+                    idx %= src_size;
+                }
+
+                stream->lastsample.store(idx, std::memory_order_relaxed);
             }
             
             //using templates to avoid virtual function calls allowing functions to be inlined
