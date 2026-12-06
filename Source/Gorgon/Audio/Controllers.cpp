@@ -240,8 +240,10 @@ namespace internal {
 
     BasicController &BasicController::SetData(const Source &wavedata) {
         float target = 0.f;
+        unsigned long target_sample = 0;
         {
-            std::lock_guard guard(internal::propertylock);
+            std::lock_guard syncguard(internal::audiosync);
+            std::lock_guard propguard(internal::propertylock);
             if(!IsValid())
                 return *this;
             auto &d = getdata();
@@ -250,10 +252,11 @@ namespace internal {
                 target = float(std::fmod(std::max(0.0, d.position), double(len)));
             else
                 target = (d.position < 0.0 || d.position >= len) ? 0.f : float(d.position);
+            target_sample = static_cast<unsigned long>(std::max(0.f, target) * wavedata.GetSampleRate());
         }
 
         // StartSeeking must be called without holding propertylock or audiosync to avoid lock-order cycles with AudioStream::guard.
-        auto ret = wavedata.StartSeeking(static_cast<unsigned long>(std::max(0.f, target) * wavedata.GetSampleRate()));
+        auto ret = wavedata.StartSeeking(target_sample);
 
         std::lock_guard syncguard(internal::audiosync);
         std::lock_guard propguard(internal::propertylock);
@@ -358,8 +361,10 @@ namespace internal {
     BasicController &BasicController::Seek(float target) {
         const Source *src = nullptr;
         float clamped = std::max(0.f, target);
+        unsigned long target_sample = 0;
         {
-            std::lock_guard guard(internal::propertylock);
+            std::lock_guard syncguard(internal::audiosync);
+            std::lock_guard propguard(internal::propertylock);
             if(!IsValid())
                 return *this;
             auto &d = getdata();
@@ -369,10 +374,11 @@ namespace internal {
                 return *this;
             }
             clamped = std::min(clamped, d.wavedata->GetLength());
+            target_sample = static_cast<unsigned long>(clamped * d.wavedata->GetSampleRate());
             src = d.wavedata;
         }
 
-        auto ret = src->StartSeeking(static_cast<unsigned long>(clamped * src->GetSampleRate()));
+        auto ret = src->StartSeeking(target_sample);
 
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
@@ -394,7 +400,8 @@ namespace internal {
     BasicController &BasicController::SeekTo(float target) {
         float sec = 0.f;
         {
-            std::lock_guard guard(internal::propertylock);
+            std::lock_guard syncguard(internal::audiosync);
+            std::lock_guard propguard(internal::propertylock);
             if(!IsValid())
                 return *this;
             auto &d = getdata();
@@ -419,14 +426,16 @@ namespace internal {
     }
 
     float BasicController::GetDuration() const {
-        std::lock_guard guard(internal::propertylock);
+        std::lock_guard syncguard(internal::audiosync);
+        std::lock_guard propguard(internal::propertylock);
         if(!IsValid())
             return 0.f;
         return getdata().GetDuration();
     }
 
     float BasicController::GetCurrentTime() const {
-        std::lock_guard guard(internal::propertylock);
+        std::lock_guard syncguard(internal::audiosync);
+        std::lock_guard propguard(internal::propertylock);
         if(!IsValid())
             return 0.f;
         const auto &d = getdata();
@@ -443,16 +452,19 @@ namespace internal {
     }
 
     float BasicController::GetCurrentFraction() const {
-        std::lock_guard guard(internal::propertylock);
+        std::lock_guard syncguard(internal::audiosync);
+        std::lock_guard propguard(internal::propertylock);
         if(!IsValid())
             return 0.f;
         const auto &d = getdata();
-        if(d.wavedata && d.wavedata->GetLength() > 0.f) {
+        if(d.wavedata) {
             double len = d.wavedata->GetLength();
-            double pos = std::max(0.0, d.position);
-            if(d.looping)
-                return float(std::fmod(pos, len) / len);
-            return std::clamp(float(pos / len), 0.f, 1.f);
+            if(len > 0.0) {
+                double pos = std::max(0.0, d.position);
+                if(d.looping)
+                    return float(std::fmod(pos, len) / len);
+                return std::clamp(float(pos / len), 0.f, 1.f);
+            }
         }
         return 0.f;
     }
