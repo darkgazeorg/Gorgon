@@ -730,12 +730,9 @@ int main() {
     addfield("Auricle angle",  [&] { return set().auricleangle; },      [&](float v) { set().auricleangle = v; });
     addfield("Rec. distance",  [&] { return set().recordingdistance; }, [&](float v) { set().recordingdistance = v; });
     addfield("Microstep (s)",  [&] { return set().microstep; },         [&](float v) { set().microstep = v; });
-    addfield("Sim. speed",     [&] { return set().simspeed; },          [&](float v) { 
-        set().simspeed = v; 
-        
-        if(state == SimState::Running) {
-            simgov.SetTimeMultiplier(v);
-        }
+    Field *simspeedfield = addfield("Sim. speed", [&] { return set().simspeed; }, [&](float v) {
+        if(state == SimState::Stopped)
+            set().simspeed = v;
     });
     addfield("Time limit (s)", [&] { return set().timelimit; },         [&](float v) {
         unsigned long dummy = 0;
@@ -964,6 +961,7 @@ int main() {
         
         startbtn.Text = "Start";
         pausebtn.Text = "Pause";
+        simspeedfield->box.Enable();
     };
     
     auto startsimulation = [&] {
@@ -1045,6 +1043,7 @@ int main() {
         
         state = SimState::Running;
         startbtn.Text = "Restart";
+        simspeedfield->box.Disable();
     };
     
     auto execute = [&](Entity &e, const ActionData &a) {
