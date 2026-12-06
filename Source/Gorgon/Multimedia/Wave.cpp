@@ -3,6 +3,9 @@
 #ifdef GORGON_VORBIS_SUPPORT
 #include "../Encoding/Vorbis.h"
 #endif
+#ifdef GORGON_AUDIO_SUPPORT
+#include "../Audio.h"
+#endif
 
 namespace Gorgon :: Multimedia {
     
@@ -12,23 +15,103 @@ namespace Gorgon :: Multimedia {
         else
             Assign(data);
     }
+
+    Wave::Wave(Wave &&other) {
+        if(this == &other) return;
+
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
+        data       = other.data;
+        own        = other.own;
+        other.data = nullptr;
+        other.own  = true;
+
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::RelocateSource(&other, this);
+#endif
+    }
+
+    Wave::~Wave() {
+        Destroy();
+    }
+
+    Wave &Wave::operator=(Wave &&other) {
+        if(this == &other) return *this;
+
+        Containers::Wave *old_data = nullptr;
+        bool old_own = false;
+        {
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+            Audio::internal::DetachSource(this);
+#endif
+            old_data   = data;
+            old_own    = own;
+            data       = other.data;
+            own        = other.own;
+            other.data = nullptr;
+            other.own  = true;
+
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::RelocateSource(&other, this);
+#endif
+        }
+
+        if(old_own) {
+            delete old_data;
+        }
+
+        return *this;
+    }
     
     void Wave::Destroy() {
-        if(own) {
-            delete data;
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::DrainSource(this);
+#endif
+        Containers::Wave *old_data = nullptr;
+        bool old_own = false;
+        {
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+            Audio::internal::DetachSource(this);
+#endif
+            old_data = data;
+            old_own  = own;
+            data     = nullptr;
+            own      = true;
         }
-        
-        data = nullptr;
+
+        if(old_own) {
+            delete old_data;
+        }
     }
    
     void Wave::Assign(Containers::Wave &wave) {
-        Destroy();
-        
-        data = &wave;
-        own  = false;
+        if(data == &wave && !own)
+            return;
+
+        Containers::Wave *old_data = nullptr;
+        bool old_own = false;
+        {
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+#endif
+            old_data = data;
+            old_own  = own;
+            data     = &wave;
+            own      = false;
+        }
+
+        if(old_own) {
+            delete old_data;
+        }
     }
     
     void Wave::Assign(float *d, unsigned long size) {
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
         if(!data) {
             data = new Containers::Wave;
             own = true;
@@ -38,6 +121,9 @@ namespace Gorgon :: Multimedia {
     }
     
     void Wave::Assign(float *d, unsigned long size, std::vector<Audio::Channel> channels) {
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
         if(!data) {
             data = new Containers::Wave;
             own = true;
@@ -48,13 +134,30 @@ namespace Gorgon :: Multimedia {
     
    
     void Wave::Assume(Containers::Wave &wave) {
-        Destroy();
-        
-        data = &wave;
-        own  = true;
+        if(data == &wave && own)
+            return;
+
+        Containers::Wave *old_data = nullptr;
+        bool old_own = false;
+        {
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+#endif
+            old_data = data;
+            old_own  = own;
+            data     = &wave;
+            own      = true;
+        }
+
+        if(old_own) {
+            delete old_data;
+        }
     }
     
     void Wave::Assume(float *d, unsigned long size) {
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
         if(!data) {
             data = new Containers::Wave;
             own = true;
@@ -64,6 +167,9 @@ namespace Gorgon :: Multimedia {
     }
     
     void Wave::Assume(float *d, unsigned long size, std::vector<Audio::Channel> channels) {
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
         if(!data) {
             data = new Containers::Wave;
             own = true;
@@ -74,6 +180,10 @@ namespace Gorgon :: Multimedia {
     
 
     Containers::Wave &Wave::ReleaseData() {
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+        Audio::internal::DetachSource(this);
+#endif
         ASSERT(data, "Data is not set");
 
         own = false;
@@ -82,6 +192,15 @@ namespace Gorgon :: Multimedia {
         data = nullptr;
 
         return *d;
+    }
+
+    void Wave::SetSampleRate(unsigned rate) {
+        ASSERT(data, "Data is not set");
+
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
+        data->SetSampleRate(rate);
     }
 
 
@@ -160,12 +279,22 @@ namespace Gorgon :: Multimedia {
     }
     
     bool Wave::ImportWav(std::istream &stream) {
+        Containers::Wave tmp;
+        if(!tmp.ImportWav(stream))
+            return false;
+
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
         if(!data) {
-            data = new Containers::Wave;
-            own = true;
+            data = new Containers::Wave(std::move(tmp));
+            own  = true;
         }
-        
-        return data->ImportWav(stream);
+        else {
+            *data = std::move(tmp);
+        }
+
+        return true;
     }
     
     bool Wave::Export(const std::string &filename) {
@@ -204,21 +333,25 @@ namespace Gorgon :: Multimedia {
     }
     
     bool Wave::ImportFLAC(std::istream &file) {
+        Containers::Wave tmp;
+        Encoding::Flac.Decode(file, tmp);
+
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
         if(!data) {
-            data = new Containers::Wave;
-            own = true;
+            data = new Containers::Wave(std::move(tmp));
+            own  = true;
         }
-        
-        Encoding::Flac.Decode(file, *data);
-        
+        else {
+            *data = std::move(tmp);
+        }
+
         return true;
     }
     
     bool Wave::ExportFLAC(const std::string &filename, int bps) {
-        if(!data) {
-            data = new Containers::Wave;
-            own = true;
-        }
+        ASSERT(data, "Data is not set");
         
         std::ofstream file(filename, std::ios::binary);
         
@@ -242,17 +375,24 @@ namespace Gorgon :: Multimedia {
     }
     
     bool Wave::ImportVorbis(std::istream &file) {
-        if(!data) {
-            data = new Containers::Wave;
-            own = true;
-        }
-        
+        Containers::Wave tmp;
         Encoding::VorbisStream streamer;
         auto info = streamer.DecodeStart(file);
-        data->Resize(info.Samples, info.Channels);
-        data->SetSampleRate(info.SampleRate);
-        streamer.DecodeSome(*data, 0);
-        
+        tmp.Resize(info.Samples, info.Channels);
+        tmp.SetSampleRate(info.SampleRate);
+        streamer.DecodeSome(tmp, 0);
+
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
+        if(!data) {
+            data = new Containers::Wave(std::move(tmp));
+            own  = true;
+        }
+        else {
+            *data = std::move(tmp);
+        }
+
         return true;
     }
 #endif

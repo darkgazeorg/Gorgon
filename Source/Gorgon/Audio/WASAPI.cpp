@@ -220,7 +220,7 @@ namespace Audio {
 		internal::volume.resize(Current.GetChannelCount());
 		for(auto &v : internal::volume) v = 1;
 
-		internal::audiothread = std::thread(&AudioLoop);
+		internal::StartAudioThread();
 		SetThreadPriority(internal::audiothread.native_handle(), THREAD_PRIORITY_HIGHEST);
 
 		hr = AudioClient->Start();

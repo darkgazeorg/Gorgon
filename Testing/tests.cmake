@@ -9,6 +9,8 @@ set(ManualTests
 	Gscript
 	Generic
 	Audio
+	PositionalAudio
+	PlayOnce
 	PDParser
 	RenderPaths
 	Scene
@@ -43,6 +45,12 @@ set(UnitTests
 	LZMA
 	Shortcuts
 )
+
+if(AUDIO)
+	list(APPEND UnitTests
+		Audio
+	)
+endif()
 
 if(${SCRIPTING})
 	list(APPEND UnitTests

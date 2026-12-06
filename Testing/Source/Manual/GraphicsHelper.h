@@ -1,4 +1,5 @@
 #pragma once
+#include "Gorgon/Filesystem.h"
 #include <Gorgon/Window.h>
 #include <Gorgon/WindowManager.h>
 #include <Gorgon/Main.h>
@@ -30,12 +31,8 @@ public:
     basic_Application(std::string appname, std::string title, std::string helptext, int tilesize=25, int colmod = 0x10, Gorgon::Geometry::Size size={800,600}) :
         appname(appname)
     {
-        std::cout<<"Current working directory: ";
-#ifdef WIN32
-        system("cd");
-#else
-        system("pwd");
-#endif
+        std::cout<<"Current working directory: " << Gorgon::Filesystem::CurrentDirectory() << std::endl;
+
         std::cout<<std::endl;
 
         Gorgon::Initialize(appname);

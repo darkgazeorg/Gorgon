@@ -1,5 +1,6 @@
 #include <stdexcept>
 #include <cmath>
+#include <limits>
 
 #include "../Animation.h"
 #include "../Time.h"
@@ -25,7 +26,8 @@ namespace Gorgon :: Animation {
 
     Governor *Governor::active = nullptr;
 
-    Governor::Governor(Governor &&other) : controllers(std::move(other.controllers)) {
+    Governor::Governor(Governor &&other) : controllers(std::move(other.controllers)), timemultiplier(other.timemultiplier), timeaccumulator(other.timeaccumulator) {
+        other.timeaccumulator = 0.0;
         for(auto &c : controllers)
             c.governor = this;
 
@@ -43,6 +45,9 @@ namespace Gorgon :: Animation {
             for(auto &c : controllers)
                 c.governor = nullptr;
             controllers = std::move(other.controllers);
+            timemultiplier = other.timemultiplier;
+            timeaccumulator = other.timeaccumulator;
+            other.timeaccumulator = 0.0;
             for(auto &c : controllers)
                 c.governor = this;
 
@@ -82,9 +87,17 @@ namespace Gorgon :: Animation {
     }
     
 	void Governor::Animate() const {
-		if(Time::DeltaTime()==0) return;
+		if(Time::DeltaTime()==0 || !std::isfinite(timemultiplier) || timemultiplier<=0.f) return;
 
-		auto progress=Time::DeltaTime();
+		timeaccumulator += double(Time::DeltaTime()) * double(timemultiplier);
+		double whole = std::floor(timeaccumulator);
+		if(whole < 1.0)
+			return;
+
+		unsigned progress = whole >= double(std::numeric_limits<unsigned>::max())
+			? std::numeric_limits<unsigned>::max()
+			: static_cast<unsigned>(whole);
+		timeaccumulator -= double(progress);
 
 		for(auto &c : controllers)
 			c.Progress(progress);

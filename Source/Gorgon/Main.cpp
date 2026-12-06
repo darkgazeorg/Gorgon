@@ -1,3 +1,4 @@
+#include <atomic>
 #include <thread>
 
 #include "Main.h"
@@ -65,7 +66,7 @@ namespace Gorgon {
     std::map<size_t, std::pair<unsigned long, std::function<void()>>> timeouts;
     std::map<size_t, std::tuple<unsigned long, unsigned long, std::function<void()>>> intervals;
 
-	bool exiting = false;
+	std::atomic<bool> exiting{false};
 
 	unsigned long minframeduration = 16;
 

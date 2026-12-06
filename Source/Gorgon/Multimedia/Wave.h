@@ -28,46 +28,14 @@ namespace Multimedia {
         Wave(const Wave &) = delete;
         
         /// Move is allowed
-        Wave(Wave &&other) {
-            if(this == &other)  return;
-
-            if(other.data) {
-                if(other.own) {
-                    Assume(*other.data);
-                }
-                else {
-                    Assign(*other.data);
-                }
-                
-                other.data = nullptr;
-            }
-        }
+        Wave(Wave &&other);
         
         /// Destructor
-        ~Wave() {
-            Destroy();
-        }
+        ~Wave();
 
         Wave &operator=(const Wave &) = delete;
 
-        Wave &operator=(Wave &&other) {
-            if(this == &other)  return *this;
-
-            Destroy();
-
-            if(other.data) {
-                if(other.own) {
-                    Assume(*other.data);
-                }
-                else {
-                    Assign(*other.data);
-                }
-
-                other.data = nullptr;
-            }
-
-            return *this;
-        }
+        Wave &operator=(Wave &&other);
         
         /// Duplicates this object along with its data
         Wave Duplicate() const;
@@ -109,7 +77,7 @@ namespace Multimedia {
         }
         
         virtual unsigned long GetSize() const override final {
-            ASSERT(data, "Data is not set");
+            if(!data) return 0;
             
             return data->GetSize();
         }
@@ -123,45 +91,41 @@ namespace Multimedia {
         
         /// Returns the length of the wave data in seconds
         virtual float GetLength() const override final {
-            ASSERT(data, "Data is not set");
+            if(!data) return 0.f;
             
             return data->GetLength();
         }
         
         /// Returns the number of channels that this wave data has.
         virtual unsigned GetChannelCount() const override final {
-            ASSERT(data, "Data is not set");
+            if(!data) return 0;
             
             return data->GetChannelCount();
         }
         
         /// Returns the type of the channel at the given index
         virtual Audio::Channel GetChannelType(int channel) const override final {
-            ASSERT(data, "Data is not set");
+            if(!data) return Audio::Channel::Unknown;
             
             return data->GetChannelType(channel);
         }
         
         /// Returns the index of the given channel. If the given channel does not exists, this function returns -1
         virtual int FindChannel(Audio::Channel channel) const override final {
-            ASSERT(data, "Data is not set");
+            if(!data) return -1;
             
             return data->FindChannel(channel);
         }
         
         /// Returns the number of samples per second
         virtual unsigned GetSampleRate() const override final {
-            ASSERT(data, "Data is not set");
+            if(!data) return 0;
             
             return data->GetSampleRate();
         }
         
         /// Sets the number samples per second
-        void SetSampleRate(unsigned rate) {
-            ASSERT(data, "Data is not set");
-            
-            return data->SetSampleRate(rate);
-        }
+        void SetSampleRate(unsigned rate);
         
         
         /// Assigns the given wave container as the data for this object. Ownership of the wave

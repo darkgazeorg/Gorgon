@@ -4,6 +4,7 @@
 #include "Event.h"
 #include "Audio/Basic.h"
 
+#include <mutex>
 #include <vector>
 #include <string>
 #include <thread>
@@ -11,6 +12,8 @@
 namespace Gorgon {
 /// Contains audio subsystem. For audio primitives look into multimedia namespace.
 namespace Audio {
+
+	class Source;
 
 	/// Starts audio subsystem with the default device
 	void Initialize();
@@ -142,8 +145,42 @@ namespace Audio {
 	namespace internal {
 		extern std::thread audiothread;
 		
+		void StartAudioThread();
+		
 		extern float mastervolume;
 		extern std::vector<float> volume;
+
+		//locks position and rotation changes to the listener and sound sources. This lock
+		//is held very briefly, so it should not cause any performance issues.
+		extern std::recursive_mutex propertylock;
+
+		//allows high impact changes to wait for the audio loop to finish its current full
+		//frame processing. This might block the audio loop for a while, so use it with care.
+		extern std::recursive_mutex audiosync;
+
+		/// RAII guard for audiosync that is a no-op during static teardown
+		/// after ControllerRegistry or AudioLifetimeGuard has been destroyed.
+		class AudioSyncGuard {
+		public:
+			AudioSyncGuard() noexcept;
+			~AudioSyncGuard();
+
+			AudioSyncGuard(const AudioSyncGuard &) = delete;
+			AudioSyncGuard &operator=(const AudioSyncGuard &) = delete;
+
+		private:
+			bool locked = false;
+		};
+
+		/// Waits for audiosync and detaches all controller references to source.
+		void DetachSource(const Source *source);
+
+		/// Detaches all controller references to source and waits for any in-flight
+		/// controller source requests to complete. Must not hold AudioStream::guard or audiosync.
+		void DrainSource(const Source *source);
+
+		/// Waits for audiosync and redirects controller references from old_source to new_source.
+		void RelocateSource(const Source *old_source, const Source *new_source);
 	}
 }
 }

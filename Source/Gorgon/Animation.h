@@ -5,6 +5,7 @@
 
 #include <stdexcept>
 #include <iostream>
+#include <cmath>
 
 #include "Event.h"
 #include "Containers/Collection.h"
@@ -45,13 +46,24 @@ namespace Gorgon {
             friend class ControllerBase;
         public:
             Governor() = default;
-            Governor(const Governor &) : controllers() { }
+            Governor(const Governor &other) : controllers(), timemultiplier(other.timemultiplier) { }
             Governor(Governor &&other);
-            Governor &operator=(const Governor &) { return *this; }
+            Governor &operator=(const Governor &other) { timemultiplier = other.timemultiplier; timeaccumulator = 0.0; return *this; }
             Governor &operator=(Governor &&other);
 
             /// Destroys this governor. If it is the active governor, default governor will be activated.
             virtual ~Governor();
+
+            /// Sets the time multiplier for animations governed by this governor (default 1.0).
+            /// Values <= 0 pause animations governed by this governor.
+            void SetTimeMultiplier(float value) {
+                timemultiplier = (std::isfinite(value) && value > 0.f) ? value : 0.f;
+            }
+
+            /// Returns the time multiplier for animations governed by this governor.
+            float GetTimeMultiplier() const {
+                return timemultiplier;
+            }
             
             /// Activates this governor, replacing current one.
             virtual void Activate() {
@@ -92,6 +104,8 @@ namespace Gorgon {
         private:
             static Governor *active;
             Containers::Collection<ControllerBase> controllers;
+            float timemultiplier = 1.f;
+            mutable double timeaccumulator = 0.0;
         };
 
 		/// Controllers are required to progress animations

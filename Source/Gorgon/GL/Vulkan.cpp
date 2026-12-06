@@ -1362,7 +1362,10 @@ namespace Gorgon :: GL {
 	}
 
 	void ResizeTexture(Texture tex, const Geometry::Size &size, Graphics::ColorMode mode) {
-		if(!vk || tex == 0 || !isvalidtexture(tex)) return;
+		if(!vk || tex == 0 || !isvalidtexture(tex)) { 
+			log << "Invalid texture " << tex; 
+			return; 
+		}
 
 		auto &slot = vk->textures[tex];
 
@@ -1376,25 +1379,37 @@ namespace Gorgon :: GL {
 	}
 
 	void UpdateTexture(Texture tex, const Containers::Image &data) {
-		if(!vk || tex == 0 || !isvalidtexture(tex)) return;
+		if(!vk || tex == 0 || !isvalidtexture(tex)) { 
+			log << "Invalid texture " << tex; 
+			return; 
+		}
 
 		settexturedata(tex, data);
 	}
 
 	void CopyToTexture(Texture tex, const Containers::Image &data, Geometry::Point target) {
-		if(!vk || tex == 0 || !isvalidtexture(tex)) return;
+		if(!vk || tex == 0 || !isvalidtexture(tex)) { 
+			log << "Invalid texture " << tex; 
+			return; 
+		}
 
 		uploadpixels(vk->textures[tex], data, {0, 0, data.GetWidth(), data.GetHeight()}, target);
 	}
 
 	void CopyToTexture(Texture tex, const Containers::Image &data, Geometry::Bounds source, Geometry::Point target) {
-		if(!vk || tex == 0 || !isvalidtexture(tex)) return;
+		if(!vk || tex == 0 || !isvalidtexture(tex)) { 
+			log << "Invalid texture " << tex; 
+			return; 
+		}
 
 		uploadpixels(vk->textures[tex], data, source, target);
 	}
 
 	void DestroyTexture(Texture tex) {
-		if(!vk || tex == 0 || !isvalidtexture(tex)) return;
+		if(!vk || tex == 0 || !isvalidtexture(tex)) {
+			log << "Invalid texture " << tex;
+			return;
+		}
 
 		auto &slot = vk->textures[tex];
 

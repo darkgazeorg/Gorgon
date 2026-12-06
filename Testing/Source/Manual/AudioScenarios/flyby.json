@@ -1,0 +1,41 @@
+{
+  "settings": {
+    "unitspermeter": 1,
+    "speedofsound": 340.29,
+    "attenuation": 0.1,
+    "maxdistance": 200,
+    "headradius": 0.15,
+    "nonblocked": 0.2,
+    "auricleangle": 0,
+    "recordingdistance": 1,
+    "microstep": 0.002,
+    "simspeed": 1,
+    "timelimit": 30,
+    "mapzoom": 20,
+    "showvectors": true
+  },
+  "entities": [
+    {
+      "name": "Listener", "kind": 0, "r": 1, "g": 1, "b": 1, "x": 0, "y": 0, "z": 0, "rotation": 0,
+      "actions": [
+        { "time": 12, "type": 6, "frequency": 440, "volume": 0.5, "duration": 0, "x": 0, "y": 0, "z": 0, "speed": 1, "accel": 0, "angle": 90, "rotspeed": 45, "rotaccel": 0 }
+      ]
+    },
+    {
+      "name": "Flyby", "kind": 3, "r": 1, "g": 0.4, "b": 0.4, "x": -15, "y": 4, "z": 0, "rotation": 0,
+      "actions": [
+        { "time": 0, "type": 0, "frequency": 440, "volume": 0.5, "duration": 0, "x": 0, "y": 0, "z": 0, "speed": 1, "accel": 0, "angle": 0, "rotspeed": 90, "rotaccel": 0 },
+        { "time": 1, "type": 3, "frequency": 440, "volume": 0.5, "duration": 0, "x": 15, "y": 4, "z": 0, "speed": 8, "accel": 0, "angle": 0, "rotspeed": 90, "rotaccel": 0 },
+        { "time": 6, "type": 1, "frequency": 880, "volume": 0.5, "duration": 3, "x": 0, "y": 0, "z": 0, "speed": 1, "accel": 0, "angle": 0, "rotspeed": 90, "rotaccel": 0 },
+        { "time": 10, "type": 2, "frequency": 440, "volume": 0.5, "duration": 0, "x": 0, "y": 0, "z": 0, "speed": 1, "accel": 0, "angle": 0, "rotspeed": 90, "rotaccel": 0 }
+      ]
+    },
+    {
+      "name": "Static tone", "kind": 2, "r": 0.4, "g": 0.6, "b": 1, "x": 5, "y": -5, "z": 0, "rotation": 0,
+      "actions": [
+        { "time": 2, "type": 0, "frequency": 330, "volume": 0.3, "duration": 0, "x": 0, "y": 0, "z": 0, "speed": 1, "accel": 0, "angle": 0, "rotspeed": 90, "rotaccel": 0 },
+        { "time": 8, "type": 5, "frequency": 330, "volume": 0.3, "duration": 0, "x": -5, "y": -5, "z": 0, "speed": 1, "accel": 0, "angle": 0, "rotspeed": 90, "rotaccel": 0 }
+      ]
+    }
+  ]
+}

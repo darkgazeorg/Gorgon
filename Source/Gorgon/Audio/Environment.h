@@ -1,7 +1,8 @@
 #pragma once
 
 #include "../Geometry/Point3D.h"
-#include "../Geometry/Transform3D.h"
+#include "Gorgon/Audio.h"
+#include "Listener.h"
 
 
 namespace Gorgon :: Audio {
@@ -10,71 +11,7 @@ namespace internal {
 }
     
     class Environment;
-    
-    /**
-     * Listener class sets the properties for the audio listener. It is used for positional
-     * audio. If enabled, listener position will cause audio lag and the speed will be used
-     * to calculate doppler shift. The environment of the listener should not be destroyed
-     * before listener. There are no checks performed.
-     */
-    class Listener {
-        friend void AudioLoop();
-        friend class Environment;
-        friend class internal::Loop;
-    public:
-        
-        Listener(Environment &env) : env(&env) { 
-            orientcalc();
-        }
-        
-        /// Changes the current location of the listener, if automatic speed calculation is
-        /// set, this function will infer speed and the location of the listener.
-        void SetLocation(const Geometry::Point3D &location) {
-            this->location = location;
-            
-            poscalc();
-        }
-
-		/// Changes the orientation of the listener. This function is not cheap and should not be
-		/// used if it can be avoided. In the default orientation Z is up and the listener is facing +
-		/// in the Y axis
-		void SetOrientation(const Geometry::Point3D &up, const Geometry::Point3D &orientation) {
-			this->up = up;
-			this->orientation = location;
-            
-            orientcalc();
-		}
-
-		/// Changes the orientation of the listener. This function is not cheap and should not be
-		/// used if it can be avoided. In the default orientation Z is up and the listener is facing +
-		/// in the Y axis
-		void SetOrientation(const Geometry::Point3D &location) {
-			this->orientation = location;
-            
-            orientcalc();
-		}
-        
-        /// Returns the current location of the listener.
-        Geometry::Point3D GetLocation() const {
-            return location;
-        }
-
-    private:
-        void poscalc();
-        void orientcalc();
-        
-        Geometry::Point3D location    = {0, 0, 0};
-		Geometry::Point3D orientation = {0, 1, 0};
-		Geometry::Point3D up		  = {0, 0, 1};
-        
-        Geometry::Transform3D transform;
-        Geometry::Transform3D invtransform;
-        
-        Geometry::Point3D leftpos, rightpos; //position of the left and right ear
-
-        Environment *env;
-    };
-
+    class PositionalController;
     
     /**
      * The environment which the audio system works on. Default unit is meters. Current design of enviroment would change.
@@ -83,45 +20,185 @@ namespace internal {
     class Environment {
         friend void AudioLoop();
         friend class Listener;
+        friend class PositionalController;
         friend class internal::Loop;
     public:
         Environment() : listener(*this) {
-            init();
+            update();
+        }
+
+        /// Sets the number of world units per meter.
+        void SetUnitsPerMeter(float value) {
+            std::lock_guard guard(internal::audiosync);
+
+            unitspermeter = value;
+        }
+
+        /// Returns the number of world units per meter.
+        float GetUnitsPerMeter() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return unitspermeter;
+        }
+
+        /// Sets the speed of sound in world units per second.
+        void SetSpeedOfSound(float value) {
+            std::lock_guard guard(internal::audiosync);
+
+            speedofsound = value;
+        }
+
+        /// Returns the speed of sound in world units per second.
+        float GetSpeedOfSound() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return speedofsound;
+        }
+
+        /// Sets the reference recording distance in world units.
+        void SetRecordingDistance(float value) {
+            std::lock_guard guard(internal::audiosync);
+
+            recordingdistance = value;
+        }
+
+        /// Returns the reference recording distance in world units.
+        float GetRecordingDistance() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return recordingdistance;
         }
         
+        /// Changes the attenuation factor, higher values will attenuate sound more, causing a faster fall off.
+        void SetAttenuationFactor(float value) {
+            SetAttuniationFactor(value);
+        }
+
+        /// Returns the attenuation factor.
+        float GetAttenuationFactor() const {
+            return GetAttuniationFactor();
+        }
+
         /// Changes the attunation factor, higher values will attunate sound more, causing a faster fall off.
         void SetAttuniationFactor(float value) {
+            std::lock_guard guard(internal::audiosync);
+
             attuniationfactor=value;
+        }
+
+        /// Returns the attenuation factor.
+        float GetAttuniationFactor() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return attuniationfactor;
+        }
+
+        /// Sets the maximum audible distance in world units.
+        void SetMaxDistance(float value) {
+            std::lock_guard guard(internal::audiosync);
+
+            maxdistance = value;
+        }
+
+        /// Returns the maximum audible distance in world units.
+        float GetMaxDistance() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return maxdistance;
         }
         
         /// Changes the radius of the head of listener.
         void SetHeadRadius(float value) {
+            std::lock_guard guard(internal::audiosync);
+
             headradius = value;
-            
-            listener.poscalc();
+        }
+
+        /// Returns the radius of the head of listener.
+        float GetHeadRadius() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return headradius;
+        }
+
+        /// Sets the HRTF perimeter distance used for cross-ear travel.
+        void SetHRTFDistance(float value) {
+            std::lock_guard guard(internal::audiosync);
+
+            hrtfdistance = value;
+        }
+
+        /// Returns the HRTF perimeter distance used for cross-ear travel.
+        float GetHRTFDistance() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return hrtfdistance;
         }
         
         /// Changes the percent of sound not blocked by the head. This calculation might change in time.
         void SetNonBlocked(float value) {
+            std::lock_guard guard(internal::audiosync);
+            
             nonblocked = value;
+        }
+
+        /// Returns the percent of sound not blocked by the head.
+        float GetNonBlocked() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return nonblocked;
         }
         
         /// Changes the difference of hearing direction cause by the auricles.
         void SetAuricleAngle(float value) {
+            std::lock_guard guard(internal::audiosync);
+            
             auricleangle = value;
             
-            left  = { std::cos(PI-auricleangle), -std::sin(PI-auricleangle), 0};
-            right = { std::cos(   auricleangle), -std::sin(   auricleangle), 0};
+            update();
+        }
+
+        /// Returns the difference of hearing direction caused by the auricles in radians.
+        float GetAuricleAngle() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return auricleangle;
         }
         
         /// Sets the real world location of the speakers.
         void SetSpeakerLocation(int index, Geometry::Point3D value) {
+            std::lock_guard guard(internal::audiosync);
+
             if(index<0 || index>=4)
                 throw std::runtime_error("There are 4 speakers that can be configured");
             
             speaker_locations[index] = value;
             
-            init();
+            update();
+        }
+
+        /// Returns the real world location of the specified speaker.
+        Geometry::Point3D GetSpeakerLocation(int index) const {
+            std::lock_guard guard(internal::audiosync);
+
+            if(index<0 || index>=4)
+                throw std::runtime_error("There are 4 speakers that can be configured");
+
+            return speaker_locations[index];
+        }
+
+        /// Sets the simulation microstep duration in seconds (default 0.002s = 2ms).
+        void SetMicrostepDuration(double seconds) {
+            std::lock_guard guard(internal::audiosync);
+
+            microstepduration = seconds;
+        }
+
+        /// Returns the simulation microstep duration in seconds.
+        double GetMicrostepDuration() const {
+            std::lock_guard guard(internal::audiosync);
+
+            return microstepduration;
         }
         
         /// Returns the current listener object
@@ -133,9 +210,7 @@ namespace internal {
         static Environment Current;
         
     private:
-        void init();
-        
-        void updateorientation();
+        void update();
         
         float unitspermeter      = 1;
         
@@ -146,6 +221,8 @@ namespace internal {
         float attuniationfactor  = 0.1f;    //Higher values will attenuation more
         
         float maxdistance        = 200.f;   //units
+
+        double microstepduration = 0.002;   //seconds (2ms)
         
         float nonblocked         = 0.2f;    //amount of sound that is not blocked by head
         
@@ -158,10 +235,10 @@ namespace internal {
         float auricleangle       = 0.0f;   //this angle in radians covers the angle difference caused by auircle.
         
         Geometry::Point3D speaker_locations[4] = {
-            { .1f,-.1f, 0.f},
-            {-.1f,-.1f, 0.f},
-            { .1f, .3f, 0.f},
-            {-.1f, .3f, 0.f},
+            {-.1f,  .1f, 0.f},
+            { .1f,  .1f, 0.f},
+            {-.1f, -.3f, 0.f},
+            { .1f, -.3f, 0.f},
         };
         
         Geometry::Point3D speaker_vectors[4]; // ²
@@ -173,10 +250,4 @@ namespace internal {
         Listener listener;
     };
     
-    inline void Listener::poscalc() {
-        leftpos = location - transform * Geometry::Point3D(env->headradius, 0, 0);
-        rightpos= location + transform * Geometry::Point3D(env->headradius, 0, 0);
-        
-    }
-
 }

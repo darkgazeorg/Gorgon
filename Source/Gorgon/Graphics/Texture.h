@@ -81,8 +81,8 @@ namespace Gorgon :: Graphics {
 		/// Sets the texture to the given id without any modification to size or color mode. Use this
 		/// function to change atlas base.
 		void Set(GL::Texture id) {
-			if(owner) {
-				GL::DestroyTexture(id);
+			if(id != this->id && owner) {
+				GL::DestroyTexture(this->id);
 			}
 			
 			owner = false;
@@ -92,7 +92,7 @@ namespace Gorgon :: Graphics {
 		/// Sets the texture to the given id with the given size. Resets the coordinates to cover entire
 		/// GL texture
 		void Set(GL::Texture id, ColorMode mode, const Geometry::Size &size) {
-			Destroy();
+			if(id != this->id) Destroy();
 
 			this->id=id;
 			this->size=size;
@@ -107,7 +107,7 @@ namespace Gorgon :: Graphics {
 		/// @param   size of the GL texture in pixels
 		/// @param   location is the location of this texture over GL texture in pixels.
 		void Set(GL::Texture id, ColorMode mode, const Geometry::Size &size, const Geometry::Bounds &location) {
-			Destroy();
+			if(id != this->id) Destroy();
 
 			this->id=id;
 			this->size=location.GetSize();
