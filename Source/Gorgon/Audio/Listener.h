@@ -112,7 +112,7 @@ namespace internal {
         /// Moves the listener to the target location constrained by the maximum speed.
         /// The sound source will accelerate to the target speed based on the acceleration value.
         /// Updates the acceleration value to the new value.
-        void Move(const Geometry::Point &target, float maxspeed, float accel) {
+        void Move(const Geometry::Pointf &target, float maxspeed, float accel) {
             Move({target, 0}, maxspeed, accel);
         }
 

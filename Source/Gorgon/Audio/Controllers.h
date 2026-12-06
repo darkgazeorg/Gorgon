@@ -127,13 +127,13 @@ namespace internal {
         bool HasData() const;
         
         /// Releases the data being played by this controller
-        void ReleaseData();
+        BasicController &ReleaseData();
         
         /// Sets the data to be played by this controller. Timing might be percent based, thus,
         /// when an audio data is swapped with another, playback position can be moved. Additionally,
         /// if the timing is stored in seconds, swapping wavedata might cause playback to stop
         /// or loop to the start immediately.
-        void SetData(const Source &wavedata);
+        BasicController &SetData(const Source &wavedata);
         
         /// Plays this sound. When called, this function will unset looping flag. If there is no 
         /// wavedata associated with this controller, nothing happens until the data is set, after

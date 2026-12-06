@@ -116,42 +116,52 @@ namespace Gorgon :: Audio {
 
         ~PositionalController() override = default;
 
-        /// Changes the location of the sound source immediately and stops active movement.
-        /// @warning Jumping instantly while audio is playing can cause a brief backward or sped-up
-        /// audio artifact over one microstep due to the sudden change in acoustic lag. Prefer
-        /// velocity/target-based Move() during playback and reserve instant jumps for setup or
-        /// scene switches.
-        void Move(const Geometry::Point3D &target);
+        PositionalController &ReleaseData() { BasicController::ReleaseData(); return *this; }
+        PositionalController &SetData(const Source &wavedata) { BasicController::SetData(wavedata); return *this; }
+        PositionalController &Play() { BasicController::Play(); return *this; }
+        PositionalController &Loop() { BasicController::Loop(); return *this; }
+        PositionalController &Pause() { BasicController::Pause(); return *this; }
+        PositionalController &Reset() { BasicController::Reset(); return *this; }
+        PositionalController &Seek(float target) { BasicController::Seek(target); return *this; }
+        PositionalController &SeekTo(float target) { BasicController::SeekTo(target); return *this; }
+        PositionalController &SetVolume(float volume) { BasicController::SetVolume(volume); return *this; }
 
         /// Changes the location of the sound source immediately and stops active movement.
         /// @warning Jumping instantly while audio is playing can cause a brief backward or sped-up
         /// audio artifact over one microstep due to the sudden change in acoustic lag. Prefer
         /// velocity/target-based Move() during playback and reserve instant jumps for setup or
         /// scene switches.
-        void Move(const Geometry::Pointf &target);
+        PositionalController &Move(const Geometry::Point3D &target);
+
+        /// Changes the location of the sound source immediately and stops active movement.
+        /// @warning Jumping instantly while audio is playing can cause a brief backward or sped-up
+        /// audio artifact over one microstep due to the sudden change in acoustic lag. Prefer
+        /// velocity/target-based Move() during playback and reserve instant jumps for setup or
+        /// scene switches.
+        PositionalController &Move(const Geometry::Pointf &target);
 
         /// Moves the sound source to the target location constrained by the maximum speed.
         /// The sound source will accelerate to the target speed based on the acceleration value.
-        void Move(const Geometry::Point3D &target, float maxspeed);
+        PositionalController &Move(const Geometry::Point3D &target, float maxspeed);
 
         /// Moves the sound source to the target location constrained by the maximum speed.
-        void Move(const Geometry::Pointf &target, float maxspeed);
+        PositionalController &Move(const Geometry::Pointf &target, float maxspeed);
 
         /// Moves the sound source to the target location constrained by the maximum speed.
         /// The sound source will accelerate to the target speed based on the acceleration value.
         /// Updates the acceleration value to the new value.
-        void Move(const Geometry::Point3D &target, float maxspeed, float accel);
+        PositionalController &Move(const Geometry::Point3D &target, float maxspeed, float accel);
 
         /// Moves the sound source to the target location constrained by the maximum speed.
         /// The sound source will accelerate to the target speed based on the acceleration value.
         /// Updates the acceleration value to the new value.
-        void Move(const Geometry::Pointf &target, float maxspeed, float accel);
+        PositionalController &Move(const Geometry::Pointf &target, float maxspeed, float accel);
 
         /// Changes the velocity of the sound source immediately.
-        void SetVelocity(const Geometry::Point3D &target);
+        PositionalController &SetVelocity(const Geometry::Point3D &target);
 
         /// Changes the velocity of the sound source immediately.
-        void SetVelocity(const Geometry::Pointf &target);
+        PositionalController &SetVelocity(const Geometry::Pointf &target);
 
         /// Returns the current location of the sound source.
         Geometry::Point3D GetLocation() const;

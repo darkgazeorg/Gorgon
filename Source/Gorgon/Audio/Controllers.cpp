@@ -159,24 +159,25 @@ namespace internal {
         return getdata().wavedata != nullptr;
     }
 
-    void BasicController::ReleaseData() {
+    BasicController &BasicController::ReleaseData() {
         std::lock_guard syncguard(internal::audiosync);
         std::lock_guard propguard(internal::propertylock);
         if(!IsValid())
-            return;
+            return *this;
         auto &d = getdata();
         d.wavedata            = nullptr;
         d.initial_seek_needed = false;
         d.waiting_for_seek    = false;
         d.finished            = false;
+        return *this;
     }
 
-    void BasicController::SetData(const Source &wavedata) {
+    BasicController &BasicController::SetData(const Source &wavedata) {
         float target = 0.f;
         {
             std::lock_guard guard(internal::propertylock);
             if(!IsValid())
-                return;
+                return *this;
             auto &d = getdata();
             float len = wavedata.GetLength();
             if(d.looping && len > 0.f)
@@ -191,7 +192,7 @@ namespace internal {
         std::lock_guard syncguard(internal::audiosync);
         std::lock_guard propguard(internal::propertylock);
         if(!IsValid())
-            return;
+            return *this;
         auto &d               = getdata();
         d.wavedata            = &wavedata;
         d.initial_seek_needed = false;
@@ -211,6 +212,7 @@ namespace internal {
             d.playing          = false;
             d.finished         = true;
         }
+        return *this;
     }
 
     BasicController &BasicController::play(bool loop) {
@@ -585,10 +587,10 @@ namespace internal {
                           }))
     {}
 
-    void PositionalController::Move(const Geometry::Point3D &target) {
+    PositionalController &PositionalController::Move(const Geometry::Point3D &target) {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
-            return;
+            return *this;
         auto &d               = getposdata();
         d.location            = target;
         d.target_location     = target;
@@ -596,16 +598,17 @@ namespace internal {
         d.target_velocity     = {0, 0, 0};
         d.max_speed           = 0;
         d.has_target_location = false;
+        return *this;
     }
 
-    void PositionalController::Move(const Geometry::Pointf &target) {
-        Move(Geometry::Point3D{target, 0});
+    PositionalController &PositionalController::Move(const Geometry::Pointf &target) {
+        return Move(Geometry::Point3D{target, 0});
     }
 
-    void PositionalController::Move(const Geometry::Point3D &target, float maxspeed) {
+    PositionalController &PositionalController::Move(const Geometry::Point3D &target, float maxspeed) {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
-            return;
+            return *this;
         auto &d               = getposdata();
         auto  direction       = target - d.location;
         auto  distance        = direction.Distance();
@@ -619,37 +622,39 @@ namespace internal {
             d.target_velocity     = distance > 0 ? direction * (d.max_speed / distance) : Geometry::Point3D{};
             d.has_target_location = true;
         }
+        return *this;
     }
 
-    void PositionalController::Move(const Geometry::Pointf &target, float maxspeed) {
-        Move(Geometry::Point3D{target, 0}, maxspeed);
+    PositionalController &PositionalController::Move(const Geometry::Pointf &target, float maxspeed) {
+        return Move(Geometry::Point3D{target, 0}, maxspeed);
     }
 
-    void PositionalController::Move(const Geometry::Point3D &target, float maxspeed, float accel) {
+    PositionalController &PositionalController::Move(const Geometry::Point3D &target, float maxspeed, float accel) {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
-            return;
+            return *this;
         getposdata().acceleration = accel;
-        Move(target, maxspeed);
+        return Move(target, maxspeed);
     }
 
-    void PositionalController::Move(const Geometry::Pointf &target, float maxspeed, float accel) {
-        Move(Geometry::Point3D{target, 0}, maxspeed, accel);
+    PositionalController &PositionalController::Move(const Geometry::Pointf &target, float maxspeed, float accel) {
+        return Move(Geometry::Point3D{target, 0}, maxspeed, accel);
     }
 
-    void PositionalController::SetVelocity(const Geometry::Point3D &target) {
+    PositionalController &PositionalController::SetVelocity(const Geometry::Point3D &target) {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
-            return;
+            return *this;
         auto &d               = getposdata();
         d.current_velocity    = target;
         d.target_velocity     = target;
         d.max_speed           = 0;
         d.has_target_location = false;
+        return *this;
     }
 
-    void PositionalController::SetVelocity(const Geometry::Pointf &target) {
-        SetVelocity(Geometry::Point3D{target, 0});
+    PositionalController &PositionalController::SetVelocity(const Geometry::Pointf &target) {
+        return SetVelocity(Geometry::Point3D{target, 0});
     }
 
     Geometry::Point3D PositionalController::GetLocation() const {
