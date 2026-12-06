@@ -452,6 +452,9 @@ namespace internal {
 
     AudioStream::SeekResult AudioStream::StartSeeking(long unsigned int target) const {
         std::lock_guard<std::mutex> g(guard);
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+#endif
         
         Audio::Log << "Seek to " << target;
         
