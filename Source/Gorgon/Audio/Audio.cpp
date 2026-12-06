@@ -184,7 +184,10 @@ namespace Audio {
 
                     for(std::size_t i = 0; i < pos_count; i++) {
                         auto &d = pos_data[i];
+                        bool pos_was_dirty = d.position_dirty;
                         prepare_basic(d);
+                        if(!d.frame_active || pos_was_dirty)
+                            d.cached = false;
                         if(d.state == SlotState::Active) {
                             d.frame_microstep = (lis_dynamic || d.ismoving() || d.hasjumped());
                             if(d.frame_microstep && d.frame_active)
@@ -206,9 +209,8 @@ namespace Audio {
                             if(d.state == SlotState::Active) {
                                 if(d.ismoving())
                                     d.progress(seconds);
-                                double start_pos = d.frame_active ? d.frame_position : 0.0;
-                                double end_pos   = d.frame_active ? d.frame_position + seconds : 0.0;
-                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
+                                if(d.frame_active)
+                                    d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, d.frame_position, d.frame_position + seconds);
                             }
                         }
                     }
@@ -219,10 +221,8 @@ namespace Audio {
 
                         for(std::size_t i = 0; i < pos_count; i++) {
                             auto &d = pos_data[i];
-                            if(d.state == SlotState::Active && !d.frame_microstep) {
-                                double start_pos = d.frame_active ? d.frame_position : 0.0;
-                                double end_pos   = d.frame_active ? d.frame_position + seconds : 0.0;
-                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
+                            if(d.state == SlotState::Active && !d.frame_microstep && d.frame_active) {
+                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, d.frame_position, d.frame_position + seconds);
                             }
                         }
                     }
@@ -295,9 +295,8 @@ namespace Audio {
                                 }
                                 if(d.ismoving())
                                     d.progress(chunk_dt);
-                                double start_pos = (d.frame_active && !d.frame_finished) ? d.frame_position : 0.0;
-                                double end_pos   = (d.frame_active && !d.frame_finished) ? d.frame_position + chunk_dt : 0.0;
-                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, start_pos, end_pos);
+                                if(d.frame_active && !d.frame_finished)
+                                    d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, d.frame_position, d.frame_position + chunk_dt);
                             }
                         }
 
