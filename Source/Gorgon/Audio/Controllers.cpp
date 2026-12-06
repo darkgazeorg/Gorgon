@@ -392,6 +392,9 @@ namespace internal {
             d.finished         = false;
         }
         else if(ret == Source::Pending) {
+            d.position         = clamped;
+            d.position_dirty   = true;
+            d.waiting_for_seek = true;
             d.finished         = false;
         }
         return *this;
