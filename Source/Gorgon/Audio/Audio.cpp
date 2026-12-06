@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
@@ -21,9 +22,11 @@
 #endif
 
 namespace Gorgon { 
-    extern bool exiting;
+    extern std::atomic<bool> exiting;
 
 namespace Audio {
+
+    void AudioLoop();
     
     Utils::Logger Log("Audio");
     unsigned Delay = 1;
@@ -55,7 +58,17 @@ namespace Audio {
 
         void exitfn() {
             exiting = true;
-            audiothread.join();
+            if(audiothread.joinable())
+                audiothread.join();
+        }
+
+        void StartAudioThread() {
+            (void)Pools();
+            static std::once_flag flag;
+            std::call_once(flag, [] {
+                std::atexit(&internal::exitfn);
+            });
+            audiothread = std::thread(&AudioLoop);
         }
     }
     
@@ -769,7 +782,6 @@ namespace Audio {
     
     void AudioLoop() {
         Log << "Audio loop started";
-        std::atexit(&internal::exitfn);
         
         internal::Loop loop;
         

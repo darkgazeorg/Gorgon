@@ -2,6 +2,7 @@
 #include "Stream.h"
 #include "../Audio.h"
 
+#include <atomic>
 #include <cstdlib>
 
 #include <thread>
@@ -10,7 +11,7 @@
 using namespace std::chrono_literals;
 
 namespace Gorgon { 
-    extern bool exiting;
+    extern std::atomic<bool> exiting;
     
 namespace Multimedia {
 
@@ -20,15 +21,14 @@ namespace internal {
     
     void exitfn() {
         exiting = true;
-        streamthread.join();
+        if(streamthread.joinable())
+            streamthread.join();
     }
     
 }
     
     
     void StreamThread() {
-        atexit(&internal::exitfn);
-        
         while(!exiting) {
             for(auto &stream : Stream::streams) {
                 try {
@@ -44,6 +44,10 @@ namespace internal {
     }
     
     void Initialize() {
+        static std::once_flag flag;
+        std::call_once(flag, [] {
+            std::atexit(&internal::exitfn);
+        });
         internal::streamthread = std::thread(&StreamThread);
     }
     

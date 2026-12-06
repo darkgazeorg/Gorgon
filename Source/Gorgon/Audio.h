@@ -143,6 +143,8 @@ namespace Audio {
 	namespace internal {
 		extern std::thread audiothread;
 		
+		void StartAudioThread();
+		
 		extern float mastervolume;
 		extern std::vector<float> volume;
 

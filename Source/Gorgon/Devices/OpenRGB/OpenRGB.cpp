@@ -32,6 +32,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
@@ -42,7 +43,7 @@
 #include <unordered_map>
 
 namespace Gorgon {
-    extern bool exiting;
+    extern std::atomic<bool> exiting;
 }
 
 namespace Gorgon :: Devices :: OpenRGB {
