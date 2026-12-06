@@ -44,6 +44,7 @@ namespace internal {
 
         /// Returns the current velocity of the listener.
         Geometry::Point3D GetVelocity() const {
+            std::lock_guard guard(internal::propertylock);
             return current_velocity;
         }
 
@@ -126,6 +127,7 @@ namespace internal {
 
         /// Returns the rotational speed of the listener in radians per second.
         float GetRotationalSpeed() const {
+            std::lock_guard guard(internal::propertylock);
             return current_rotational_speed;
         }
 
@@ -177,6 +179,7 @@ namespace internal {
 
         /// Returns the current 2D rotation of the listener in radians.
         float GetRotation() const {
+            std::lock_guard guard(internal::propertylock);
             return rotation;
         }
 
@@ -184,7 +187,8 @@ namespace internal {
         /// used if it can be avoided. In the default orientation Z is up and the listener is facing +
         /// in the Y axis
         void SetOrientation(const Geometry::Point3D &up, const Geometry::Point3D &orientation) {
-            std::lock_guard guard(internal::audiosync);
+            std::lock_guard syncguard(internal::audiosync);
+            std::lock_guard propguard(internal::propertylock);
 
             if(up.Distance() > 1e-6f)
                 this->up = up.Normalize();
@@ -198,7 +202,8 @@ namespace internal {
         /// used if it can be avoided. In the default orientation Z is up and the listener is facing +
         /// in the Y axis
         void SetOrientation(const Geometry::Point3D &orientation) {
-            std::lock_guard guard(internal::audiosync);
+            std::lock_guard syncguard(internal::audiosync);
+            std::lock_guard propguard(internal::propertylock);
 
             if(orientation.Distance() > 1e-6f)
                 this->orientation = orientation.Normalize();
@@ -208,70 +213,91 @@ namespace internal {
 
         /// Returns the current location of the listener.
         Geometry::Point3D GetLocation() const {
+            std::lock_guard guard(internal::propertylock);
             return location;
         }
 
         /// Returns the world forward orientation vector of the listener.
         Geometry::Point3D GetOrientation() const {
+            std::lock_guard guard(internal::propertylock);
             return orientation;
         }
 
         /// Returns the world up vector of the listener.
         Geometry::Point3D GetUp() const {
+            std::lock_guard guard(internal::propertylock);
             return up;
         }
 
         /// Returns the target location of the listener.
         Geometry::Point3D GetTargetLocation() const {
+            std::lock_guard guard(internal::propertylock);
             return target_location;
         }
 
         /// Returns the target velocity of the listener.
         Geometry::Point3D GetTargetVelocity() const {
+            std::lock_guard guard(internal::propertylock);
             return target_velocity;
         }
 
         /// Returns the acceleration of the listener in units per second squared.
         float GetAcceleration() const {
+            std::lock_guard guard(internal::propertylock);
             return acceleration;
         }
 
         /// Returns whether the listener is moving toward a target location.
         bool HasTargetLocation() const {
+            std::lock_guard guard(internal::propertylock);
             return has_target_location;
         }
 
         /// Returns whether the listener is currently moving.
         bool IsMoving() const {
-            return has_target_location || current_velocity.Distance() > 0;
+            std::lock_guard guard(internal::propertylock);
+            return ismoving();
         }
 
         /// Returns the target 2D rotation of the listener in radians.
         float GetTargetRotation() const {
+            std::lock_guard guard(internal::propertylock);
             return target_rotation;
         }
 
         /// Returns the target rotational speed of the listener in radians per second.
         float GetTargetRotationalSpeed() const {
+            std::lock_guard guard(internal::propertylock);
             return target_rotational_speed;
         }
 
         /// Returns the rotational acceleration of the listener in radians per second squared.
         float GetRotationalAcceleration() const {
+            std::lock_guard guard(internal::propertylock);
             return rotational_acceleration;
         }
 
         /// Returns whether the listener is rotating toward a target angle.
         bool HasTargetRotation() const {
+            std::lock_guard guard(internal::propertylock);
             return has_target_rotation;
         }
 
         /// Returns whether the listener is currently rotating.
         bool IsRotating() const {
-            return has_target_rotation || current_rotational_speed != 0;
+            std::lock_guard guard(internal::propertylock);
+            return isrotating();
         }
 
     private:
+        bool ismoving() const {
+            return has_target_location || current_velocity.Distance() > 0;
+        }
+
+        bool isrotating() const {
+            return has_target_rotation || current_rotational_speed != 0;
+        }
+
         static float normalizeangle(float angle) {
             angle = std::fmod(angle + PI, 2.f * PI);
             if(angle < 0)
@@ -281,7 +307,7 @@ namespace internal {
 
         /// Advances the listener by the given time in seconds.
         void progress(double seconds) {
-            if(!IsMoving() && !IsRotating())
+            if(!ismoving() && !isrotating())
                 return;
 
             //update velocity with smooth braking envelope
@@ -363,7 +389,7 @@ namespace internal {
         }
 
         bool isdynamic() const {
-            return IsMoving() || IsRotating() || haschanged();
+            return ismoving() || isrotating() || haschanged();
         }
 
         void cache() {
