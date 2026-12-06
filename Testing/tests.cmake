@@ -23,7 +23,6 @@ set(ManualTests
 )
 
 set(UnitTests
-	Audio
 	Enum
 	Event
 	Filesystem
@@ -46,6 +45,12 @@ set(UnitTests
 	LZMA
 	Shortcuts
 )
+
+if(AUDIO)
+	list(APPEND UnitTests
+		Audio
+	)
+endif()
 
 if(${SCRIPTING})
 	list(APPEND UnitTests
