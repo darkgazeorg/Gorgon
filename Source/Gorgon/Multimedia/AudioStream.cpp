@@ -15,6 +15,10 @@
 #include "Gorgon/Resource/Blob.h"
 #include "Gorgon/Resource/Sound.h"
 
+#include <algorithm>
+#include <cstring>
+#include <vector>
+
 namespace Gorgon { 
     
 namespace Multimedia {
@@ -415,20 +419,34 @@ namespace internal {
     }
     
     void AudioStream::loadbuffer(bufferdata &buffer, unsigned long startoff) {
-        auto loaded = streamer->LoadData(startoff, buffer.buffer);
-        
+        auto bufsize = buffer.buffer.GetSize();
+        auto chcnt   = buffer.buffer.GetChannelCount();
+        std::vector<Audio::Channel> channels;
+        channels.reserve(chcnt);
+        for(unsigned i = 0; i < chcnt; i++)
+            channels.push_back(buffer.buffer.GetChannelType(i));
+
+        Containers::Wave temp(bufsize, buffer.buffer.GetSampleRate(), std::move(channels));
+        auto loaded = streamer->LoadData(startoff, temp);
+        if(loaded == 0 && bufsize > 0 && chcnt > 0 && temp.RawData())
+            temp.Clear();
+
 #ifdef GORGON_AUDIO_SUPPORT
         Audio::internal::AudioSyncGuard g;
 #endif
-        
+
         buffer.beg = startoff;
-        
+
         if(loaded == 0) {
-            buffer.end = std::min(totalsize, startoff + buffer.buffer.GetSize());
-            buffer.buffer.Clear();
+            buffer.end = std::min(totalsize, startoff + bufsize);
         }
         else {
             buffer.end = std::min(totalsize, startoff + loaded);
+        }
+
+        unsigned long copy_samples = loaded == 0 ? bufsize : std::min(loaded, bufsize);
+        if(copy_samples > 0 && chcnt > 0 && buffer.buffer.RawData() && temp.RawData()) {
+            std::memcpy(buffer.buffer.RawData(), temp.RawData(), copy_samples * chcnt * sizeof(float));
         }
     }
 
