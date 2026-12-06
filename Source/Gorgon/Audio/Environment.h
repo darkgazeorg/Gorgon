@@ -36,6 +36,8 @@ namespace internal {
 
         /// Returns the number of world units per meter.
         float GetUnitsPerMeter() const {
+            std::lock_guard guard(internal::audiosync);
+
             return unitspermeter;
         }
 
@@ -48,6 +50,8 @@ namespace internal {
 
         /// Returns the speed of sound in world units per second.
         float GetSpeedOfSound() const {
+            std::lock_guard guard(internal::audiosync);
+
             return speedofsound;
         }
 
@@ -60,6 +64,8 @@ namespace internal {
 
         /// Returns the reference recording distance in world units.
         float GetRecordingDistance() const {
+            std::lock_guard guard(internal::audiosync);
+
             return recordingdistance;
         }
         
@@ -82,6 +88,8 @@ namespace internal {
 
         /// Returns the attenuation factor.
         float GetAttuniationFactor() const {
+            std::lock_guard guard(internal::audiosync);
+
             return attuniationfactor;
         }
 
@@ -94,6 +102,8 @@ namespace internal {
 
         /// Returns the maximum audible distance in world units.
         float GetMaxDistance() const {
+            std::lock_guard guard(internal::audiosync);
+
             return maxdistance;
         }
         
@@ -106,6 +116,8 @@ namespace internal {
 
         /// Returns the radius of the head of listener.
         float GetHeadRadius() const {
+            std::lock_guard guard(internal::audiosync);
+
             return headradius;
         }
 
@@ -118,6 +130,8 @@ namespace internal {
 
         /// Returns the HRTF perimeter distance used for cross-ear travel.
         float GetHRTFDistance() const {
+            std::lock_guard guard(internal::audiosync);
+
             return hrtfdistance;
         }
         
@@ -130,6 +144,8 @@ namespace internal {
 
         /// Returns the percent of sound not blocked by the head.
         float GetNonBlocked() const {
+            std::lock_guard guard(internal::audiosync);
+
             return nonblocked;
         }
         
@@ -144,6 +160,8 @@ namespace internal {
 
         /// Returns the difference of hearing direction caused by the auricles in radians.
         float GetAuricleAngle() const {
+            std::lock_guard guard(internal::audiosync);
+
             return auricleangle;
         }
         
@@ -161,6 +179,8 @@ namespace internal {
 
         /// Returns the real world location of the specified speaker.
         Geometry::Point3D GetSpeakerLocation(int index) const {
+            std::lock_guard guard(internal::audiosync);
+
             if(index<0 || index>=4)
                 throw std::runtime_error("There are 4 speakers that can be configured");
 
@@ -176,6 +196,8 @@ namespace internal {
 
         /// Returns the simulation microstep duration in seconds.
         double GetMicrostepDuration() const {
+            std::lock_guard guard(internal::audiosync);
+
             return microstepduration;
         }
         
