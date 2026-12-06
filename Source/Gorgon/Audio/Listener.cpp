@@ -1,20 +1,29 @@
 #include "Listener.h"
+#include <cmath>
 
 namespace Gorgon :: Audio {
 
     void Listener::orientcalc() {
-        auto side = orientation.CrossProduct(up);
+        auto fwd = orientation.Distance() > 1e-6f ? orientation.Normalize() : Geometry::Point3D{0, 1, 0};
+        auto side = fwd.CrossProduct(up);
+        if(side.Distance() <= 1e-6f) {
+            Geometry::Point3D fallback = std::abs(fwd.Z) < 0.9f ? Geometry::Point3D{0, 0, 1} : Geometry::Point3D{0, 1, 0};
+            side = fwd.CrossProduct(fallback);
+        }
+        side = side.Normalize();
+        auto ortho_up = side.CrossProduct(fwd).Normalize();
+
         world_transform(0, 0) = side.X;
         world_transform(1, 0) = side.Y;
         world_transform(2, 0) = side.Z;
 
-        world_transform(0, 1) = orientation.X;
-        world_transform(1, 1) = orientation.Y;
-        world_transform(2, 1) = orientation.Z;
+        world_transform(0, 1) = fwd.X;
+        world_transform(1, 1) = fwd.Y;
+        world_transform(2, 1) = fwd.Z;
 
-        world_transform(0, 2) = up.X;
-        world_transform(1, 2) = up.Y;
-        world_transform(2, 2) = up.Z;
+        world_transform(0, 2) = ortho_up.X;
+        world_transform(1, 2) = ortho_up.Y;
+        world_transform(2, 2) = ortho_up.Z;
 
         rotcalc();
     }

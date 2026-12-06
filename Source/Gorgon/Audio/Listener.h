@@ -174,10 +174,10 @@ namespace internal {
         void SetOrientation(const Geometry::Point3D &up, const Geometry::Point3D &orientation) {
             std::lock_guard guard(internal::audiosync);
 
-            this->up = up;
-            this->up.Normalize();
-            this->orientation = orientation;
-            this->orientation.Normalize();
+            if(up.Distance() > 1e-6f)
+                this->up = up.Normalize();
+            if(orientation.Distance() > 1e-6f)
+                this->orientation = orientation.Normalize();
 
             orientcalc();
         }
@@ -188,8 +188,8 @@ namespace internal {
         void SetOrientation(const Geometry::Point3D &orientation) {
             std::lock_guard guard(internal::audiosync);
 
-            this->orientation = orientation;
-            this->orientation.Normalize();
+            if(orientation.Distance() > 1e-6f)
+                this->orientation = orientation.Normalize();
 
             orientcalc();
         }
