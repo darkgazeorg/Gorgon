@@ -48,6 +48,8 @@ namespace internal {
             std::lock_guard syncguard(audiosync);
             std::lock_guard propguard(propertylock);
 
+            ReclaimPool(pool);
+
             if(!pool.freelist.empty()) {
                 uint32_t idx = pool.freelist.back();
                 pool.freelist.pop_back();
@@ -709,6 +711,8 @@ namespace internal {
     // ------------------------------------------------------------------ Fire-and-Forget Helpers
 
     void PlayOnce(const Source &wavedata, float volume) {
+        if(!IsAvailable() && !Current.IsValid())
+            return;
         auto ret = wavedata.StartSeeking(0);
         if(ret == Source::Failed)
             return;
@@ -726,6 +730,8 @@ namespace internal {
     }
 
     void PlayOnce(const Source &wavedata, const Geometry::Point3D &location, float volume) {
+        if(!IsAvailable() && !Current.IsValid())
+            return;
         auto ret = wavedata.StartSeeking(0);
         if(ret == Source::Failed)
             return;

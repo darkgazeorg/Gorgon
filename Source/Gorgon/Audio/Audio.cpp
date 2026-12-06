@@ -351,13 +351,7 @@ namespace Audio {
         private:
             template<class Data_>
             void reclaim(ControllerPool<Data_> &pool) {
-                for(std::size_t i = 0; i < pool.data.size(); i++) {
-                    if(pool.data[i].state == SlotState::PendingDelete) {
-                        pool.data[i] = Data_{};
-                        pool.data[i].state = SlotState::Free;
-                        pool.freelist.push_back(static_cast<uint32_t>(i));
-                    }
-                }
+                ReclaimPool(pool);
             }
 
             void checkseek(BasicController::Data &basic) {

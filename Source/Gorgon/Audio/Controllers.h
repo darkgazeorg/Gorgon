@@ -32,6 +32,17 @@ namespace internal {
         std::vector<uint32_t> freelist;
     };
 
+    template<class Data_>
+    inline void ReclaimPool(ControllerPool<Data_> &pool) {
+        for(std::size_t i = 0; i < pool.data.size(); i++) {
+            if(pool.data[i].state == SlotState::PendingDelete) {
+                pool.data[i] = Data_{};
+                pool.data[i].state = SlotState::Free;
+                pool.freelist.push_back(static_cast<uint32_t>(i));
+            }
+        }
+    }
+
     extern std::atomic<bool> pools_alive;
 
 }
