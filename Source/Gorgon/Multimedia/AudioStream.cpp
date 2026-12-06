@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 namespace Gorgon { 
@@ -205,7 +206,7 @@ namespace internal {
     }
 
     bool AudioStream::initstream(internal::AudioStreamer *new_streamer) {
-        internal::AudioStreamer *old_streamer = nullptr;
+        std::unique_ptr<internal::AudioStreamer> old_streamer;
         bool ok = false;
 
         {
@@ -215,8 +216,8 @@ namespace internal {
             Audio::internal::DetachSource(this);
 #endif
 
-            old_streamer = streamer;
-            streamer     = new_streamer;
+            old_streamer.reset(streamer);
+            streamer = new_streamer;
 
             totalsize     = 0;
             currentbuffer = 0;
@@ -245,7 +246,6 @@ namespace internal {
             }
         }
 
-        delete old_streamer;
         return ok;
     }
 
