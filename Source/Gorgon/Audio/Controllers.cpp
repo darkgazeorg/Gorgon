@@ -96,15 +96,7 @@ namespace internal {
         uint32_t AllocateSlot(ControllerPool<Data_> &pool, InitFn &&init) {
             {
                 std::lock_guard guard(propertylock);
-                if(!pool.freelist.empty()) {
-                    uint32_t idx = pool.freelist.back();
-                    pool.freelist.pop_back();
-                    pool.data[idx] = Data_{};
-                    pool.data[idx].state = SlotState::Active;
-                    init(pool.data[idx]);
-                    return idx;
-                }
-                if(pool.data.size() < pool.data.capacity()) {
+                if(pool.freelist.empty() && pool.data.size() < pool.data.capacity()) {
                     uint32_t idx = static_cast<uint32_t>(pool.data.size());
                     pool.data.emplace_back();
                     pool.data[idx].state = SlotState::Active;
@@ -113,11 +105,14 @@ namespace internal {
                 }
             }
 
-            // Slow path: free-list is empty and capacity is full; synchronize with audio loop before growing.
+            // Reusing a free slot or growing capacity must hold audiosync before propertylock
+            // so Phase 2 (which reads existing slots under audiosync) cannot race with slot reset or reallocation.
             std::lock_guard syncguard(audiosync);
             std::lock_guard propguard(propertylock);
 
-            ReclaimPool(pool);
+            if(pool.freelist.empty()) {
+                ReclaimPool(pool);
+            }
 
             if(!pool.freelist.empty()) {
                 uint32_t idx = pool.freelist.back();
