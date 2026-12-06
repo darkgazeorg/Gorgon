@@ -66,6 +66,9 @@ namespace Gorgon :: Multimedia {
     }
     
     void Wave::Destroy() {
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::DrainSource(this);
+#endif
         Containers::Wave *old_data = nullptr;
         bool old_own = false;
         {

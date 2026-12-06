@@ -468,6 +468,9 @@ namespace internal {
 
     AudioStream::~AudioStream() {
         unregisterstream();
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::DrainSource(this);
+#endif
 
         internal::AudioStreamer *old_streamer = nullptr;
         {

@@ -5,18 +5,89 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
+#include <cstddef>
+#include <mutex>
+#include <unordered_map>
 
 namespace Gorgon :: Audio {
 
 namespace internal {
 
     std::atomic<bool> pools_alive{true};
+    std::atomic<bool> source_pins_alive{true};
+
+    namespace {
+
+        struct SourcePinRegistry {
+            std::mutex                                  mutex;
+            std::condition_variable                     cv;
+            std::unordered_map<const Source *, size_t>  counts;
+
+            ~SourcePinRegistry() {
+                source_pins_alive.store(false, std::memory_order_release);
+            }
+        };
+
+        SourcePinRegistry &SourcePins() {
+            static SourcePinRegistry registry;
+            return registry;
+        }
+
+        class SourcePinGuard {
+        public:
+            SourcePinGuard() = default;
+
+            ~SourcePinGuard() {
+                Reset();
+            }
+
+            SourcePinGuard(const SourcePinGuard &) = delete;
+            SourcePinGuard &operator=(const SourcePinGuard &) = delete;
+
+            void Pin(const Source *src) {
+                Reset();
+                if(!src || !pools_alive.load(std::memory_order_acquire) || !source_pins_alive.load(std::memory_order_acquire))
+                    return;
+                auto &pins = SourcePins();
+                std::lock_guard<std::mutex> lock(pins.mutex);
+                ++pins.counts[src];
+                pinned = src;
+            }
+
+            void Reset() noexcept {
+                if(!pinned)
+                    return;
+                const Source *src = pinned;
+                pinned = nullptr;
+                if(!pools_alive.load(std::memory_order_acquire) || !source_pins_alive.load(std::memory_order_acquire))
+                    return;
+                auto &pins = SourcePins();
+                std::lock_guard<std::mutex> lock(pins.mutex);
+                auto it = pins.counts.find(src);
+                if(it != pins.counts.end()) {
+                    if(it->second <= 1) {
+                        pins.counts.erase(it);
+                        pins.cv.notify_all();
+                    }
+                    else {
+                        --it->second;
+                    }
+                }
+            }
+
+        private:
+            const Source *pinned = nullptr;
+        };
+
+    }
 
     ControllerRegistry::~ControllerRegistry() {
         pools_alive.store(false, std::memory_order_release);
     }
 
     ControllerRegistry &Pools() {
+        (void)SourcePins();
         static ControllerRegistry registry;
         return registry;
     }
@@ -62,6 +133,25 @@ namespace internal {
         auto &pools = Pools();
         detach_pool(pools.basic);
         detach_pool(pools.positional);
+    }
+
+    void DrainSource(const Source *source) {
+        if(!source || !pools_alive.load(std::memory_order_acquire) || !source_pins_alive.load(std::memory_order_acquire))
+            return;
+
+        DetachSource(source);
+
+        if(!pools_alive.load(std::memory_order_acquire) || !source_pins_alive.load(std::memory_order_acquire))
+            return;
+
+        auto &pins = SourcePins();
+        std::unique_lock<std::mutex> lock(pins.mutex);
+        pins.cv.wait(lock, [&] {
+            if(!pools_alive.load(std::memory_order_acquire) || !source_pins_alive.load(std::memory_order_acquire))
+                return true;
+            auto it = pins.counts.find(source);
+            return it == pins.counts.end() || it->second == 0;
+        });
     }
 
     void RelocateSource(const Source *old_source, const Source *new_source) {
@@ -286,6 +376,7 @@ namespace internal {
 
     BasicController &BasicController::play(bool loop) {
         const Source *src = nullptr;
+        internal::SourcePinGuard pin;
         {
             std::lock_guard guard(internal::propertylock);
             if(!IsValid())
@@ -305,6 +396,7 @@ namespace internal {
                 return *this;
             }
             src = d.wavedata;
+            pin.Pin(src);
         }
 
         auto ret = src->StartSeeking(0);
@@ -313,6 +405,8 @@ namespace internal {
         if(!IsValid())
             return *this;
         auto &d = getdata();
+        if(d.wavedata != src)
+            return *this;
         d.initial_seek_needed = false;
         if(ret == Source::Done) {
             d.position         = 0.0;
@@ -362,6 +456,7 @@ namespace internal {
         const Source *src = nullptr;
         float clamped = std::max(0.f, target);
         unsigned long target_sample = 0;
+        internal::SourcePinGuard pin;
         {
             std::lock_guard syncguard(internal::audiosync);
             std::lock_guard propguard(internal::propertylock);
@@ -376,6 +471,7 @@ namespace internal {
             clamped = std::min(clamped, d.wavedata->GetLength());
             target_sample = static_cast<unsigned long>(clamped * d.wavedata->GetSampleRate());
             src = d.wavedata;
+            pin.Pin(src);
         }
 
         auto ret = src->StartSeeking(target_sample);
@@ -384,6 +480,8 @@ namespace internal {
         if(!IsValid())
             return *this;
         auto &d = getdata();
+        if(d.wavedata != src)
+            return *this;
         d.initial_seek_needed = false;
         if(ret == Source::Done) {
             d.position         = clamped;
@@ -829,7 +927,7 @@ namespace internal {
     }
 
     Source::~Source() {
-        internal::DetachSource(this);
+        internal::DrainSource(this);
     }
 
 }

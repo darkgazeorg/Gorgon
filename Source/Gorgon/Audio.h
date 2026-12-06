@@ -175,6 +175,10 @@ namespace Audio {
 		/// Waits for audiosync and detaches all controller references to source.
 		void DetachSource(const Source *source);
 
+		/// Detaches all controller references to source and waits for any in-flight
+		/// controller source requests to complete. Must not hold AudioStream::guard or audiosync.
+		void DrainSource(const Source *source);
+
 		/// Waits for audiosync and redirects controller references from old_source to new_source.
 		void RelocateSource(const Source *old_source, const Source *new_source);
 	}
