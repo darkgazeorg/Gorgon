@@ -30,17 +30,17 @@
           "z": 0.0
         },
         {
-          "accel": 5.0,
+          "accel": 25.0,
           "angle": 0.0,
           "duration": 0.0,
           "frequency": 440.0,
           "rotaccel": 0.0,
           "rotspeed": 90.0,
-          "speed": 8.0,
+          "speed": 25.0,
           "time": 0.0,
           "type": 3,
-          "volume": 0.5,
-          "x": 10.0,
+          "volume": 0.75,
+          "x": 15.0,
           "y": 4.0,
           "z": 0.0
         }
@@ -51,8 +51,8 @@
       "name": "Positional 1",
       "r": 0.40000000596046448,
       "rotation": 0.0,
-      "x": -10.0,
-      "y": 1.0,
+      "x": -20.0,
+      "y": -2.0,
       "z": 0.0
     }
   ],
@@ -68,7 +68,7 @@
     "showvectors": true,
     "simspeed": 1.0,
     "speedofsound": 340.29000854492188,
-    "timelimit": 30.0,
+    "timelimit": 4.0,
     "unitspermeter": 1.0
   }
 }
