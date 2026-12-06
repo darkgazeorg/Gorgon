@@ -115,11 +115,17 @@ namespace Audio {
         class Loop {
         public:
             
-            Loop() {
-                if(internal::BufferSize == 0)
-                    internal::BufferSize = int(freq * internal::BufferDuration);
+            explicit Loop(int max_frames = 0) {
+                if(max_frames > 0) {
+                    max_buffer_frames = max_frames;
+                }
+                else {
+                    if(internal::BufferSize == 0)
+                        internal::BufferSize = int(freq * internal::BufferDuration);
+                    max_buffer_frames = internal::BufferSize;
+                }
 
-                int datasize = channels * internal::BufferSize;
+                int datasize = channels * max_buffer_frames;
                 
                 data.resize(datasize);
 
@@ -127,13 +133,18 @@ namespace Audio {
             }
             
             bool operator()() {
-                int maxsize;
+                if(channels <= 0)
+                    return false;
+                return Render((int)GetWritableSize(channels));
+            }
 
-                maxsize = (int)GetWritableSize(channels);
-                size    = maxsize;
-                size    = std::min(size, internal::BufferSize);
+            bool Render(int requested_frames) {
+                if(channels <= 0 || freq <= 0 || max_buffer_frames <= 0)
+                    return false;
 
-                if(!size)
+                size = std::min(requested_frames, max_buffer_frames);
+
+                if(size <= 0)
                     return false;
                 
                 //zero out before starting
@@ -824,14 +835,44 @@ namespace Audio {
                 }
             }
             
-            int   size;
-            int   freq         = Current.GetSampleRate();
-            double secpersample = freq > 0 ? 1.0 / double(freq) : 0.0;
-            int   channels     = Current.GetChannelCount();
+            int   size              = 0;
+            int   max_buffer_frames = 0;
+            int   freq              = Current.GetSampleRate();
+            double secpersample     = freq > 0 ? 1.0 / double(freq) : 0.0;
+            int   channels          = Current.GetChannelCount();
             float frame_mastervolume = 1.f;
             std::vector<float> channelvolume;
             std::vector<float> data;
         };
+
+        void ConfigureOfflineDevice(const Device &device) {
+            std::lock_guard syncguard(audiosync);
+            std::lock_guard propguard(propertylock);
+            Current = device;
+            volume.assign(device.GetChannelCount(), 1.f);
+        }
+
+        OfflineRenderer::OfflineRenderer(int max_frames)
+            : loop(std::make_unique<Loop>(max_frames))
+        {}
+
+        OfflineRenderer::~OfflineRenderer() = default;
+
+        bool OfflineRenderer::Render(int frames) {
+            return loop->Render(frames);
+        }
+
+        const std::vector<float> &OfflineRenderer::GetData() const {
+            return loop->GetData();
+        }
+
+        int OfflineRenderer::GetSize() const {
+            return loop->GetSize();
+        }
+
+        int OfflineRenderer::GetChannelCount() const {
+            return loop->GetChannelCount();
+        }
         
     }
     

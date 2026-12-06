@@ -22,6 +22,7 @@ set(ManualTests
 )
 
 set(UnitTests
+	Audio
 	Enum
 	Event
 	Filesystem

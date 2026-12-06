@@ -5,13 +5,32 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace Gorgon :: Audio {
 
+class Device;
+
 namespace internal {
 
     class Loop;
+
+    void ConfigureOfflineDevice(const Device &device);
+
+    class OfflineRenderer {
+    public:
+        explicit OfflineRenderer(int max_frames = 4096);
+        ~OfflineRenderer();
+
+        bool Render(int frames);
+        const std::vector<float> &GetData() const;
+        int GetSize() const;
+        int GetChannelCount() const;
+
+    private:
+        std::unique_ptr<Loop> loop;
+    };
 
     enum class SlotState : uint8_t {
         Free,
