@@ -10,6 +10,7 @@ set(ManualTests
 	Generic
 	Audio
 	PositionalAudio
+	PlayOnce
 	PDParser
 	RenderPaths
 	Scene
