@@ -610,9 +610,15 @@ namespace internal {
         auto  direction       = target - d.location;
         auto  distance        = direction.Distance();
         d.max_speed           = std::max(0.f, maxspeed);
-        d.target_velocity     = distance > 0 ? direction * (d.max_speed / distance) : Geometry::Point3D{};
         d.target_location     = target;
-        d.has_target_location = true;
+        if(d.max_speed <= 0.f || (distance == 0.f && d.current_velocity.Distance() == 0.f)) {
+            d.target_velocity     = {};
+            d.has_target_location = false;
+        }
+        else {
+            d.target_velocity     = distance > 0 ? direction * (d.max_speed / distance) : Geometry::Point3D{};
+            d.has_target_location = true;
+        }
     }
 
     void PositionalController::Move(const Geometry::Pointf &target, float maxspeed) {

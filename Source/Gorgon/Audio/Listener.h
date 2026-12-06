@@ -82,9 +82,15 @@ namespace internal {
             auto direction = target - GetLocation();
             auto distance = direction.Distance();
             max_speed = std::max(0.f, maxspeed);
-            target_velocity = distance > 0 ? direction * (max_speed / distance) : Geometry::Point3D{};
             target_location = target;
-            has_target_location = true;
+            if(max_speed <= 0.f || (distance == 0.f && current_velocity.Distance() == 0.f)) {
+                target_velocity = {};
+                has_target_location = false;
+            }
+            else {
+                target_velocity = distance > 0 ? direction * (max_speed / distance) : Geometry::Point3D{};
+                has_target_location = true;
+            }
         }
 
         /// Moves the sound source to the target location constrained by the maximum speed.
@@ -148,9 +154,15 @@ namespace internal {
 
             auto diff = normalizeangle(target - rotation);
             max_rotational_speed = std::abs(maxspeed);
-            target_rotational_speed = diff > 0 ? max_rotational_speed : (diff < 0 ? -max_rotational_speed : 0.f);
             target_rotation = normalizeangle(target);
-            has_target_rotation = true;
+            if(max_rotational_speed <= 0.f || (diff == 0.f && current_rotational_speed == 0.f)) {
+                target_rotational_speed = 0.f;
+                has_target_rotation = false;
+            }
+            else {
+                target_rotational_speed = diff > 0 ? max_rotational_speed : (diff < 0 ? -max_rotational_speed : 0.f);
+                has_target_rotation = true;
+            }
         }
 
         /// Rotates the listener to the target angle constrained by the maximum rotational speed.
