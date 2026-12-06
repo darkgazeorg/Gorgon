@@ -206,9 +206,26 @@ namespace internal {
     }
 
     bool AudioStream::initstream(internal::AudioStreamer *new_streamer) {
-        std::unique_ptr<internal::AudioStreamer> old_streamer;
+        std::unique_ptr<internal::AudioStreamer> prepared_streamer(new_streamer);
+        std::array<bufferdata, 3> prepared_buffers;
+        unsigned long prepared_totalsize = 0;
         bool ok = false;
 
+        if(prepared_streamer) {
+            prepared_totalsize = prepared_streamer->Init(prepared_buffers[0].buffer);
+
+            for(std::size_t i = 1; i < prepared_buffers.size(); i++)
+                prepared_buffers[i].buffer = prepared_buffers[0].buffer.Duplicate();
+
+            if(prepared_totalsize > 0) {
+                for(std::size_t i = 0; i < prepared_buffers.size(); i++)
+                    prepared_buffers[i].buffer.Resize(buffersize);
+                ok = true;
+            }
+        }
+
+        std::unique_ptr<internal::AudioStreamer> old_streamer;
+        std::array<bufferdata, 3> old_buffers;
         {
             std::lock_guard<std::mutex> g(guard);
 #ifdef GORGON_AUDIO_SUPPORT
@@ -217,33 +234,17 @@ namespace internal {
 #endif
 
             old_streamer.reset(streamer);
-            streamer = new_streamer;
+            streamer = prepared_streamer.release();
 
-            totalsize     = 0;
+            old_buffers = std::move(buffers);
+            buffers     = std::move(prepared_buffers);
+
+            totalsize     = prepared_totalsize;
             currentbuffer = 0;
             lastsample.store(0, std::memory_order_relaxed);
             seektarget.store(0, std::memory_order_relaxed);
             isseeking.store(false, std::memory_order_relaxed);
             seekcomplete.store(false, std::memory_order_relaxed);
-
-            for(auto &b : buffers) {
-                b.beg = 0;
-                b.end = 0;
-                b.buffer.Destroy();
-            }
-
-            if(streamer) {
-                totalsize = streamer->Init(buffers[0].buffer);
-
-                for(std::size_t i = 1; i < buffers.size(); i++)
-                    buffers[i].buffer = buffers[0].buffer.Duplicate();
-
-                if(totalsize > 0) {
-                    for(std::size_t i = 0; i < buffers.size(); i++)
-                        buffers[i].buffer.Resize(buffersize);
-                    ok = true;
-                }
-            }
         }
 
         return ok;
