@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
@@ -838,28 +839,26 @@ namespace Audio {
         Log << "Audio loop started";
         
         internal::Loop loop;
-        
-        auto ctime=Time::GetTime();
 
         while(!exiting) {
-            
+            auto iter_start = std::chrono::steady_clock::now();
+
             if(loop()) {
                 PostData(&loop.GetData()[0], loop.GetSize(), loop.GetChannelCount());
             }
             else SkipFrame();
-            
-            auto currentdelta=ctime-Time::FrameStart();
-            
+
             if(Delay > 0) {
-                if(Delay < currentdelta)
+                auto elapsed = std::chrono::steady_clock::now() - iter_start;
+                auto target  = std::chrono::milliseconds(Delay);
+                if(elapsed >= target)
                     std::this_thread::yield();
-                else {
-                    std::this_thread::sleep_for(std::chrono::duration<unsigned long, std::milli>(Delay - currentdelta));
-                }
+                else
+                    std::this_thread::sleep_for(target - elapsed);
             }
-            else std::this_thread::yield();
-            
-            ctime = Time::FrameStart();
+            else {
+                std::this_thread::yield();
+            }
         }
     }
     
