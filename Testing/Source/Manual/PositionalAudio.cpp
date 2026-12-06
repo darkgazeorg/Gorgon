@@ -7,6 +7,7 @@
 #include <Gorgon/Audio/Environment.h>
 #include <Gorgon/Containers/Wave.h>
 #include <Gorgon/Multimedia/Wave.h>
+#include <Gorgon/Multimedia/AudioStream.h>
 #include <Gorgon/Encoding/JSON.h>
 #include <Gorgon/Struct.h>
 #include <Gorgon/Input/Layer.h>
@@ -113,9 +114,10 @@ struct SettingsData {
     float timelimit         = 30.f;   //seconds
     float mapzoom           = 20.f;   //pixels per unit
     bool  showvectors       = true;
+    bool  streamaudio       = false;
 
     DefineStructMembers(SettingsData, unitspermeter, speedofsound, attenuation, maxdistance, headradius, 
-        nonblocked, auricleangle, recordingdistance, microstep, simspeed, timelimit, mapzoom, showvectors)
+        nonblocked, auricleangle, recordingdistance, microstep, simspeed, timelimit, mapzoom, showvectors, streamaudio)
 };
 
 /// A single timed action. Only the fields relevant to the type are used. Angles are in degrees.
@@ -288,11 +290,19 @@ struct Entity {
     std::vector<ActionData> actions;
     
     //runtime
-    std::unique_ptr<Multimedia::Wave>     wave;
+    std::unique_ptr<Multimedia::Wave>       wave;
+    std::unique_ptr<Multimedia::AudioStream> stream;
     std::unique_ptr<Audio::BasicController> controller;
     std::vector<ActionData> sorted;
     size_t next = 0;
     Shadow shadow;
+
+    //pause snapshot
+    Geometry::Point3D paused_vel, paused_target;
+    float paused_maxspeed = 0.f, paused_accel = 0.f;
+    bool  paused_hastarget = false;
+    float paused_rotvel = 0.f, paused_rottarget = 0.f, paused_maxrotspeed = 0.f, paused_rotaccel = 0.f;
+    bool  paused_hasrottarget = false;
 };
 
 struct Scenario {
@@ -395,7 +405,7 @@ Scenario NewScenario(const std::string &name) {
 
 /// Renders the audio actions of an entity into a mono wave. Phase is continuous across frequency
 /// changes. Returns false if the entity has no audio actions.
-bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &target) {
+bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &target, float speedmult) {
     std::vector<ActionData> events;
     for(auto &a : e.sorted) {
         if(a.type == ActPlaySine || a.type == ActChangeFrequency || a.type == ActStopPlaying)
@@ -405,7 +415,8 @@ bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &ta
     if(events.empty())
         return false;
     
-    unsigned long size = (unsigned long)(timelimit * rate);
+    float real_limit = timelimit / speedmult;
+    unsigned long size = (unsigned long)(real_limit * rate);
     Containers::Wave wave(size, rate, {Audio::Channel::Mono});
     
     double phase = 0, freq = 0, slidefrom = 0, slideto = 0, slidestart = 0, slidelength = 0;
@@ -417,7 +428,7 @@ bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &ta
     for(auto elm : wave) {
         double t = double(ind) / rate;
         
-        while(ev < events.size() && events[ev].time <= t) {
+        while(ev < events.size() && (events[ev].time / speedmult) <= t) {
             auto &a = events[ev++];
             
             switch(a.type) {
@@ -430,7 +441,7 @@ bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &ta
                 }
                 else {
                     sliding = true; slidefrom = freq; slideto = a.frequency; 
-                    slidestart = a.time; slidelength = a.duration;
+                    slidestart = a.time / speedmult; slidelength = a.duration / speedmult;
                 }
                 break;
             case ActStopPlaying:
@@ -478,9 +489,10 @@ int main() {
     Scenario sc = NewScenario("untitled");
     bool     scenariosaved = false;
     
-    SimState state   = SimState::Stopped;
-    float    simtime = 0;
-    bool     updating = false;
+    SimState state       = SimState::Stopped;
+    float    simtime     = 0;
+    float    run_simspeed = 1.f;
+    bool     updating    = false;
     int      selscn = -1, selent = 0, selact = -1;
     
     std::vector<std::string> scenarionames;
@@ -654,6 +666,7 @@ int main() {
     addfield("Map zoom (px)",  [&] { return set().mapzoom; },           [&](float v) { set().mapzoom = std::max(v, 1.f); });
     
     Widgets::Checkbox showvectors("Show movement vectors");
+    Widgets::Checkbox streamaudio("Stream audio (WAV)");
     
     // simulation controls
     Widgets::Button startbtn("Start"), pausebtn("Pause"), resetbtn("Reset");
@@ -661,6 +674,7 @@ int main() {
     Widgets::Label timelabel("t = 0.00 s");
     
     rightorg << 16 << showvectors
+             << 16 << streamaudio
              << 0.5_u << rightorg.Break
              << rightorg.Center << 5 << startbtn << 5 << pausebtn << 5 << resetbtn << rightorg.Break
              << rightorg.Left
@@ -808,6 +822,7 @@ int main() {
             actiontype = (ActionType)a->type;
         
         showvectors = sc.settings.showvectors;
+        streamaudio = sc.settings.streamaudio;
         
         updating = false;
     };
@@ -852,6 +867,7 @@ int main() {
         
         for(auto &e : sc.entities) {
             e.controller.reset();
+            e.stream.reset();
             e.wave.reset();
             e.next = 0;
             e.shadow.Reset(initialloc(e), ToRad(e.data.rotation));
@@ -872,6 +888,7 @@ int main() {
     
     auto startsimulation = [&] {
         auto &st = sc.settings;
+        run_simspeed = std::max(0.05f, st.simspeed);
         
         env.SetUnitsPerMeter(st.unitspermeter);
         env.SetSpeedOfSound(st.speedofsound);
@@ -895,7 +912,7 @@ int main() {
                 continue;
             
             e.wave = std::make_unique<Multimedia::Wave>();
-            bool hasaudio = RenderAudio(e, st.timelimit, rate, *e.wave);
+            bool hasaudio = RenderAudio(e, st.timelimit, rate, *e.wave, run_simspeed);
             
             switch(e.data.kind) {
             case KindBasic:
@@ -907,8 +924,24 @@ int main() {
                 break;
             }
             
-            if(hasaudio)
-                e.controller->SetData(*e.wave);
+            if(hasaudio) {
+                if(st.streamaudio) {
+                    auto *ss = new std::stringstream(std::ios::in | std::ios::out | std::ios::binary);
+                    e.wave->GetData().ExportWav(*ss, 16);
+                    ss->seekg(0);
+                    e.stream = std::make_unique<Multimedia::AudioStream>(4096);
+                    if(e.stream->StreamWav(*ss, true)) {
+                        e.controller->SetData(*e.stream);
+                    }
+                    else {
+                        e.stream.reset();
+                        e.controller->SetData(*e.wave);
+                    }
+                }
+                else {
+                    e.controller->SetData(*e.wave);
+                }
+            }
         }
         
         auto &l = sc.entities[0];
@@ -922,7 +955,7 @@ int main() {
                 e.controller->Play();
         }
         
-        simgov.SetTimeMultiplier(st.simspeed);
+        simgov.SetTimeMultiplier(run_simspeed);
         simgov.Activate();
         
         state = SimState::Running;
@@ -931,13 +964,15 @@ int main() {
     
     auto execute = [&](Entity &e, const ActionData &a) {
         Geometry::Point3D target(a.x, a.y, a.z);
+        float sp_scale  = run_simspeed;
+        float acc_scale = run_simspeed * run_simspeed;
         
         switch(e.data.kind) {
         case KindListener:
             switch(a.type) {
             case ActStartMoving:
-                listener.Move(target, a.speed, a.accel);
-                e.shadow.StartMoving(target, a.speed, a.accel);
+                listener.Move(target, a.speed * sp_scale, a.accel * acc_scale);
+                e.shadow.StartMoving(target, a.speed * sp_scale, a.accel * acc_scale);
                 break;
             case ActStopMoving:
                 listener.SetVelocity(Geometry::Point3D{});
@@ -948,8 +983,8 @@ int main() {
                 e.shadow.Jump(target);
                 break;
             case ActRotateTo:
-                listener.Rotate(ToRad(a.angle), ToRad(a.rotspeed), ToRad(a.rotaccel));
-                e.shadow.RotateTo(ToRad(a.angle), ToRad(a.rotspeed), ToRad(a.rotaccel));
+                listener.Rotate(ToRad(a.angle), ToRad(a.rotspeed) * sp_scale, ToRad(a.rotaccel) * acc_scale);
+                e.shadow.RotateTo(ToRad(a.angle), ToRad(a.rotspeed) * sp_scale, ToRad(a.rotaccel) * acc_scale);
                 break;
             case ActStopRotating:
                 listener.SetRotationalSpeed(0);
@@ -967,8 +1002,8 @@ int main() {
             
             switch(a.type) {
             case ActStartMoving:
-                c.Move(target, a.speed, a.accel);
-                e.shadow.StartMoving(target, a.speed, a.accel);
+                c.Move(target, a.speed * sp_scale, a.accel * acc_scale);
+                e.shadow.StartMoving(target, a.speed * sp_scale, a.accel * acc_scale);
                 break;
             case ActStopMoving:
                 c.SetVelocity(Geometry::Point3D{});
@@ -1345,6 +1380,12 @@ int main() {
         
         sc.settings.showvectors = value;
     });
+
+    streamaudio.ChangedEvent.Register([&](bool value) {
+        if(updating) return;
+
+        sc.settings.streamaudio = value;
+    });
     
     startbtn.ClickEvent.Register([&] {
         if(state != SimState::Stopped)
@@ -1356,6 +1397,30 @@ int main() {
     pausebtn.ClickEvent.Register([&] {
         if(state == SimState::Running) {
             for(auto &e : sc.entities) {
+                if(e.data.kind == KindListener) {
+                    e.paused_vel          = listener.GetVelocity();
+                    e.paused_target       = listener.GetTargetLocation();
+                    e.paused_maxspeed     = e.shadow.maxspeed;
+                    e.paused_accel        = listener.GetAcceleration();
+                    e.paused_hastarget    = listener.HasTargetLocation();
+                    e.paused_rotvel       = listener.GetRotationalSpeed();
+                    e.paused_rottarget    = listener.GetTargetRotation();
+                    e.paused_maxrotspeed  = e.shadow.maxrvel;
+                    e.paused_rotaccel     = listener.GetRotationalAcceleration();
+                    e.paused_hasrottarget = listener.HasTargetRotation();
+                    listener.SetVelocity(Geometry::Point3D{});
+                    listener.SetRotationalSpeed(0);
+                }
+                else if(e.data.kind == KindPositional && e.controller) {
+                    auto &c = static_cast<Audio::PositionalController&>(*e.controller);
+                    e.paused_vel       = c.GetVelocity();
+                    e.paused_target    = c.GetTargetLocation();
+                    e.paused_maxspeed  = e.shadow.maxspeed;
+                    e.paused_accel     = c.GetAcceleration();
+                    e.paused_hastarget = c.HasTargetLocation();
+                    c.SetVelocity(Geometry::Point3D{});
+                }
+
                 if(e.controller && e.controller->HasData())
                     e.controller->Pause();
             }
@@ -1367,11 +1432,26 @@ int main() {
         }
         else if(state == SimState::Paused) {
             for(auto &e : sc.entities) {
+                if(e.data.kind == KindListener) {
+                    listener.SetVelocity(e.paused_vel);
+                    if(e.paused_hastarget)
+                        listener.Move(e.paused_target, e.paused_maxspeed, e.paused_accel);
+                    listener.SetRotationalSpeed(e.paused_rotvel);
+                    if(e.paused_hasrottarget)
+                        listener.Rotate(e.paused_rottarget, e.paused_maxrotspeed, e.paused_rotaccel);
+                }
+                else if(e.data.kind == KindPositional && e.controller) {
+                    auto &c = static_cast<Audio::PositionalController&>(*e.controller);
+                    c.SetVelocity(e.paused_vel);
+                    if(e.paused_hastarget)
+                        c.Move(e.paused_target, e.paused_maxspeed, e.paused_accel);
+                }
+
                 if(e.controller && e.controller->HasData())
                     e.controller->Play();
             }
             
-            simgov.SetTimeMultiplier(sc.settings.simspeed);
+            simgov.SetTimeMultiplier(run_simspeed);
             simgov.Activate();
             
             state = SimState::Running;
@@ -1421,14 +1501,14 @@ int main() {
         float dt = Time::DeltaTime() / 1000.f;
         
         if(state == SimState::Running) {
-            float sdt = dt * sc.settings.simspeed;
+            float sdt = dt * run_simspeed;
             simtime += sdt;
             
             for(auto &e : sc.entities) {
                 while(e.next < e.sorted.size() && e.sorted[e.next].time <= simtime) 
                     execute(e, e.sorted[e.next++]);
                 
-                e.shadow.Step(sdt);
+                e.shadow.Step(dt);
             }
             
             if(simtime >= sc.settings.timelimit) {
