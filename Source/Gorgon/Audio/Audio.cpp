@@ -734,15 +734,14 @@ namespace Audio {
 
                 double pos = time_sec * double(source->GetSampleRate());
                 unsigned long x1 = static_cast<unsigned long>(pos);
+                float x2r = float(pos - double(x1));
+                float x1r = 1.f - x2r;
                 if(x1 >= src_size) {
                     if(!looping)
                         return 0.f;
                     x1 %= src_size;
                 }
                 unsigned long x2 = x1 + 1;
-
-                float x2r = float(pos - double(x1));
-                float x1r = 1.f - x2r;
 
                 if(x2 >= src_size) {
                     return looping ? (x1r * get(source, x1, ch) + x2r * get(source, 0, ch))
