@@ -252,8 +252,11 @@ struct Shadow {
         else
             vel += vd * (mc / dl);
         
-        auto step = vel * seconds;
-        if(hastarget && remaining * step >= remaining * remaining) {
+        auto step     = vel * seconds;
+        float rem_sq  = remaining * remaining;
+        float step_sq = step * step;
+        float dot     = remaining * step;
+        if(hastarget && (rem_sq <= 1e-10f || (dot >= rem_sq && dot * dot >= 0.98f * rem_sq * step_sq))) {
             loc = target; vel = {}; tvel = {}; maxspeed = 0; hastarget = false;
         }
         else
