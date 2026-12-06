@@ -203,10 +203,10 @@ namespace internal {
         float auricleangle       = 0.0f;   //this angle in radians covers the angle difference caused by auircle.
         
         Geometry::Point3D speaker_locations[4] = {
-            { .1f,-.1f, 0.f},
-            {-.1f,-.1f, 0.f},
-            { .1f, .3f, 0.f},
-            {-.1f, .3f, 0.f},
+            {-.1f,  .1f, 0.f},
+            { .1f,  .1f, 0.f},
+            {-.1f, -.3f, 0.f},
+            { .1f, -.3f, 0.f},
         };
         
         Geometry::Point3D speaker_vectors[4]; // ²
