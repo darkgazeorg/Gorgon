@@ -960,6 +960,7 @@ int main() {
         state   = SimState::Stopped;
         
         startbtn.Text = "Start";
+        pausebtn.Text = "Pause";
     };
     
     auto startsimulation = [&] {
@@ -1158,7 +1159,7 @@ int main() {
                     hastarget = listener.HasTargetLocation();
                     rot = listener.GetRotation();
                 }
-                else if(e.data.kind == KindPositional) {
+                else if(e.data.kind == KindPositional && e.controller) {
                     auto &c = static_cast<Audio::PositionalController&>(*e.controller);
                     loc = c.GetLocation();
                     vel = c.GetVelocity();
@@ -1366,6 +1367,9 @@ int main() {
     });
     
     auto addentity = [&](EntityKind kind) {
+        if(state != SimState::Stopped)
+            stopsimulation();
+
         Entity e;
         e.data.kind = kind;
         e.data.name = String::From(kind) + " " + std::to_string(sc.entities.size());
@@ -1391,6 +1395,9 @@ int main() {
     deleteentity.ClickEvent.Register([&] {
         if(selent <= 0 || selent >= (int)sc.entities.size()) //listener cannot be deleted
             return;
+
+        if(state != SimState::Stopped)
+            stopsimulation();
         
         sc.entities.erase(sc.entities.begin() + selent);
         selact = -1;
