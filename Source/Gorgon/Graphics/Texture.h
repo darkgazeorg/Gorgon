@@ -81,8 +81,8 @@ namespace Gorgon :: Graphics {
 		/// Sets the texture to the given id without any modification to size or color mode. Use this
 		/// function to change atlas base.
 		void Set(GL::Texture id) {
-			if(id != this->id) {
-				Destroy();
+			if(id != this->id && owner) {
+				GL::DestroyTexture(this->id);
 			}
 			
 			owner = false;
