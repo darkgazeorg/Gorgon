@@ -654,14 +654,30 @@ TEST_CASE_METHOD(AudioTestFixture, "Source destruction, mutation, move, and mult
         const std::string wav_bytes = wav_template.str();
 
         std::atomic<bool> stop{false};
+        std::thread render_thread;
+        std::thread stream_churn_thread;
 
-        std::thread render_thread([&] {
+        struct ThreadCleanup {
+            std::atomic<bool> &stop;
+            std::thread &render_thread;
+            std::thread &stream_churn_thread;
+
+            ~ThreadCleanup() {
+                stop.store(true, std::memory_order_release);
+                if(stream_churn_thread.joinable())
+                    stream_churn_thread.join();
+                if(render_thread.joinable())
+                    render_thread.join();
+            }
+        } thread_cleanup{stop, render_thread, stream_churn_thread};
+
+        render_thread = std::thread([&] {
             while(!stop.load(std::memory_order_acquire)) {
                 renderer.Render(128);
             }
         });
 
-        std::thread stream_churn_thread([&] {
+        stream_churn_thread = std::thread([&] {
             for(int i = 0; i < 80 && !stop.load(std::memory_order_acquire); i++) {
                 Multimedia::AudioStream st1(512);
                 auto *mem = new std::stringstream(wav_bytes, std::ios::in | std::ios::binary);
