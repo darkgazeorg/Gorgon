@@ -87,33 +87,68 @@ namespace internal {
         diag->Close();
     }
 
+    int maxdialogwidth(const Widgets::DialogWindow *diag) {
+        if(!diag->HasParent())
+            return diag->GetUnitSize() * 20;
+
+        int parentw = diag->GetParent().GetInteriorSize().Width;
+        if(parentw <= 0)
+            return diag->GetUnitSize() * 20;
+
+        int chrome = std::max(0, diag->GetCurrentWidth() - diag->GetInteriorSize().Width);
+        int availw = std::max(1, parentw - chrome);
+
+        return std::max(1, std::min(int(parentw * 0.9), availw));
+    }
+
+    int constrainbuttons(Widgets::DialogWindow *diag, int maxw) {
+        if(!diag->ButtonAreaOrganizer().IsAttached())
+            return 0;
+
+        auto &btnsarea = diag->ButtonAreaOrganizer().GetAttached();
+        if(btnsarea.GetCount() == 0)
+            return 0;
+
+        int btns_w = btnsarea.GetInteriorSize().Width;
+        int diag_w = diag->GetInteriorSize().Width;
+        int maxbtnw = btns_w > 0 ? std::max(1, maxw - std::max(0, diag_w - btns_w)) : maxw;
+
+        int totw = 0;
+        for(auto &w : btnsarea) {
+            if(w.GetCurrentWidth() > maxbtnw) {
+                if(auto *btn = dynamic_cast<Widgets::Button *>(&w)) {
+                    btn->SetTextWrap(true);
+                    btn->SetHorizonalAutosize(Autosize::None);
+                }
+                w.SetWidth(Pixels(maxbtnw));
+            }
+            totw += w.GetCurrentWidth();
+        }
+        totw += diag->ButtonAreaOrganizer().GetSpacing() * (btnsarea.GetCount() - 1);
+
+        return totw;
+    }
+
     Geometry::Size negotiatesize(Widgets::DialogWindow *diag, Widget *text, bool allowshrink) {
         text->SetWidth(Pixels(diag->GetInteriorSize().Width));
 
         Geometry::Size sz;
-        int maxw = int(diag->GetParent().GetInteriorSize().Width * 0.9);
+        int maxw = maxdialogwidth(diag);
 
         bool compact = false;
         
         int minw = diag->GetUnitSize() * 6;
-        if(diag->ButtonAreaOrganizer().IsAttached()) {
-            auto &btnsarea = diag->ButtonAreaOrganizer().GetAttached();
-            if(btnsarea.GetCount() > 0) {
-                int totw = 0;
-                for(auto &w : btnsarea) {
-                    totw += w.GetCurrentWidth();
-                }
-                totw += diag->ButtonAreaOrganizer().GetSpacing() * (btnsarea.GetCount() - 1);
-                if(totw > minw)
-                    minw = totw;
-            }
-        }
+        int btntotw = constrainbuttons(diag, maxw);
+        if(btntotw > minw)
+            minw = btntotw;
+        if(minw > maxw)
+            minw = maxw;
         
         for(int i=0; i<5; i++) { //maximum 5 iterations
             sz = text->GetCurrentSize();
 
             if(!allowshrink && sz.Width < diag->GetInteriorSize().Width)
-                sz.Width = diag->GetInteriorSize().Width;
+                sz.Width = std::min(diag->GetInteriorSize().Width, maxw);
 
             if(sz.Width < minw) {
                 //too small, use 6 units or button area width at least
@@ -139,15 +174,23 @@ namespace internal {
             }
         }
         
+        int margin = compact ? diag->GetSpacing() * 2 : diag->GetSpacing() * 8;
         if(compact) {
             text->Move(Pixels(diag->GetSpacing(), diag->GetSpacing()));
-            sz.Width  += diag->GetSpacing()*2;
-            sz.Height += diag->GetSpacing()*2;
         }
         else {
             text->Move(Pixels(diag->GetSpacing()*4, diag->GetSpacing()*4));
-            sz.Width  += diag->GetSpacing()*8;
-            sz.Height += diag->GetSpacing()*8;
+        }
+
+        if(sz.Width + margin > maxw) {
+            text->SetWidth(Pixels(std::max(1, maxw - margin)));
+            sz = text->GetCurrentSize();
+            sz.Width = maxw;
+            sz.Height += margin;
+        }
+        else {
+            sz.Width  += margin;
+            sz.Height += margin;
         }
 
         return sz;
@@ -274,7 +317,6 @@ namespace internal {
         diag->Own(*text);
 
         std::string buttontexts = "";
-        auto &btnsarea = diag->ButtonAreaOrganizer().GetAttached();
         int index = 0;
         for(auto opt : options) {
             diag->AddButton(opt, [index, onselect, diag]() {
@@ -303,14 +345,12 @@ namespace internal {
         else
                 attachdialogcopy(diag, title, message + "\n---\n" + buttontexts.substr(0, buttontexts.length()-3));
 
-        int totw = 0;
-        for(auto &w : btnsarea) {
-            totw += w.GetCurrentWidth();
-        }
-        totw += diag->ButtonAreaOrganizer().GetSpacing() * (btnsarea.GetCount()-1);
+        int maxw = maxdialogwidth(diag);
+        int totw = constrainbuttons(diag, maxw);
+        int targetw = std::min(totw, maxw);
 
-        if(totw > diag->GetCurrentWidth())
-            diag->ResizeInterior(Pixels(totw, diag->GetInteriorSize().Height));
+        if(targetw > diag->GetCurrentWidth())
+            diag->ResizeInterior(Pixels(targetw, diag->GetInteriorSize().Height));
 
         diag->ResizeInterior(Pixels(negotiatesize(diag, text, false)));
 
