@@ -21,6 +21,12 @@ namespace Gorgon :: Audio {
             Done,
         };
 
+#ifdef GORGON_AUDIO_SUPPORT
+        virtual ~Source();
+#else
+        virtual ~Source() = default;
+#endif
+
         /// Returns the size of the wave in number of samples
         virtual unsigned long GetSize() const = 0;
         

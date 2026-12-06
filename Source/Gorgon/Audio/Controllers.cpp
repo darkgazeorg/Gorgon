@@ -21,6 +21,75 @@ namespace internal {
         return registry;
     }
 
+    AudioSyncGuard::AudioSyncGuard() noexcept {
+        if(pools_alive.load(std::memory_order_acquire)) {
+            audiosync.lock();
+            locked = true;
+        }
+    }
+
+    AudioSyncGuard::~AudioSyncGuard() {
+        if(locked) {
+            audiosync.unlock();
+        }
+    }
+
+    void DetachSource(const Source *source) {
+        if(!source || !pools_alive.load(std::memory_order_acquire))
+            return;
+
+        AudioSyncGuard syncguard;
+        if(!pools_alive.load(std::memory_order_acquire))
+            return;
+        std::lock_guard propguard(propertylock);
+
+        auto detach_pool = [source](auto &pool) {
+            for(auto &d : pool.data) {
+                if(d.state == SlotState::Free || d.wavedata != source)
+                    continue;
+                d.wavedata            = nullptr;
+                d.playing             = false;
+                d.waiting_for_seek    = false;
+                d.initial_seek_needed = false;
+                d.finished            = false;
+                d.frame_active        = false;
+                if(d.autodestroy) {
+                    d.state = SlotState::PendingDelete;
+                }
+            }
+        };
+
+        auto &pools = Pools();
+        detach_pool(pools.basic);
+        detach_pool(pools.positional);
+    }
+
+    void RelocateSource(const Source *old_source, const Source *new_source) {
+        if(!old_source || old_source == new_source || !pools_alive.load(std::memory_order_acquire))
+            return;
+        if(!new_source) {
+            DetachSource(old_source);
+            return;
+        }
+
+        AudioSyncGuard syncguard;
+        if(!pools_alive.load(std::memory_order_acquire))
+            return;
+        std::lock_guard propguard(propertylock);
+
+        auto relocate_pool = [old_source, new_source](auto &pool) {
+            for(auto &d : pool.data) {
+                if(d.state != SlotState::Free && d.wavedata == old_source) {
+                    d.wavedata = new_source;
+                }
+            }
+        };
+
+        auto &pools = Pools();
+        relocate_pool(pools.basic);
+        relocate_pool(pools.positional);
+    }
+
     namespace {
 
         template<class Data_, class InitFn>
@@ -747,6 +816,10 @@ namespace internal {
                 d.waiting_for_seek = true;
             d.playing = true;
         });
+    }
+
+    Source::~Source() {
+        internal::DetachSource(this);
     }
 
 }

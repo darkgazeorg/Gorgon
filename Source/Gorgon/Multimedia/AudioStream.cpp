@@ -200,38 +200,63 @@ namespace internal {
       }
     }
 
-    bool AudioStream::StreamWav(std::istream &file, bool ownstream) {
-        std::lock_guard<std::mutex> g(guard);
+    bool AudioStream::initstream(internal::AudioStreamer *new_streamer) {
+        internal::AudioStreamer *old_streamer = nullptr;
+        bool ok = false;
 
-        delete streamer;
-        
+        {
+            std::lock_guard<std::mutex> g(guard);
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+            Audio::internal::DetachSource(this);
+#endif
+
+            old_streamer = streamer;
+            streamer     = new_streamer;
+
+            totalsize     = 0;
+            currentbuffer = 0;
+            lastsample.store(0, std::memory_order_relaxed);
+            seektarget.store(0, std::memory_order_relaxed);
+            isseeking.store(false, std::memory_order_relaxed);
+            seekcomplete.store(false, std::memory_order_relaxed);
+
+            for(auto &b : buffers) {
+                b.beg = 0;
+                b.end = 0;
+                b.buffer.Destroy();
+            }
+
+            if(streamer) {
+                totalsize = streamer->Init(buffers[0].buffer);
+
+                for(std::size_t i = 1; i < buffers.size(); i++)
+                    buffers[i].buffer = buffers[0].buffer.Duplicate();
+
+                if(totalsize > 0) {
+                    for(std::size_t i = 0; i < buffers.size(); i++)
+                        buffers[i].buffer.Resize(buffersize);
+                    ok = true;
+                }
+            }
+        }
+
+        delete old_streamer;
+        return ok;
+    }
+
+    bool AudioStream::StreamWav(std::istream &file, bool ownstream) {
+        internal::AudioStreamer *next = nullptr;
         try {
-            streamer = new internal::WavStreamStreamer(file, ownstream);
+            next = new internal::WavStreamStreamer(file, ownstream);
         }
         catch(...) {
             if(ownstream)
                 delete &file;
             throw;
         }
-        
-        //clean up
-        buffers[0].buffer.Destroy();
-        
-        ///load metadata 
-        totalsize = streamer->Init(buffers[0].buffer);
-        
-        //overwrite it to other buffers 
-        for(std::size_t i=1; i<buffers.size(); i++)
-            buffers[i].buffer = buffers[0].buffer.Duplicate();
-        
-        if(totalsize == 0)
-            return false;
-        
-        for(std::size_t i=0; i<buffers.size(); i++)
-            buffers[i].buffer.Resize(buffersize);
-        
-        
-        return true;
+
+        return initstream(next);
     }
     
 #ifdef GORGON_FLAC_SUPPORT
@@ -247,37 +272,17 @@ namespace internal {
     }
     
     bool AudioStream::StreamFLAC(std::istream &file, bool ownstream) {
-        std::lock_guard<std::mutex> g(guard);
-
-        delete streamer;
-        
+        internal::AudioStreamer *next = nullptr;
         try {
-            streamer = new internal::FLACStreamStreamer(file, ownstream);
+            next = new internal::FLACStreamStreamer(file, ownstream);
         }
         catch(...) {
             if(ownstream)
                 delete &file;
             throw;
         }
-        
-        //clean up
-        buffers[0].buffer.Destroy();
-        
-        ///load metadata 
-        totalsize = streamer->Init(buffers[0].buffer);
-        
-        //overwrite it to other buffers 
-        for(std::size_t i=1; i<buffers.size(); i++)
-            buffers[i].buffer = buffers[0].buffer.Duplicate();
-        
-        if(totalsize == 0)
-            return false;
-        
-        for(std::size_t i=0; i<buffers.size(); i++)
-            buffers[i].buffer.Resize(buffersize);
-        
-        
-        return true;
+
+        return initstream(next);
     }
 #endif
 
@@ -295,57 +300,38 @@ namespace internal {
     }
     
     bool AudioStream::StreamVorbis(std::istream &file, bool ownstream) {
-        std::lock_guard<std::mutex> g(guard);
-
-        delete streamer;
-        
+        internal::AudioStreamer *next = nullptr;
         try {
-            streamer = new internal::VorbisStreamStreamer(file, ownstream);
+            next = new internal::VorbisStreamStreamer(file, ownstream);
         }
         catch(...) {
             if(ownstream)
                 delete &file;
             throw;
         }
-        
-        //clean up
-        buffers[0].buffer.Destroy();
-        
-        ///load metadata 
-        totalsize = streamer->Init(buffers[0].buffer);
-        
-        //overwrite it to other buffers 
-        for(std::size_t i=1; i<buffers.size(); i++)
-            buffers[i].buffer = buffers[0].buffer.Duplicate();
-        
-        if(totalsize == 0)
-            return false;
-        
-        for(std::size_t i=0; i<buffers.size(); i++)
-            buffers[i].buffer.Resize(buffersize);
-        
-        
-        return true;
+
+        return initstream(next);
     }
 #endif
 
     void AudioStream::FillBuffer() {
+        std::lock_guard<std::mutex> g(guard);
         if(!streamer)
             return;
         
-        std::lock_guard<std::mutex> g(guard);
-        
         auto lastsample = this->lastsample.load(std::memory_order_relaxed);//local copy
+        bool seeking = isseeking.load(std::memory_order_acquire);
+        unsigned long target = seektarget.load(std::memory_order_acquire);
         
-        if(isseeking && !seekcomplete) {
-            Audio::Log << "Seek detected: " << seektarget << " currently at " << lastsample;
+        if(seeking && !seekcomplete.load(std::memory_order_acquire)) {
+            Audio::Log << "Seek detected: " << target << " currently at " << lastsample;
             
             //find the last sample in the buffers
             for(std::size_t i=0; i<buffers.size(); i++) {
-                if(seektarget >= buffers[i].beg  && seektarget < buffers[i].end) {
+                if(target >= buffers[i].beg  && target < buffers[i].end) {
                     Audio::Log << "Seek done immediately";
-                    this->lastsample.store(seektarget, std::memory_order_relaxed);
-                    seekcomplete = true;
+                    this->lastsample.store(target, std::memory_order_relaxed);
+                    seekcomplete.store(true, std::memory_order_release);
                     return;
                 }
             }
@@ -369,11 +355,11 @@ namespace internal {
             
             
             auto &loading = buffers[loadbuffer];
-            this->loadbuffer(loading, seektarget);
+            this->loadbuffer(loading, target);
             Audio::Log << "Stream buffer " << loadbuffer << " loaded from " << loading.beg << " to " << loading.end;
             Audio::Log << "Seek done";
-            this->lastsample.store(seektarget, std::memory_order_relaxed);
-            seekcomplete = true;
+            this->lastsample.store(target, std::memory_order_relaxed);
+            seekcomplete.store(true, std::memory_order_release);
             
             return;
         }
@@ -403,7 +389,7 @@ namespace internal {
                 if(p != buffers[cur].beg) {
                     
                     //and not used for seeking
-                    if(isseeking && seektarget >= buffers[cur].beg && buffers[cur].end)
+                    if(seeking && target >= buffers[cur].beg && buffers[cur].end)
                         continue;
                     
                     startoff = p;
@@ -419,7 +405,7 @@ namespace internal {
         
         auto &loading = buffers[loadbuffer];
         
-        if(isseeking && seektarget >= loading.beg && seektarget < loading.end)
+        if(seeking && target >= loading.beg && target < loading.end)
             return;
         
         this->loadbuffer(loading, startoff);
@@ -431,7 +417,9 @@ namespace internal {
     void AudioStream::loadbuffer(bufferdata &buffer, unsigned long startoff) {
         auto loaded = streamer->LoadData(startoff, buffer.buffer);
         
-        std::lock_guard g(Audio::internal::audiosync);
+#ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard g;
+#endif
         
         buffer.beg = startoff;
         
@@ -449,74 +437,136 @@ namespace internal {
         
         Audio::Log << "Seek to " << target;
         
-        isseeking    = true;
-        seektarget   = target;
-        seekcomplete = false;
+        seektarget.store(target, std::memory_order_release);
+        seekcomplete.store(false, std::memory_order_release);
+        isseeking.store(true, std::memory_order_release);
 
         return Pending;
     }
 
-    AudioStream::AudioStream(Multimedia::AudioStream &&other) 
+    AudioStream::~AudioStream() {
+        unregisterstream();
+
+        internal::AudioStreamer *old_streamer = nullptr;
+        {
+            std::lock_guard<std::mutex> g(guard);
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+            Audio::internal::DetachSource(this);
+#endif
+            old_streamer  = streamer;
+            streamer      = nullptr;
+            totalsize     = 0;
+            currentbuffer = 0;
+            lastsample.store(0, std::memory_order_relaxed);
+            seektarget.store(0, std::memory_order_relaxed);
+            isseeking.store(false, std::memory_order_relaxed);
+            seekcomplete.store(false, std::memory_order_relaxed);
+
+            for(auto &b : buffers) {
+                b.beg = 0;
+                b.end = 0;
+                b.buffer.Destroy();
+            }
+        }
+
+        delete old_streamer;
+    }
+
+    AudioStream::AudioStream(Multimedia::AudioStream &&other) : Multimedia::Stream(false)
     {
-        if(this == &other)  return;
+        if(this != &other) {
+            std::scoped_lock lock(guard, other.guard);
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+#endif
 
-        std::scoped_lock lock(guard, other.guard);
-        
-        streamer = other.streamer;
-        other.streamer = nullptr;
-        buffers  = std::move(other.buffers);
-        
-        lastsample.store(other.lastsample.load(std::memory_order_relaxed), std::memory_order_relaxed);
-        other.lastsample.store(0, std::memory_order_relaxed);
+            streamer = other.streamer;
+            other.streamer = nullptr;
+            buffers  = std::move(other.buffers);
 
-        seektarget = other.seektarget;
-        other.seektarget = 0;
+            for(auto &b : other.buffers) {
+                b.beg = 0;
+                b.end = 0;
+                b.buffer.Destroy();
+            }
 
-        totalsize = other.totalsize;
-        other.totalsize = 0;
+            lastsample.store(other.lastsample.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.lastsample.store(0, std::memory_order_relaxed);
 
-        isseeking = other.isseeking;
-        other.isseeking = false;
+            seektarget.store(other.seektarget.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.seektarget.store(0, std::memory_order_relaxed);
 
-        seekcomplete = other.seekcomplete;
-        other.seekcomplete = false;
+            totalsize = other.totalsize;
+            other.totalsize = 0;
 
-        currentbuffer = other.currentbuffer;
-        other.currentbuffer = 0;
+            isseeking.store(other.isseeking.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.isseeking.store(false, std::memory_order_relaxed);
 
-        buffersize = other.buffersize;
+            seekcomplete.store(other.seekcomplete.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.seekcomplete.store(false, std::memory_order_relaxed);
+
+            currentbuffer = other.currentbuffer;
+            other.currentbuffer = 0;
+
+            buffersize = other.buffersize;
+
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::RelocateSource(&other, this);
+#endif
+        }
+
+        registerstream();
     }
 
     AudioStream &AudioStream::operator=(AudioStream &&other) {
         if(this == &other)  return *this;
 
-        std::scoped_lock lock(guard, other.guard);
-        
-        delete streamer;
-        streamer = other.streamer;
-        other.streamer = nullptr;
-        buffers  = std::move(other.buffers);
-        
-        lastsample.store(other.lastsample.load(std::memory_order_relaxed), std::memory_order_relaxed);
-        other.lastsample.store(0, std::memory_order_relaxed);
+        internal::AudioStreamer *old_streamer = nullptr;
+        {
+            std::scoped_lock lock(guard, other.guard);
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::AudioSyncGuard syncguard;
+            Audio::internal::DetachSource(this);
+#endif
 
-        seektarget = other.seektarget;
-        other.seektarget = 0;
+            old_streamer = streamer;
+            streamer = other.streamer;
+            other.streamer = nullptr;
+            buffers  = std::move(other.buffers);
 
-        totalsize = other.totalsize;
-        other.totalsize = 0;
+            for(auto &b : other.buffers) {
+                b.beg = 0;
+                b.end = 0;
+                b.buffer.Destroy();
+            }
 
-        isseeking = other.isseeking;
-        other.isseeking = false;
+            lastsample.store(other.lastsample.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.lastsample.store(0, std::memory_order_relaxed);
 
-        seekcomplete = other.seekcomplete;
-        other.seekcomplete = false;
+            seektarget.store(other.seektarget.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.seektarget.store(0, std::memory_order_relaxed);
 
-        currentbuffer = other.currentbuffer;
-        other.currentbuffer = 0;
+            totalsize = other.totalsize;
+            other.totalsize = 0;
 
-        buffersize = other.buffersize;
-        
+            isseeking.store(other.isseeking.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.isseeking.store(false, std::memory_order_relaxed);
+
+            seekcomplete.store(other.seekcomplete.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            other.seekcomplete.store(false, std::memory_order_relaxed);
+
+            currentbuffer = other.currentbuffer;
+            other.currentbuffer = 0;
+
+            buffersize = other.buffersize;
+
+#ifdef GORGON_AUDIO_SUPPORT
+            Audio::internal::RelocateSource(&other, this);
+#endif
+        }
+
+        delete old_streamer;
         return *this;
     }
 

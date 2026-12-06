@@ -9,9 +9,11 @@
 #include <Gorgon/Multimedia/Wave.h>
 #include <Gorgon/Multimedia/AudioStream.h>
 
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 using namespace Gorgon;
@@ -505,5 +507,211 @@ TEST_CASE_METHOD(AudioTestFixture, "Headphone AudioStream ring-buffer boundary c
             }
             rendered_frames += 64;
         }
+    }
+}
+
+TEST_CASE_METHOD(AudioTestFixture, "Source destruction, mutation, move, and multithreaded teardown safety", "[Audio][Source]") {
+    SetStereo(false, 44100);
+    Audio::internal::OfflineRenderer renderer(4096);
+
+    // 1. Active Wave destruction detaches controllers and PlayOnce safely
+    {
+        Audio::BasicController basic;
+        Audio::PositionalController pos;
+        {
+            auto wave = MakeConstantWave(44100, 44100, 0.5f);
+            basic.SetData(wave).Play();
+            pos.SetData(wave).Move(Geometry::Point3D{0.f, 1.f, 0.f}).Play();
+            Audio::PlayOnce(wave, 0.5f);
+            Audio::PlayOnce(wave, Geometry::Point3D{0.f, 1.f, 0.f}, 0.5f);
+
+            REQUIRE(renderer.Render(512));
+            REQUIRE(ChannelRMS(renderer.GetData(), 512, 2, 0) > 0.1f);
+            REQUIRE(basic.HasData());
+            REQUIRE(basic.IsPlaying());
+            REQUIRE(pos.HasData());
+            REQUIRE(pos.IsPlaying());
+        }
+
+        REQUIRE_FALSE(basic.HasData());
+        REQUIRE_FALSE(basic.IsPlaying());
+        REQUIRE_FALSE(pos.HasData());
+        REQUIRE_FALSE(pos.IsPlaying());
+
+        REQUIRE(renderer.Render(512));
+        REQUIRE(ChannelRMS(renderer.GetData(), 512, 2, 0) == Approx(0.f).margin(1e-6f));
+        REQUIRE(ChannelRMS(renderer.GetData(), 512, 2, 1) == Approx(0.f).margin(1e-6f));
+    }
+
+    // 2. Wave move relocation, in-place mutation (Assume / SetSampleRate), and ReleaseData
+    {
+        auto w1 = MakeConstantWave(44100, 44100, 0.4f);
+        Audio::BasicController basic(w1);
+        Audio::PositionalController pos(w1);
+        pos.Move(Geometry::Point3D{0.f, 1.f, 0.f});
+        basic.Play();
+        pos.Play();
+
+        REQUIRE(renderer.Render(256));
+        REQUIRE(ChannelRMS(renderer.GetData(), 256, 2, 0) > 0.05f);
+
+        Multimedia::Wave w2(std::move(w1));
+        REQUIRE(basic.HasData());
+        REQUIRE(basic.IsPlaying());
+        REQUIRE(pos.HasData());
+        REQUIRE(pos.IsPlaying());
+        REQUIRE(w1.GetSize() == 0);
+        REQUIRE(w1.GetChannelCount() == 0);
+        REQUIRE(w1.GetLength() == Approx(0.f));
+
+        Multimedia::Wave w3;
+        w3 = std::move(w2);
+        REQUIRE(basic.HasData());
+        REQUIRE(basic.IsPlaying());
+        REQUIRE(pos.HasData());
+        REQUIRE(pos.IsPlaying());
+
+        REQUIRE(renderer.Render(256));
+        REQUIRE(ChannelRMS(renderer.GetData(), 256, 2, 0) > 0.05f);
+
+        w3.Assume(MakeConstantWave(44100, 44100, 0.6f).ReleaseData());
+        w3.SetSampleRate(44100);
+        REQUIRE(renderer.Render(256));
+        REQUIRE(ChannelRMS(renderer.GetData(), 256, 2, 0) > 0.05f);
+
+        Containers::Wave &released = w3.ReleaseData();
+        delete &released;
+        REQUIRE_FALSE(basic.HasData());
+        REQUIRE_FALSE(pos.HasData());
+        REQUIRE(renderer.Render(256));
+        REQUIRE(ChannelRMS(renderer.GetData(), 256, 2, 0) == Approx(0.f).margin(1e-6f));
+    }
+
+    // 3. Active AudioStream move relocation and destruction
+    {
+        auto src_wave = MakeConstantWave(44100 * 2, 44100, 0.5f);
+        auto *ss = new std::stringstream(std::ios::in | std::ios::out | std::ios::binary);
+        REQUIRE(src_wave.GetData().ExportWav(*ss, 16));
+        ss->seekg(0);
+
+        Audio::PositionalController pos;
+        pos.Move(Geometry::Point3D{0.f, 1.f, 0.f});
+
+        {
+            auto s1 = std::make_unique<Multimedia::AudioStream>(1024);
+            REQUIRE(s1->StreamWav(*ss, true));
+            pos.SetData(*s1).Play();
+
+            for(int i = 0; i < 4; i++)
+                s1->FillBuffer();
+            REQUIRE(renderer.Render(512));
+            REQUIRE(ChannelRMS(renderer.GetData(), 512, 2, 0) > 0.05f);
+
+            auto s2 = std::make_unique<Multimedia::AudioStream>(std::move(*s1));
+            s1.reset();
+            REQUIRE(pos.HasData());
+            REQUIRE(pos.IsPlaying());
+
+            auto s3 = std::make_unique<Multimedia::AudioStream>(1024);
+            *s3 = std::move(*s2);
+            s2.reset();
+            REQUIRE(pos.HasData());
+            REQUIRE(pos.IsPlaying());
+
+            s3->FillBuffer();
+            REQUIRE(renderer.Render(512));
+            REQUIRE(ChannelRMS(renderer.GetData(), 512, 2, 0) > 0.05f);
+
+            s3.reset();
+        }
+
+        // Fire-and-forget PlayOnce with an AudioStream destroyed mid-playback
+        {
+            auto *ss_once = new std::stringstream(std::ios::in | std::ios::out | std::ios::binary);
+            REQUIRE(src_wave.GetData().ExportWav(*ss_once, 16));
+            ss_once->seekg(0);
+
+            auto s_once = std::make_unique<Multimedia::AudioStream>(1024);
+            REQUIRE(s_once->StreamWav(*ss_once, true));
+            Audio::PlayOnce(*s_once, 0.4f);
+            for(int i = 0; i < 4; i++)
+                s_once->FillBuffer();
+            REQUIRE(renderer.Render(512));
+            s_once.reset();
+        }
+
+        REQUIRE_FALSE(pos.HasData());
+        REQUIRE_FALSE(pos.IsPlaying());
+        REQUIRE(renderer.Render(512));
+        REQUIRE(ChannelRMS(renderer.GetData(), 512, 2, 0) == Approx(0.f).margin(1e-6f));
+    }
+
+    // 4. Multithreaded render + stream churn + create/move/seek/mutate/destroy stress
+    {
+        auto base_wave = MakeSineWave(44100, 44100, 440.0, 0.5f);
+        std::stringstream wav_template(std::ios::in | std::ios::out | std::ios::binary);
+        REQUIRE(base_wave.GetData().ExportWav(wav_template, 16));
+        const std::string wav_bytes = wav_template.str();
+
+        std::atomic<bool> stop{false};
+
+        std::thread render_thread([&] {
+            while(!stop.load(std::memory_order_acquire)) {
+                renderer.Render(128);
+            }
+        });
+
+        std::thread stream_churn_thread([&] {
+            for(int i = 0; i < 80 && !stop.load(std::memory_order_acquire); i++) {
+                Multimedia::AudioStream st1(512);
+                auto *mem = new std::stringstream(wav_bytes, std::ios::in | std::ios::binary);
+                st1.StreamWav(*mem, true);
+                st1.FillBuffer();
+                Multimedia::AudioStream st2(std::move(st1));
+                Multimedia::AudioStream st3(512);
+                st3 = std::move(st2);
+                st3.FillBuffer();
+            }
+        });
+
+        for(int iter = 0; iter < 80; iter++) {
+            auto w1 = MakeSineWave(8192, 44100, 330.0, 0.5f);
+            Audio::BasicController basic(w1);
+            Audio::PositionalController pos(w1);
+            pos.Move(Geometry::Point3D{1.f, 1.f, 0.f});
+            basic.Play();
+            pos.Play();
+            Audio::PlayOnce(w1, 0.4f);
+
+            auto w2 = std::move(w1);
+            REQUIRE(basic.HasData());
+            REQUIRE(pos.HasData());
+
+            w2.SetSampleRate(44100);
+            Containers::Wave cw(4096, 44100, {Audio::Channel::Mono});
+            for(unsigned long s = 0; s < 4096; s++)
+                cw(s, 0) = 0.25f;
+            w2.Assume(std::move(cw));
+
+            auto *ss = new std::stringstream(wav_bytes, std::ios::in | std::ios::binary);
+            auto st = std::make_unique<Multimedia::AudioStream>(512);
+            REQUIRE(st->StreamWav(*ss, true));
+            Audio::PositionalController st_pos(*st);
+            st_pos.Play();
+            st_pos.Seek(0.1f);
+            st->FillBuffer();
+            auto st_moved = std::make_unique<Multimedia::AudioStream>(std::move(*st));
+            st.reset();
+            st_moved->FillBuffer();
+            st_moved.reset();
+            REQUIRE_FALSE(st_pos.HasData());
+        }
+
+        stream_churn_thread.join();
+        stop.store(true, std::memory_order_release);
+        render_thread.join();
+
+        REQUIRE(renderer.Render(256));
+        REQUIRE(ChannelRMS(renderer.GetData(), 256, 2, 0) == Approx(0.f).margin(1e-6f));
     }
 }

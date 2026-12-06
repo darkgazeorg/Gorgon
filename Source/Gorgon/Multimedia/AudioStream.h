@@ -73,6 +73,8 @@ namespace Multimedia {
         
         AudioStream(AudioStream &&other);
 
+        ~AudioStream();
+
         AudioStream &operator=(AudioStream &&other);
         
         /// Starts streaming the given file. File type will be determined automatically from the 
@@ -189,7 +191,8 @@ namespace Multimedia {
         
         /// Returns the length of the wave data in seconds
         virtual float GetLength() const override final {
-            return float((double)totalsize/GetSampleRate());
+            auto rate = GetSampleRate();
+            return rate ? float((double)totalsize / rate) : 0.f;
         }
         
         /// Returns the number of channels that this wave data has.
@@ -199,6 +202,8 @@ namespace Multimedia {
         
         /// Returns the type of the channel at the given index
         virtual Audio::Channel GetChannelType(int channel) const override final {
+            if(channel < 0 || static_cast<unsigned>(channel) >= buffers[0].buffer.GetChannelCount())
+                return Audio::Channel::Unknown;
             return buffers[0].buffer.GetChannelType(channel);
         }
         
@@ -219,19 +224,19 @@ namespace Multimedia {
         virtual SeekResult StartSeeking(unsigned long) const override final;
     
         virtual bool IsSeeking() const override final {
-            return isseeking;
+            return isseeking.load(std::memory_order_acquire);
         }
         
         virtual bool IsSeekComplete() const override final {
-            return seekcomplete;
+            return seekcomplete.load(std::memory_order_acquire);
         }
         
         virtual unsigned long SeekTarget() const override final {
-            return seektarget;
+            return seektarget.load(std::memory_order_acquire);
         }
         
         virtual void SeekingDone() const override final {
-            isseeking = false;
+            isseeking.store(false, std::memory_order_release);
         }
         
         
@@ -243,6 +248,7 @@ namespace Multimedia {
             unsigned long end = 0; //+1 last item
         };
         
+        bool initstream(internal::AudioStreamer *new_streamer);
         void loadbuffer(bufferdata &buffer, unsigned long startoff);
         
         internal::AudioStreamer *streamer = nullptr;
@@ -255,9 +261,9 @@ namespace Multimedia {
         mutable std::atomic<unsigned long> lastsample{0};
         
         // Seek operation is not considered as modifying
-        mutable unsigned long seektarget = 0;
-        mutable bool          isseeking    = false;
-        mutable bool          seekcomplete = false;
+        mutable std::atomic<unsigned long> seektarget{0};
+        mutable std::atomic<bool>          isseeking{false};
+        mutable std::atomic<bool>          seekcomplete{false};
         
         unsigned long buffersize;
         
