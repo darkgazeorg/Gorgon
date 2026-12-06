@@ -32,10 +32,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <sstream>
 
@@ -373,6 +375,29 @@ bool SaveScenario(const Scenario &sc) {
     }
 }
 
+unsigned CurrentSampleRate() {
+    return Audio::Current.IsValid() && Audio::Current.GetSampleRate() > 0 ? Audio::Current.GetSampleRate() : 44100;
+}
+
+float EffectiveSimSpeed(float simspeed) {
+    return std::isfinite(simspeed) ? std::max(0.05f, simspeed) : 1.f;
+}
+
+bool TryComputeSampleCount(float timelimit, unsigned rate, float speedmult, unsigned long &size) {
+    if(!std::isfinite(timelimit) || timelimit < 0.f || !std::isfinite(speedmult) || speedmult <= 0.f || rate == 0)
+        return false;
+
+    double samples = (double(timelimit) / double(speedmult)) * double(rate);
+    double max_ul_limit = std::ldexp(1.0, std::numeric_limits<unsigned long>::digits);
+    double max_sz_limit = std::ldexp(1.0, std::numeric_limits<std::size_t>::digits) / double(sizeof(float));
+    double limit = std::min(max_ul_limit, max_sz_limit);
+    if(!std::isfinite(samples) || samples < 0.0 || samples >= limit)
+        return false;
+
+    size = static_cast<unsigned long>(samples);
+    return true;
+}
+
 bool LoadScenario(const fs::path &path, Scenario &sc) {
     try {
         auto root = Encoding::Json.ParseFile(path.string());
@@ -380,6 +405,16 @@ bool LoadScenario(const fs::path &path, Scenario &sc) {
         Scenario result;
         result.name     = path.stem().string();
         result.settings = root["settings"].ToStruct<SettingsData>();
+
+        if(!std::isfinite(result.settings.simspeed) || result.settings.simspeed <= 0.f) {
+            std::cerr << "Cannot load " << path << ": invalid simspeed" << std::endl;
+            return false;
+        }
+        unsigned long samplecount = 0;
+        if(!TryComputeSampleCount(result.settings.timelimit, CurrentSampleRate(), EffectiveSimSpeed(result.settings.simspeed), samplecount)) {
+            std::cerr << "Cannot load " << path << ": invalid timelimit" << std::endl;
+            return false;
+        }
         
         for(auto &ev : std::get<JSON::Array>(root["entities"].GetVariant())) {
             Entity e;
@@ -446,9 +481,15 @@ bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &ta
     if(events.empty())
         return false;
     
-    float real_limit = timelimit / speedmult;
-    unsigned long size = (unsigned long)(real_limit * rate);
+    unsigned long size = 0;
+    if(!TryComputeSampleCount(timelimit, rate, speedmult, size) || size == 0)
+        return false;
+
     Containers::Wave wave(size, rate, {Audio::Channel::Mono});
+    if(!wave.RawData()) {
+        std::cerr << "Cannot allocate wave buffer for " << size << " samples" << std::endl;
+        return false;
+    }
     
     double phase = 0, freq = 0, slidefrom = 0, slideto = 0, slidestart = 0, slidelength = 0;
     float  volume = 0;
@@ -693,7 +734,11 @@ int main() {
             simgov.SetTimeMultiplier(v);
         }
     });
-    addfield("Time limit (s)", [&] { return set().timelimit; },         [&](float v) { set().timelimit = v; });
+    addfield("Time limit (s)", [&] { return set().timelimit; },         [&](float v) {
+        unsigned long dummy = 0;
+        if(TryComputeSampleCount(v, CurrentSampleRate(), EffectiveSimSpeed(set().simspeed), dummy))
+            set().timelimit = v;
+    });
     addfield("Map zoom (px)",  [&] { return set().mapzoom; },           [&](float v) { set().mapzoom = std::max(v, 1.f); });
     
     Widgets::Checkbox showvectors("Show movement vectors");
@@ -919,7 +964,14 @@ int main() {
     
     auto startsimulation = [&] {
         auto &st = sc.settings;
-        run_simspeed = std::max(0.05f, st.simspeed);
+        float speed = EffectiveSimSpeed(st.simspeed);
+        unsigned rate = CurrentSampleRate();
+        unsigned long samplecount = 0;
+        if(!TryComputeSampleCount(st.timelimit, rate, speed, samplecount)) {
+            UI::ShowMessage("Invalid Time Limit", "Time limit is invalid or too large for the current sample rate and simulation speed.");
+            return;
+        }
+        run_simspeed = speed;
         
         env.SetUnitsPerMeter(st.unitspermeter);
         env.SetSpeedOfSound(st.speedofsound);
@@ -930,8 +982,6 @@ int main() {
         env.SetAuricleAngle(st.auricleangle);
         env.SetRecordingDistance(st.recordingdistance);
         env.SetMicrostepDuration(st.microstep);
-        
-        unsigned rate = Audio::Current.IsValid() && Audio::Current.GetSampleRate() > 0 ? Audio::Current.GetSampleRate() : 44100;
         
         for(auto &e : sc.entities) {
             e.sorted = e.actions;
