@@ -428,11 +428,6 @@ namespace internal {
             v.X * listenertransform.Get(0, 2) + v.Y * listenertransform.Get(1, 2) + v.Z * listenertransform.Get(2, 2)
         );
 
-        auto safenormalize = [](const Geometry::Point3D &p) -> Geometry::Point3D {
-            auto d = p.Distance();
-            return d > 0 ? p / d : Geometry::Point3D{0, 0, 0};
-        };
-
         float  new_gain[4]  = {0.f, 0.f, 0.f, 0.f};
         float  new_lfe_gain = std::exp(-env.attuniationfactor * rel_loc.Distance());
         double new_lag[2]   = {0.0, 0.0};
@@ -444,21 +439,22 @@ namespace internal {
             auto leftdist  = leftvec.Distance();
             auto rightdist = rightvec.Distance();
 
-            float leftvol  = (safenormalize(leftvec)  * env.left  + 1.f) * 0.5f;
-            float rightvol = (safenormalize(rightvec) * env.right + 1.f) * 0.5f;
+            auto  center_dist = rel_loc.Distance();
+            auto  w           = center_dist > 0.f ? rel_loc / center_dist : Geometry::Point3D{0, 0, 0};
+            float radial_t    = env.headradius > 1e-5f
+                ? std::min(1.f, center_dist / env.headradius)
+                : (center_dist > 0.f ? 1.f : 0.f);
 
-            auto total = leftvol + rightvol;
-            if(total > 0.f) {
-                leftvol  /= total;
-                rightvol /= total;
-            }
-            else {
-                leftvol  = 0.5f;
-                rightvol = 0.5f;
-            }
+            float raw_l = (w * env.left  + 1.f) * 0.5f;
+            float raw_r = (w * env.right + 1.f) * 0.5f;
+            float total = raw_l + raw_r;
+            float leftvol  = total > 0.f ? raw_l / total : 0.5f;
+            leftvol        = 0.5f + radial_t * (leftvol - 0.5f);
+            float rightvol = 1.f - leftvol;
 
-            new_gain[0] = (leftvol  * (1.f - env.nonblocked) + env.nonblocked) * std::exp(-env.attuniationfactor * leftdist);
-            new_gain[1] = (rightvol * (1.f - env.nonblocked) + env.nonblocked) * std::exp(-env.attuniationfactor * rightdist);
+            float nb = std::clamp(env.nonblocked, 0.f, 1.f);
+            new_gain[0] = (leftvol  * (1.f - nb) + 0.5f * nb) * std::exp(-env.attuniationfactor * leftdist);
+            new_gain[1] = (rightvol * (1.f - nb) + 0.5f * nb) * std::exp(-env.attuniationfactor * rightdist);
             new_lag[0]  = double(leftdist)  * inv_c;
             new_lag[1]  = double(rightdist) * inv_c;
         }
@@ -466,18 +462,15 @@ namespace internal {
             auto dist = rel_loc.Distance();
             auto w    = dist > 0 ? rel_loc / dist : Geometry::Point3D{0, 0, 0};
 
-            float leftvol  = (w * env.speaker_vectors[0] + 1.f) * 0.5f;
-            float rightvol = (w * env.speaker_vectors[1] + 1.f) * 0.5f;
-
-            auto total = leftvol + rightvol;
-            if(total > 0.f) {
-                leftvol  /= total;
-                rightvol /= total;
+            auto  diff_sv = env.speaker_vectors[0] - env.speaker_vectors[1];
+            float span    = diff_sv.Distance();
+            float leftvol = 0.5f;
+            if(span > 1e-5f) {
+                auto  axis      = diff_sv / span;
+                float half_span = std::max(0.25f, 0.5f * span);
+                leftvol = std::clamp(0.5f + 0.5f * float(w * axis) / half_span, 0.f, 1.f);
             }
-            else {
-                leftvol  = 0.5f;
-                rightvol = 0.5f;
-            }
+            float rightvol = 1.f - leftvol;
 
             new_gain[0] = leftvol  * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));
             new_gain[1] = rightvol * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[1]));
@@ -485,23 +478,33 @@ namespace internal {
             new_lag[1]  = new_lag[0];
         }
         else {
-            auto dist = rel_loc.Distance();
-            auto w    = dist > 0 ? rel_loc / dist : Geometry::Point3D{0, 0, 0};
+            auto  dist  = rel_loc.Distance();
+            auto  w     = dist > 0 ? rel_loc / dist : Geometry::Point3D{0, 0, 0};
+            float horiz = std::hypot(w.X, w.Y);
 
-            float fl = std::max(0.f, float(w * env.speaker_vectors[0]));
-            float fr = std::max(0.f, float(w * env.speaker_vectors[1]));
-            float bl = std::max(0.f, float(w * env.speaker_vectors[2]));
-            float br = std::max(0.f, float(w * env.speaker_vectors[3]));
+            float fl = 0.25f, fr = 0.25f, bl = 0.25f, br = 0.25f;
+            if(horiz > 1e-6f) {
+                Geometry::Point3D w_xy{w.X / horiz, w.Y / horiz, 0.f};
+                fl = std::max(0.f, float(w_xy * env.speaker_vectors[0]));
+                fr = std::max(0.f, float(w_xy * env.speaker_vectors[1]));
+                bl = std::max(0.f, float(w_xy * env.speaker_vectors[2]));
+                br = std::max(0.f, float(w_xy * env.speaker_vectors[3]));
 
-            auto total = fl + fr + bl + br;
-            if(total > 0.f) {
-                fl /= total;
-                fr /= total;
-                bl /= total;
-                br /= total;
-            }
-            else {
-                fl = fr = bl = br = 0.25f;
+                auto total = fl + fr + bl + br;
+                if(total > 0.f) {
+                    fl /= total;
+                    fr /= total;
+                    bl /= total;
+                    br /= total;
+                }
+                else {
+                    fl = fr = bl = br = 0.25f;
+                }
+
+                fl = (1.f - horiz) * 0.25f + horiz * fl;
+                fr = (1.f - horiz) * 0.25f + horiz * fr;
+                bl = (1.f - horiz) * 0.25f + horiz * bl;
+                br = (1.f - horiz) * 0.25f + horiz * br;
             }
 
             new_gain[0] = fl * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));

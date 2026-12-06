@@ -143,7 +143,11 @@ namespace Audio {
                 std::lock_guard syncguard(internal::audiosync);
 
                 bool is_headphones = Current.IsHeadphones();
-                bool is_surround   = !is_headphones && Current.FindChannel(Channel::BackLeft) != -1;
+                bool is_surround   = !is_headphones &&
+                                     Current.FindChannel(Channel::FrontLeft)  != -1 &&
+                                     Current.FindChannel(Channel::FrontRight) != -1 &&
+                                     Current.FindChannel(Channel::BackLeft)   != -1 &&
+                                     Current.FindChannel(Channel::BackRight)  != -1;
                 double microstep_sec = Environment::Current.microstepduration;
                 int step_samples = microstep_sec > 0.0 ? std::clamp(int(std::round(microstep_sec * freq)), 1, size) : size;
 
@@ -537,7 +541,7 @@ namespace Audio {
                     float sum = 0.f;
                     for(int k = 0; k < main_ch_count; k++)
                         sum += sample_at(src, t, main_chs[k], looping, duration);
-                    return sum;
+                    return sum * (1.f / float(main_ch_count));
                 };
 
                 float  base_vol  = frame_mastervolume * positional.frame_volume;
@@ -558,6 +562,24 @@ namespace Audio {
                 }
 
                 if(main_ch_count > 0) {
+                    auto render_mono_fallback = [&] {
+                        int monoind = Current.FindChannel(Channel::Mono);
+                        if(monoind == -1)
+                            return;
+
+                        double p  = positional.pos_start[0];
+                        double dp = (positional.pos_end[0] - positional.pos_start[0]) * inv_chunk;
+                        float  gm  = (positional.prev_gain[0] + positional.prev_gain[1]) * base_vol * channelvolume[monoind];
+                        float  dgm = ((positional.curr_gain[0] + positional.curr_gain[1]) -
+                                      (positional.prev_gain[0] + positional.prev_gain[1])) * base_vol * channelvolume[monoind] * float(inv_chunk);
+
+                        for(int s = 0; s < chunk; s++) {
+                            data[(offset + s) * channels + monoind] += gm * sample_main(p);
+                            p  += dp;
+                            gm += dgm;
+                        }
+                    };
+
                     if(is_headphones) {
                         int leftind  = Current.FindChannel(Channel::FrontLeft);
                         int rightind = Current.FindChannel(Channel::FrontRight);
@@ -583,6 +605,9 @@ namespace Audio {
                                 gr += dgr;
                             }
                         }
+                        else {
+                            render_mono_fallback();
+                        }
                     }
                     else if(!is_surround) {
                         int leftind  = Current.FindChannel(Channel::FrontLeft);
@@ -606,6 +631,9 @@ namespace Audio {
                                 gl += dgl;
                                 gr += dgr;
                             }
+                        }
+                        else {
+                            render_mono_fallback();
                         }
                     }
                     else {
