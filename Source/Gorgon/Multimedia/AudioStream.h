@@ -68,8 +68,11 @@ namespace Multimedia {
     public:
         
         /// Constructor
-        explicit AudioStream(unsigned long buffersize = 8*1024) : buffersize(buffersize) 
-        { }
+        explicit AudioStream(unsigned long buffersize = 8*1024)
+            : Multimedia::Stream(false), buffersize(buffersize)
+        {
+            registerstream();
+        }
         
         AudioStream(AudioStream &&other);
 
