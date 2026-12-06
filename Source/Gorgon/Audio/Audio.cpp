@@ -651,11 +651,6 @@ namespace Audio {
                         positional.frame_finished = true;
                     }
                 }
-                else if(duration > 0.0) {
-                    double max_lag = std::max(positional.curr_lag[0], positional.curr_lag[1]);
-                    if(positional.frame_position >= 2.0 * duration + max_lag)
-                        positional.frame_position -= duration;
-                }
             }
 
             template<class S_>

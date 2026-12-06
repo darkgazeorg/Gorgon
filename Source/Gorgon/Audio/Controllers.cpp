@@ -177,7 +177,11 @@ namespace internal {
             if(!IsValid())
                 return;
             auto &d = getdata();
-            target = (d.position < 0.0 || d.position >= wavedata.GetLength()) ? 0.f : float(d.position);
+            float len = wavedata.GetLength();
+            if(d.looping && len > 0.f)
+                target = float(std::fmod(std::max(0.0, d.position), double(len)));
+            else
+                target = (d.position < 0.0 || d.position >= len) ? 0.f : float(d.position);
         }
 
         // StartSeeking must be called without holding propertylock or audiosync to avoid lock-order cycles with AudioStream::guard.
@@ -346,7 +350,17 @@ namespace internal {
         std::lock_guard guard(internal::propertylock);
         if(!IsValid())
             return 0.f;
-        return float(getdata().position);
+        const auto &d = getdata();
+        double pos = std::max(0.0, d.position);
+        if(d.wavedata) {
+            float len = d.wavedata->GetLength();
+            if(len > 0.f) {
+                if(d.looping)
+                    return float(std::fmod(pos, double(len)));
+                return std::clamp(float(pos), 0.f, len);
+            }
+        }
+        return float(pos);
     }
 
     float BasicController::GetCurrentFraction() const {
@@ -354,8 +368,13 @@ namespace internal {
         if(!IsValid())
             return 0.f;
         const auto &d = getdata();
-        if(d.wavedata && d.wavedata->GetLength() > 0.f)
-            return float(d.position / d.wavedata->GetLength());
+        if(d.wavedata && d.wavedata->GetLength() > 0.f) {
+            double len = d.wavedata->GetLength();
+            double pos = std::max(0.0, d.position);
+            if(d.looping)
+                return float(std::fmod(pos, len) / len);
+            return std::clamp(float(pos / len), 0.f, 1.f);
+        }
         return 0.f;
     }
 
