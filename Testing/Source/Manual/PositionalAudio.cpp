@@ -1257,10 +1257,15 @@ int main() {
         refreshfields();
     });
 
-    auto validscenarioname = [](const std::string &name) {
+    auto validscenarioname = [&](const std::string &name) {
         if(name.empty() || name == "." || name == "..")
             return false;
-        return name.find_first_of("/\\:*?\"<>|") == std::string::npos;
+        if(name.find_first_of("/\\:*?\"<>|") != std::string::npos)
+            return false;
+        if(scenariosaved && name == sc.name)
+            return true;
+        std::error_code ec;
+        return !fs::exists(ScenarioDirectory() / (name + ".json"), ec) && !ec;
     };
     
     newscenario.ClickEvent.Register([&] {
@@ -1286,6 +1291,10 @@ int main() {
                 "Enter a name for this scenario:",
                 "Name:",
                 [&](const std::string &name) {
+                    if(!validscenarioname(name)) {
+                        UI::ShowMessage("Save Failed", "Scenario '" + name + "' already exists or is invalid.");
+                        return;
+                    }
                     std::string oldname = sc.name;
                     sc.name = name;
                     if(SaveScenario(sc)) {
@@ -1318,6 +1327,10 @@ int main() {
             [&](const std::string &newname) {
                 if(newname == sc.name)
                     return;
+                if(!validscenarioname(newname)) {
+                    UI::ShowMessage("Rename Failed", "Scenario '" + newname + "' already exists or is invalid.");
+                    return;
+                }
 
                 std::string oldname = sc.name;
                 sc.name = newname;
