@@ -835,6 +835,7 @@ namespace Audio {
             template<class S_>
             void distributetoall(BasicController::Data &basic, S_ *src, double org, int ch) {
                 basic.frame_position = org;
+                basic.frame_finished = false;
                 for(int s=0; s<size; s++) {                            
                     float val = frame_mastervolume * basic.frame_volume * interpolate(basic, src, ch);
 
@@ -857,6 +858,7 @@ namespace Audio {
             template<class S_>
             void sendto(BasicController::Data &basic, S_ *src, double org, int src_ch, int dest_ch, float vol = 1.f) {
                 basic.frame_position = org;
+                basic.frame_finished = false;
                 
                 for(int s=0; s<size; s++) {
                     float val = vol * frame_mastervolume * basic.frame_volume * channelvolume[dest_ch] * interpolate(basic, src, src_ch);
