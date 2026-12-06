@@ -417,6 +417,11 @@ namespace Audio {
             template<class S_>
             void perform(BasicController::Data &basic, S_ *src) {
                 auto wavedata = basic.wavedata;
+                if(wavedata->GetSize() == 0 || wavedata->GetChannelCount() == 0 || basic.GetDuration() <= 0.f) {
+                    if(!basic.frame_looping)
+                        outofbounds(basic);
+                    return;
+                }
                 
                 auto org = basic.frame_position;
                 
@@ -741,8 +746,12 @@ namespace Audio {
                 basic.frame_position = org;
                 for(int s=0; s<size; s++) {                            
                     float val = frame_mastervolume * basic.frame_volume * interpolate(basic, src, ch);
-            
-                    if(basic.frame_position >= basic.GetDuration() && !basic.frame_looping) break;
+
+                    if(basic.frame_finished && !basic.frame_looping) break;
+                    if(basic.frame_position >= basic.GetDuration() && !basic.frame_looping) {
+                        outofbounds(basic);
+                        break;
+                    }
                     
                     for(int c = 0; c<channels; c++) {
                         data[s*channels+c] += channelvolume[c] * val;
@@ -760,8 +769,12 @@ namespace Audio {
                 
                 for(int s=0; s<size; s++) {
                     float val = vol * frame_mastervolume * basic.frame_volume * channelvolume[dest_ch] * interpolate(basic, src, src_ch);
-                    
-                    if(basic.frame_position >= basic.GetDuration() && !basic.frame_looping) return;
+
+                    if(basic.frame_finished && !basic.frame_looping) return;
+                    if(basic.frame_position >= basic.GetDuration() && !basic.frame_looping) {
+                        outofbounds(basic);
+                        return;
+                    }
 
                     data[s*channels + dest_ch] += val;
                     
@@ -771,7 +784,7 @@ namespace Audio {
             
             int   size;
             int   freq         = Current.GetSampleRate();
-            float secpersample = 1.0f / freq;
+            double secpersample = freq > 0 ? 1.0 / double(freq) : 0.0;
             int   channels     = Current.GetChannelCount();
             float frame_mastervolume = 1.f;
             std::vector<float> channelvolume;
