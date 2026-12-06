@@ -71,9 +71,13 @@ namespace Gorgon :: Widgets {
         else
             btn = new Button(*temp, text, fn);
         
+        btn->SetTextWrap(false);
+        
         if(buttonsarea.IsReady()) {
             btnorg << 2 << *btn;
         }
+        
+        btn->SetHorizonalAutosize(UI::Autosize::Grow);
         
         Own(*btn);
         

@@ -95,15 +95,29 @@ namespace internal {
 
         bool compact = false;
         
+        int minw = diag->GetUnitSize() * 6;
+        if(diag->ButtonAreaOrganizer().IsAttached()) {
+            auto &btnsarea = diag->ButtonAreaOrganizer().GetAttached();
+            if(btnsarea.GetCount() > 0) {
+                int totw = 0;
+                for(auto &w : btnsarea) {
+                    totw += w.GetCurrentWidth();
+                }
+                totw += diag->ButtonAreaOrganizer().GetSpacing() * (btnsarea.GetCount() - 1);
+                if(totw > minw)
+                    minw = totw;
+            }
+        }
+        
         for(int i=0; i<5; i++) { //maximum 5 iterations
             sz = text->GetCurrentSize();
 
             if(!allowshrink && sz.Width < diag->GetInteriorSize().Width)
                 sz.Width = diag->GetInteriorSize().Width;
 
-            if(sz.Width < diag->GetUnitSize() * 6) {
-                //too small, use 6units at least
-                sz.Width = diag->GetUnitSize() * 6;
+            if(sz.Width < minw) {
+                //too small, use 6 units or button area width at least
+                sz.Width = minw;
                 break;
             }
             else if(sz.Width <= maxw && sz.Height > diag->GetCurrentHeight()) {
@@ -263,12 +277,10 @@ namespace internal {
         auto &btnsarea = diag->ButtonAreaOrganizer().GetAttached();
         int index = 0;
         for(auto opt : options) {
-            auto &btn = diag->AddButton(opt, [index, onselect, diag]() {
+            diag->AddButton(opt, [index, onselect, diag]() {
                 closethis(diag);
                 onselect(index);
             });
-            btn.SetWidth(Units(10)); //allow up to 10 units
-            btn.SetHorizonalAutosize(Autosize::Automatic);
             
             buttontexts += opt + " | ";
 
@@ -282,8 +294,6 @@ namespace internal {
             });
 
             diag->SetCancel(closebtn);
-            closebtn.SetHorizonalAutosize(Autosize::Automatic);
-            diag->Own(closebtn);
             
             buttontexts += (close == CloseOption::Close ? closetext : canceltext) + " | ";
         }
