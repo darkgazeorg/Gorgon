@@ -168,6 +168,7 @@ namespace internal {
         d.wavedata            = nullptr;
         d.initial_seek_needed = false;
         d.waiting_for_seek    = false;
+        d.finished            = false;
     }
 
     void BasicController::SetData(const Source &wavedata) {
@@ -194,6 +195,7 @@ namespace internal {
         auto &d               = getdata();
         d.wavedata            = &wavedata;
         d.initial_seek_needed = false;
+        d.finished            = false;
         if(ret == Source::Done) {
             d.position         = target;
             d.position_dirty   = true;
@@ -207,6 +209,7 @@ namespace internal {
         else {
             d.waiting_for_seek = false;
             d.playing          = false;
+            d.finished         = true;
         }
     }
 
@@ -222,9 +225,10 @@ namespace internal {
                 d.position_dirty = true;
                 d.playing        = true;
                 d.looping        = loop;
+                d.finished       = false;
                 return *this;
             }
-            if(!d.initial_seek_needed && d.position < d.wavedata->GetLength()) {
+            if(!d.initial_seek_needed && !d.finished) {
                 d.playing = true;
                 d.looping = loop;
                 return *this;
@@ -245,6 +249,7 @@ namespace internal {
             d.waiting_for_seek = false;
             d.playing          = true;
             d.looping          = loop;
+            d.finished         = false;
         }
         else if(ret == Source::Pending) {
             d.position         = 0.0;
@@ -252,10 +257,12 @@ namespace internal {
             d.waiting_for_seek = true;
             d.playing          = true;
             d.looping          = loop;
+            d.finished         = false;
         }
         else {
             d.waiting_for_seek = false;
             d.playing          = false;
+            d.finished         = true;
         }
         return *this;
     }
@@ -308,6 +315,10 @@ namespace internal {
             d.position         = clamped;
             d.position_dirty   = true;
             d.waiting_for_seek = false;
+            d.finished         = false;
+        }
+        else if(ret == Source::Pending) {
+            d.finished         = false;
         }
         return *this;
     }
@@ -383,7 +394,7 @@ namespace internal {
         if(!IsValid())
             return true;
         const auto &d = getdata();
-        return !d.wavedata || (d.position >= d.wavedata->GetLength() && !d.playing);
+        return !d.wavedata || (d.finished && !d.playing);
     }
 
     bool BasicController::IsLooping() const {

@@ -399,7 +399,8 @@ namespace Audio {
                 if(!d.position_dirty) {
                     d.position = d.frame_position;
                     if(d.frame_finished && !d.looping) {
-                        d.playing = false;
+                        d.playing  = false;
+                        d.finished = true;
                         if(d.autodestroy && d.state == SlotState::Active)
                             d.state = SlotState::PendingDelete;
                     }

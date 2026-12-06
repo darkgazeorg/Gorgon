@@ -96,6 +96,7 @@ namespace internal {
             bool                position_dirty      = false;
             bool                initial_seek_needed = false;
             bool                waiting_for_seek    = false;
+            bool                finished            = false;
 
             // Audio-loop frame snapshot (written in Phase 1 under propertylock, rendered in Phase 2 under audiosync)
             bool   frame_active         = false;
