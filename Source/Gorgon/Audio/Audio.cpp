@@ -203,18 +203,26 @@ namespace Audio {
                     }
 
                     if(!any_pos_microstep) {
-                        lis.progress(seconds);
+                        for(int offset = 0; offset < size; offset += step_samples) {
+                            int chunk       = std::min(step_samples, size - offset);
+                            double chunk_dt = double(chunk) / double(freq);
+
+                            lis.progress(chunk_dt);
+                            for(std::size_t i = 0; i < pos_count; i++) {
+                                auto &d = pos_data[i];
+                                if(d.state == SlotState::Active && d.ismoving())
+                                    d.progress(chunk_dt);
+                            }
+                        }
+
                         lis.cache();
                         auto lis_loc = lis.location;
                         auto lis_tfm = lis.transform;
 
                         for(std::size_t i = 0; i < pos_count; i++) {
                             auto &d = pos_data[i];
-                            if(d.state == SlotState::Active) {
-                                if(d.ismoving())
-                                    d.progress(seconds);
-                                if(d.frame_active)
-                                    d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, d.frame_position, d.frame_position + seconds);
+                            if(d.state == SlotState::Active && d.frame_active) {
+                                d.cache(lis_loc, lis_tfm, Environment::Current, is_headphones, is_surround, d.frame_position, d.frame_position + seconds);
                             }
                         }
                     }

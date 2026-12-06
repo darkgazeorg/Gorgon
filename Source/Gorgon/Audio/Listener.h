@@ -303,8 +303,11 @@ namespace internal {
                 current_velocity += velocity_delta * (max_change / delta_length);
 
             //update position
-            auto step = current_velocity * float(seconds);
-            if(has_target_location && remaining * step >= remaining * remaining) {
+            auto step    = current_velocity * float(seconds);
+            float rem_sq  = remaining * remaining;
+            float step_sq = step * step;
+            float dot     = remaining * step;
+            if(has_target_location && (rem_sq <= 1e-10f || (dot >= rem_sq && dot * dot >= 0.98f * rem_sq * step_sq))) {
                 location = target_location;
                 current_velocity = {};
                 target_velocity = {};
