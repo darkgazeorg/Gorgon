@@ -148,6 +148,7 @@ namespace internal {
         : Controller(ControllerType::Basic,
                      internal::AllocateSlot(internal::Pools().basic, [&](Data &d) {
                          d.wavedata = &wavedata;
+                         d.initial_seek_needed = true;
                      }))
     {}
 
@@ -163,7 +164,10 @@ namespace internal {
         std::lock_guard propguard(internal::propertylock);
         if(!IsValid())
             return;
-        getdata().wavedata = nullptr;
+        auto &d = getdata();
+        d.wavedata            = nullptr;
+        d.initial_seek_needed = false;
+        d.waiting_for_seek    = false;
     }
 
     void BasicController::SetData(const Source &wavedata) {
@@ -173,7 +177,7 @@ namespace internal {
             if(!IsValid())
                 return;
             auto &d = getdata();
-            target = d.position >= wavedata.GetLength() ? 0.f : float(d.position);
+            target = (d.position < 0.0 || d.position >= wavedata.GetLength()) ? 0.f : float(d.position);
         }
 
         // StartSeeking must be called without holding propertylock or audiosync to avoid lock-order cycles with AudioStream::guard.
@@ -183,11 +187,22 @@ namespace internal {
         std::lock_guard propguard(internal::propertylock);
         if(!IsValid())
             return;
-        auto &d    = getdata();
-        d.wavedata = &wavedata;
+        auto &d               = getdata();
+        d.wavedata            = &wavedata;
+        d.initial_seek_needed = false;
         if(ret == Source::Done) {
-            d.position       = target;
-            d.position_dirty = true;
+            d.position         = target;
+            d.position_dirty   = true;
+            d.waiting_for_seek = false;
+        }
+        else if(ret == Source::Pending) {
+            d.position         = target;
+            d.position_dirty   = true;
+            d.waiting_for_seek = true;
+        }
+        else {
+            d.waiting_for_seek = false;
+            d.playing          = false;
         }
     }
 
@@ -205,7 +220,7 @@ namespace internal {
                 d.looping        = loop;
                 return *this;
             }
-            if(d.position < d.wavedata->GetLength()) {
+            if(!d.initial_seek_needed && d.position < d.wavedata->GetLength()) {
                 d.playing = true;
                 d.looping = loop;
                 return *this;
@@ -219,12 +234,25 @@ namespace internal {
         if(!IsValid())
             return *this;
         auto &d = getdata();
+        d.initial_seek_needed = false;
         if(ret == Source::Done) {
-            d.position       = 0.0;
-            d.position_dirty = true;
+            d.position         = 0.0;
+            d.position_dirty   = true;
+            d.waiting_for_seek = false;
+            d.playing          = true;
+            d.looping          = loop;
         }
-        d.playing = true;
-        d.looping = loop;
+        else if(ret == Source::Pending) {
+            d.position         = 0.0;
+            d.position_dirty   = true;
+            d.waiting_for_seek = true;
+            d.playing          = true;
+            d.looping          = loop;
+        }
+        else {
+            d.waiting_for_seek = false;
+            d.playing          = false;
+        }
         return *this;
     }
 
@@ -245,39 +273,37 @@ namespace internal {
     }
 
     BasicController &BasicController::Reset() {
-        std::lock_guard guard(internal::propertylock);
-        if(!IsValid())
-            return *this;
-        auto &d          = getdata();
-        d.position       = 0.0;
-        d.position_dirty = true;
-        return *this;
+        return Seek(0.f);
     }
 
     BasicController &BasicController::Seek(float target) {
         const Source *src = nullptr;
+        float clamped = std::max(0.f, target);
         {
             std::lock_guard guard(internal::propertylock);
             if(!IsValid())
                 return *this;
             auto &d = getdata();
             if(!d.wavedata) {
-                d.position       = target;
+                d.position       = clamped;
                 d.position_dirty = true;
                 return *this;
             }
+            clamped = std::min(clamped, d.wavedata->GetLength());
             src = d.wavedata;
         }
 
-        auto ret = src->StartSeeking(static_cast<unsigned long>(std::max(0.f, target) * src->GetSampleRate()));
+        auto ret = src->StartSeeking(static_cast<unsigned long>(clamped * src->GetSampleRate()));
 
+        std::lock_guard guard(internal::propertylock);
+        if(!IsValid())
+            return *this;
+        auto &d = getdata();
+        d.initial_seek_needed = false;
         if(ret == Source::Done) {
-            std::lock_guard guard(internal::propertylock);
-            if(!IsValid())
-                return *this;
-            auto &d          = getdata();
-            d.position       = target;
-            d.position_dirty = true;
+            d.position         = clamped;
+            d.position_dirty   = true;
+            d.waiting_for_seek = false;
         }
         return *this;
     }
@@ -505,6 +531,7 @@ namespace internal {
         : BasicController(ControllerType::Positional,
                           internal::AllocateSlot(internal::Pools().positional, [&](Data &d) {
                               d.wavedata = &wavedata;
+                              d.initial_seek_needed = true;
                           }))
     {}
 
@@ -622,31 +649,35 @@ namespace internal {
 
     void PlayOnce(const Source &wavedata, float volume) {
         auto ret = wavedata.StartSeeking(0);
+        if(ret == Source::Failed)
+            return;
         internal::AllocateSlot(internal::Pools().basic, [&](BasicController::Data &d) {
             d.wavedata    = &wavedata;
             d.volume      = volume;
             d.autodestroy = true;
             d.looping     = false;
-            if(ret == Source::Done) {
-                d.position       = 0.0;
-                d.position_dirty = true;
-            }
+            d.position       = 0.0;
+            d.position_dirty = true;
+            if(ret == Source::Pending)
+                d.waiting_for_seek = true;
             d.playing = true;
         });
     }
 
     void PlayOnce(const Source &wavedata, const Geometry::Point3D &location, float volume) {
         auto ret = wavedata.StartSeeking(0);
+        if(ret == Source::Failed)
+            return;
         internal::AllocateSlot(internal::Pools().positional, [&](PositionalController::Data &d) {
             d.wavedata    = &wavedata;
             d.volume      = volume;
             d.location    = location;
             d.autodestroy = true;
             d.looping     = false;
-            if(ret == Source::Done) {
-                d.position       = 0.0;
-                d.position_dirty = true;
-            }
+            d.position       = 0.0;
+            d.position_dirty = true;
+            if(ret == Source::Pending)
+                d.waiting_for_seek = true;
             d.playing = true;
         });
     }

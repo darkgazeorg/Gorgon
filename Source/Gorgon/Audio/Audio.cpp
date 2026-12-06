@@ -353,6 +353,7 @@ namespace Audio {
                 auto source = basic.wavedata;
                 if(source->IsSeeking() && source->IsSeekComplete()) {
                     basic.position = (double)source->SeekTarget()/source->GetSampleRate();
+                    basic.waiting_for_seek = false;
                     source->SeekingDone();
                 }
             }
@@ -367,8 +368,15 @@ namespace Audio {
 
                 checkseek(d);
 
-                if(d.position == std::numeric_limits<double>::max())
+                if(d.waiting_for_seek) {
+                    if(!d.wavedata->IsSeeking()) {
+                        d.waiting_for_seek = false;
+                        d.playing = false;
+                        if(d.autodestroy && d.state == SlotState::Active)
+                            d.state = SlotState::PendingDelete;
+                    }
                     return;
+                }
 
                 d.frame_active   = true;
                 d.frame_volume   = d.volume;
