@@ -319,27 +319,58 @@ fs::path ScenarioDirectory() {
     return fs::path(__FILE__).parent_path() / "AudioScenarios";
 }
 
-void SaveScenario(const Scenario &sc) {
-    fs::create_directories(ScenarioDirectory());
-    
-    JSON::Array entities;
-    for(auto &e : sc.entities) {
-        auto ev = JSON::Value::FromStruct(e.data);
+bool SaveScenario(const Scenario &sc) {
+    try {
+        std::error_code ec;
+        auto dir = ScenarioDirectory();
+        fs::create_directories(dir, ec);
+        if(ec) {
+            std::cerr << "Cannot create scenario directory " << dir << ": " << ec.message() << std::endl;
+            return false;
+        }
+
+        JSON::Array entities;
+        for(auto &e : sc.entities) {
+            auto ev = JSON::Value::FromStruct(e.data);
+            
+            JSON::Array actions;
+            for(auto &a : e.actions)
+                actions.push_back(JSON::Value::FromStruct(a));
+            
+            ev.Set("actions", JSON::Value(std::move(actions)));
+            entities.push_back(std::move(ev));
+        }
         
-        JSON::Array actions;
-        for(auto &a : e.actions)
-            actions.push_back(JSON::Value::FromStruct(a));
+        JSON::Object root;
+        root["settings"] = JSON::Value::FromStruct(sc.settings);
+        root["entities"] = JSON::Value(std::move(entities));
         
-        ev.Set("actions", JSON::Value(std::move(actions)));
-        entities.push_back(std::move(ev));
+        auto path = dir / (sc.name + ".json");
+        std::ofstream out(path);
+        if(!out.is_open()) {
+            std::cerr << "Cannot open " << path << " for writing" << std::endl;
+            return false;
+        }
+        
+        out << Encoding::Json.Encode(JSON::Value(std::move(root)), 2);
+        out.flush();
+        if(!out) {
+            std::cerr << "Cannot write " << path << std::endl;
+            return false;
+        }
+        
+        out.close();
+        if(!out) {
+            std::cerr << "Cannot close " << path << std::endl;
+            return false;
+        }
+        
+        return true;
     }
-    
-    JSON::Object root;
-    root["settings"] = JSON::Value::FromStruct(sc.settings);
-    root["entities"] = JSON::Value(std::move(entities));
-    
-    std::ofstream out(ScenarioDirectory() / (sc.name + ".json"));
-    out << Encoding::Json.Encode(JSON::Value(std::move(root)), 2);
+    catch(const std::exception &ex) {
+        std::cerr << "Cannot save " << sc.name << ": " << ex.what() << std::endl;
+        return false;
+    }
 }
 
 bool LoadScenario(const fs::path &path, Scenario &sc) {
@@ -1205,10 +1236,16 @@ int main() {
                 "Enter a name for this scenario:",
                 "Name:",
                 [&](const std::string &name) {
+                    std::string oldname = sc.name;
                     sc.name = name;
-                    SaveScenario(sc);
-                    scenariosaved = true;
-                    refreshscenarios();
+                    if(SaveScenario(sc)) {
+                        scenariosaved = true;
+                        refreshscenarios();
+                    }
+                    else {
+                        sc.name = oldname;
+                        UI::ShowMessage("Save Failed", "Could not save scenario '" + name + "'.");
+                    }
                 },
                 sc.name,
                 validscenarioname,
@@ -1216,8 +1253,10 @@ int main() {
             );
         }
         else {
-            SaveScenario(sc);
-            refreshscenarios();
+            if(SaveScenario(sc))
+                refreshscenarios();
+            else
+                UI::ShowMessage("Save Failed", "Could not save scenario '" + sc.name + "'.");
         }
     });
 
@@ -1234,9 +1273,15 @@ int main() {
                 sc.name = newname;
 
                 if(scenariosaved) {
-                    SaveScenario(sc);
+                    if(!SaveScenario(sc)) {
+                        sc.name = oldname;
+                        UI::ShowMessage("Rename Failed", "Could not save scenario '" + newname + "'.");
+                        return;
+                    }
                     std::error_code ec;
                     fs::remove(ScenarioDirectory() / (oldname + ".json"), ec);
+                    if(ec)
+                        UI::ShowMessage("Rename Warning", "Saved '" + newname + "', but could not remove '" + oldname + ".json': " + ec.message());
                 }
 
                 refreshscenarios();
