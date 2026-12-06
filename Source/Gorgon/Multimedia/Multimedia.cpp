@@ -7,7 +7,6 @@
 #include <mutex>
 
 #include <thread>
-#include <chrono>
 
 using namespace std::chrono_literals;
 
@@ -47,6 +46,11 @@ namespace internal {
     void UnregisterStream(Stream *stream) {
         if(!stream || !streams_alive.load(std::memory_order_acquire))
             return;
+
+    #ifdef GORGON_AUDIO_SUPPORT
+        Audio::internal::AudioSyncGuard syncguard;
+    #endif
+
         std::lock_guard<std::mutex> lock(streamlock);
         if(!streams_alive.load(std::memory_order_acquire))
             return;
