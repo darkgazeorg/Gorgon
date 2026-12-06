@@ -63,6 +63,16 @@ namespace internal {
             return recordingdistance;
         }
         
+        /// Changes the attenuation factor, higher values will attenuate sound more, causing a faster fall off.
+        void SetAttenuationFactor(float value) {
+            SetAttuniationFactor(value);
+        }
+
+        /// Returns the attenuation factor.
+        float GetAttenuationFactor() const {
+            return GetAttuniationFactor();
+        }
+
         /// Changes the attunation factor, higher values will attunate sound more, causing a faster fall off.
         void SetAttuniationFactor(float value) {
             std::lock_guard guard(internal::audiosync);

@@ -420,7 +420,8 @@ namespace internal {
                                            bool is_surround,
                                            double step_start_pos,
                                            double step_end_pos) {
-        auto v = location - listenerlocation;
+        float upm = env.unitspermeter > 0.f ? env.unitspermeter : 1.f;
+        auto  v   = (location - listenerlocation) / upm;
         // Rotation part of the transform is orthonormal, so its inverse is its transpose.
         Geometry::Point3D rel_loc(
             v.X * listenertransform.Get(0, 0) + v.Y * listenertransform.Get(1, 0) + v.Z * listenertransform.Get(2, 0),
@@ -428,8 +429,15 @@ namespace internal {
             v.X * listenertransform.Get(0, 2) + v.Y * listenertransform.Get(1, 2) + v.Z * listenertransform.Get(2, 2)
         );
 
+        auto  center_dist = rel_loc.Distance();
+        bool  beyond_max  = env.maxdistance > 0.f && center_dist >= env.maxdistance;
+        float rec_dist    = std::max(0.f, env.recordingdistance);
+        auto  attenuate   = [&](float dist_m) -> float {
+            return std::exp(-env.attuniationfactor * std::max(0.f, dist_m - rec_dist));
+        };
+
         float  new_gain[4]  = {0.f, 0.f, 0.f, 0.f};
-        float  new_lfe_gain = std::exp(-env.attuniationfactor * rel_loc.Distance());
+        float  new_lfe_gain = beyond_max ? 0.f : attenuate(center_dist);
         double new_lag[2]   = {0.0, 0.0};
         double inv_c        = env.speedofsound > 0.f ? 1.0 / double(env.speedofsound) : 0.0;
 
@@ -439,80 +447,89 @@ namespace internal {
             auto leftdist  = leftvec.Distance();
             auto rightdist = rightvec.Distance();
 
-            auto  center_dist = rel_loc.Distance();
             auto  w           = center_dist > 0.f ? rel_loc / center_dist : Geometry::Point3D{0, 0, 0};
-            float radial_t    = env.headradius > 1e-5f
-                ? std::min(1.f, center_dist / env.headradius)
-                : (center_dist > 0.f ? 1.f : 0.f);
+            if(!beyond_max) {
+                float radial_t = env.headradius > 1e-5f
+                    ? std::min(1.f, center_dist / env.headradius)
+                    : (center_dist > 0.f ? 1.f : 0.f);
 
-            float raw_l = (w * env.left  + 1.f) * 0.5f;
-            float raw_r = (w * env.right + 1.f) * 0.5f;
-            float total = raw_l + raw_r;
-            float leftvol  = total > 0.f ? raw_l / total : 0.5f;
-            leftvol        = 0.5f + radial_t * (leftvol - 0.5f);
-            float rightvol = 1.f - leftvol;
+                float raw_l = (w * env.left  + 1.f) * 0.5f;
+                float raw_r = (w * env.right + 1.f) * 0.5f;
+                float total = raw_l + raw_r;
+                float leftvol  = total > 0.f ? raw_l / total : 0.5f;
+                leftvol        = 0.5f + radial_t * (leftvol - 0.5f);
+                float rightvol = 1.f - leftvol;
 
-            float nb = std::clamp(env.nonblocked, 0.f, 1.f);
-            new_gain[0] = (leftvol  * (1.f - nb) + 0.5f * nb) * std::exp(-env.attuniationfactor * leftdist);
-            new_gain[1] = (rightvol * (1.f - nb) + 0.5f * nb) * std::exp(-env.attuniationfactor * rightdist);
-            new_lag[0]  = double(leftdist)  * inv_c;
-            new_lag[1]  = double(rightdist) * inv_c;
+                float nb = std::clamp(env.nonblocked, 0.f, 1.f);
+                new_gain[0] = (leftvol  * (1.f - nb) + 0.5f * nb) * attenuate(leftdist);
+                new_gain[1] = (rightvol * (1.f - nb) + 0.5f * nb) * attenuate(rightdist);
+            }
+
+            Geometry::Point3D left_out{-1.f, 0.f, 0.f};
+            Geometry::Point3D right_out{1.f, 0.f, 0.f};
+            float  wrap_extra = std::max(0.f, env.hrtfdistance - 2.f * env.headradius);
+            double left_path  = double(leftdist)  + double(std::max(0.f, -float(w * left_out))  * wrap_extra);
+            double right_path = double(rightdist) + double(std::max(0.f, -float(w * right_out)) * wrap_extra);
+            new_lag[0] = left_path  * inv_c;
+            new_lag[1] = right_path * inv_c;
         }
         else if(!is_surround) {
-            auto dist = rel_loc.Distance();
-            auto w    = dist > 0 ? rel_loc / dist : Geometry::Point3D{0, 0, 0};
+            if(!beyond_max) {
+                auto w = center_dist > 0 ? rel_loc / center_dist : Geometry::Point3D{0, 0, 0};
 
-            auto  diff_sv = env.speaker_vectors[0] - env.speaker_vectors[1];
-            float span    = diff_sv.Distance();
-            float leftvol = 0.5f;
-            if(span > 1e-5f) {
-                auto  axis      = diff_sv / span;
-                float half_span = std::max(0.25f, 0.5f * span);
-                leftvol = std::clamp(0.5f + 0.5f * float(w * axis) / half_span, 0.f, 1.f);
+                auto  diff_sv = env.speaker_vectors[0] - env.speaker_vectors[1];
+                float span    = diff_sv.Distance();
+                float leftvol = 0.5f;
+                if(span > 1e-5f) {
+                    auto  axis      = diff_sv / span;
+                    float half_span = std::max(0.25f, 0.5f * span);
+                    leftvol = std::clamp(0.5f + 0.5f * float(w * axis) / half_span, 0.f, 1.f);
+                }
+                float rightvol = 1.f - leftvol;
+
+                new_gain[0] = leftvol  * attenuate(center_dist - env.speaker_boost[0]);
+                new_gain[1] = rightvol * attenuate(center_dist - env.speaker_boost[1]);
             }
-            float rightvol = 1.f - leftvol;
-
-            new_gain[0] = leftvol  * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));
-            new_gain[1] = rightvol * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[1]));
-            new_lag[0]  = double(dist) * inv_c;
-            new_lag[1]  = new_lag[0];
+            new_lag[0] = double(center_dist) * inv_c;
+            new_lag[1] = new_lag[0];
         }
         else {
-            auto  dist  = rel_loc.Distance();
-            auto  w     = dist > 0 ? rel_loc / dist : Geometry::Point3D{0, 0, 0};
-            float horiz = std::hypot(w.X, w.Y);
+            if(!beyond_max) {
+                auto  w     = center_dist > 0 ? rel_loc / center_dist : Geometry::Point3D{0, 0, 0};
+                float horiz = std::hypot(w.X, w.Y);
 
-            float fl = 0.25f, fr = 0.25f, bl = 0.25f, br = 0.25f;
-            if(horiz > 1e-6f) {
-                Geometry::Point3D w_xy{w.X / horiz, w.Y / horiz, 0.f};
-                fl = std::max(0.f, float(w_xy * env.speaker_vectors[0]));
-                fr = std::max(0.f, float(w_xy * env.speaker_vectors[1]));
-                bl = std::max(0.f, float(w_xy * env.speaker_vectors[2]));
-                br = std::max(0.f, float(w_xy * env.speaker_vectors[3]));
+                float fl = 0.25f, fr = 0.25f, bl = 0.25f, br = 0.25f;
+                if(horiz > 1e-6f) {
+                    Geometry::Point3D w_xy{w.X / horiz, w.Y / horiz, 0.f};
+                    fl = std::max(0.f, float(w_xy * env.speaker_vectors[0]));
+                    fr = std::max(0.f, float(w_xy * env.speaker_vectors[1]));
+                    bl = std::max(0.f, float(w_xy * env.speaker_vectors[2]));
+                    br = std::max(0.f, float(w_xy * env.speaker_vectors[3]));
 
-                auto total = fl + fr + bl + br;
-                if(total > 0.f) {
-                    fl /= total;
-                    fr /= total;
-                    bl /= total;
-                    br /= total;
+                    auto total = fl + fr + bl + br;
+                    if(total > 0.f) {
+                        fl /= total;
+                        fr /= total;
+                        bl /= total;
+                        br /= total;
+                    }
+                    else {
+                        fl = fr = bl = br = 0.25f;
+                    }
+
+                    fl = (1.f - horiz) * 0.25f + horiz * fl;
+                    fr = (1.f - horiz) * 0.25f + horiz * fr;
+                    bl = (1.f - horiz) * 0.25f + horiz * bl;
+                    br = (1.f - horiz) * 0.25f + horiz * br;
                 }
-                else {
-                    fl = fr = bl = br = 0.25f;
-                }
 
-                fl = (1.f - horiz) * 0.25f + horiz * fl;
-                fr = (1.f - horiz) * 0.25f + horiz * fr;
-                bl = (1.f - horiz) * 0.25f + horiz * bl;
-                br = (1.f - horiz) * 0.25f + horiz * br;
+                new_gain[0] = fl * attenuate(center_dist - env.speaker_boost[0]);
+                new_gain[1] = fr * attenuate(center_dist - env.speaker_boost[1]);
+                new_gain[2] = bl * attenuate(center_dist - env.speaker_boost[2]);
+                new_gain[3] = br * attenuate(center_dist - env.speaker_boost[3]);
             }
-
-            new_gain[0] = fl * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[0]));
-            new_gain[1] = fr * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[1]));
-            new_gain[2] = bl * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[2]));
-            new_gain[3] = br * std::exp(-env.attuniationfactor * (dist - env.speaker_boost[3]));
-            new_lag[0]  = double(dist) * inv_c;
-            new_lag[1]  = new_lag[0];
+            new_lag[0] = double(center_dist) * inv_c;
+            new_lag[1] = new_lag[0];
         }
 
         if(!cached) {

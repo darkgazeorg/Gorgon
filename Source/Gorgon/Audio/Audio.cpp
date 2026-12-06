@@ -547,8 +547,16 @@ namespace Audio {
                 float  base_vol  = frame_mastervolume * positional.frame_volume;
                 double inv_chunk = 1.0 / double(chunk);
 
+                bool any_gain = base_vol != 0.f && (
+                    positional.prev_gain[0] != 0.f || positional.curr_gain[0] != 0.f ||
+                    positional.prev_gain[1] != 0.f || positional.curr_gain[1] != 0.f ||
+                    positional.prev_gain[2] != 0.f || positional.curr_gain[2] != 0.f ||
+                    positional.prev_gain[3] != 0.f || positional.curr_gain[3] != 0.f ||
+                    positional.prev_lfe_gain != 0.f || positional.curr_lfe_gain != 0.f
+                );
+
                 // Dedicated LFE output
-                if(lfe_ind != -1 && dest_lfe != -1) {
+                if(any_gain && lfe_ind != -1 && dest_lfe != -1) {
                     double p    = positional.pos_start[0];
                     double dp   = (positional.pos_end[0] - positional.pos_start[0]) * inv_chunk;
                     float  g    = positional.prev_lfe_gain * base_vol * channelvolume[dest_lfe];
@@ -561,7 +569,7 @@ namespace Audio {
                     }
                 }
 
-                if(main_ch_count > 0) {
+                if(any_gain && main_ch_count > 0) {
                     auto render_mono_fallback = [&] {
                         int monoind = Current.FindChannel(Channel::Mono);
                         if(monoind == -1)
