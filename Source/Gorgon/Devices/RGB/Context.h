@@ -1,7 +1,8 @@
 #pragma once
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
 
+#include <cstdint>
 #include <vector>
 #include <string>
 #include <optional>
@@ -25,7 +26,7 @@ namespace Gorgon {
     namespace Animation {
         class Governor;
     }
-    namespace Devices :: OpenRGB {
+    namespace Devices :: RGB {
         using Input::ModifierHighlightMode;
         namespace internal {
             struct ShortcutBinding;
@@ -38,6 +39,7 @@ namespace Gorgon {
         class Animation;
         struct KeyGroup;
         enum class BlendMode;
+        enum class Capability : uint32_t;
 
         /// Snapshot of software lighting state across devices
         struct StateSnapshot {
@@ -56,16 +58,16 @@ namespace Gorgon {
         };
 
         /**
-         * @brief Represents a governor-scoped (or scene-scoped) OpenRGB lighting context.
+         * @brief Represents a governor-scoped (or scene-scoped) RGB lighting context.
          *
-         * Accessible as `scene.OpenRGB` (or `governor.OpenRGB`). Mirrors the global
-         * `Gorgon::Devices::OpenRGB` namespace functions, isolating device lighting states,
+         * Accessible as `scene.RGB` (or `governor.RGB`). Mirrors the global
+         * `Gorgon::Devices::RGB` namespace functions, isolating device lighting states,
          * hardware modes, progressbars, and effects to the owning `Animation::Governor` / `Scene`.
          *
-         * Constructing a `Governor` or `Scene` does NOT initialize OpenRGB; the OpenRGB
+         * Constructing a `Governor` or `Scene` does NOT initialize RGB backends; the RGB
          * subsystem and per-device context layers are lazily created only when methods on
-         * `OpenRGB` are called. If a device is not modified in the active governor's context,
-         * it automatically falls back to the global OpenRGB layer.
+         * `RGB` are called. If a device is not modified in the active governor's context,
+         * it automatically falls back to the global RGB layer.
          */
         class Context {
         public:
@@ -74,6 +76,19 @@ namespace Gorgon {
 
             /// Returns the governor associated with this context (or nullptr for the global layer)
             constexpr const Gorgon::Animation::Governor *GetGovernor() const noexcept { return governor; }
+
+            // ---------------------------------------------------------
+            // Capabilities & Backend Queries
+            // ---------------------------------------------------------
+
+            /// Returns the bitwise union of capabilities across all active/enabled RGB backends
+            Capability GetCapabilities() const;
+
+            /// Returns true if all specified capabilities are supported by at least one enabled backend
+            bool HasCapability(Capability cap) const;
+
+            /// Returns the names of currently enabled RGB backends
+            std::vector<std::string> GetActiveBackends() const;
 
             // ---------------------------------------------------------
             // Device Enumeration (Returns Context-Bound Handles)
@@ -125,7 +140,7 @@ namespace Gorgon {
             /// Resumes software lighting after Suspend()
             void Resume() const;
 
-            /// Returns true if OpenRGB output is suspended
+            /// Returns true if RGB hardware output is suspended
             bool IsSuspended() const;
 
             /// Alias for Suspend() providing temporary force restore
@@ -148,10 +163,10 @@ namespace Gorgon {
             Progressbar CreateProgressbar(const Zone &zone, Graphics::RGBA color = {0xff00ff00}, Graphics::RGBA bg = {0x00000000}) const;
             Progressbar CreateProgressbar(const Device &device, Graphics::RGBA color = {0xff00ff00}, Graphics::RGBA bg = {0x00000000}) const;
 
-            /// Moves an existing progressbar into this governor's OpenRGB context
+            /// Moves an existing progressbar into this governor's RGB context
             void AttachProgressbar(Progressbar &progressbar) const;
 
-            /// Moves an existing OpenRGB animation/effect into this governor's OpenRGB context
+            /// Moves an existing RGB animation/effect into this governor's RGB context
             void AttachAnimation(Animation &animation) const;
 
             // ---------------------------------------------------------

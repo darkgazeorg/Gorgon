@@ -23,7 +23,7 @@
 #include <Gorgon/Widgets/Scrollbar.h>
 #include <Gorgon/Widgets/Dropdown.h>
 #include <Gorgon/UI/Dialog.h>
-#include <Gorgon/Devices/OpenRGB.h>
+#include <Gorgon/Devices/RGB.h>
 
 #include <iostream>
 #include <iomanip>
@@ -38,41 +38,41 @@ using namespace Gorgon;
 using namespace Gorgon::UI::literals;
 using Gorgon::UI::Pixels;
 
-namespace OpenRGB = Gorgon::Devices::OpenRGB;
+namespace RGB = Gorgon::Devices::RGB;
 
 namespace {
 
-    const char *DeviceTypeToString(OpenRGB::DeviceType type) {
+    const char *DeviceTypeToString(RGB::DeviceType type) {
         switch(type) {
-            case OpenRGB::DeviceType::Motherboard:  return "Motherboard";
-            case OpenRGB::DeviceType::DRAM:         return "DRAM";
-            case OpenRGB::DeviceType::GPU:          return "GPU";
-            case OpenRGB::DeviceType::Cooler:       return "Cooler";
-            case OpenRGB::DeviceType::LedStrip:     return "LED Strip";
-            case OpenRGB::DeviceType::Keyboard:     return "Keyboard";
-            case OpenRGB::DeviceType::Mouse:        return "Mouse";
-            case OpenRGB::DeviceType::MouseMat:     return "Mouse Mat";
-            case OpenRGB::DeviceType::Headset:      return "Headset";
-            case OpenRGB::DeviceType::HeadsetStand: return "Headset Stand";
-            case OpenRGB::DeviceType::Gamepad:      return "Gamepad";
-            case OpenRGB::DeviceType::Light:        return "Light";
-            case OpenRGB::DeviceType::Speaker:      return "Speaker";
-            case OpenRGB::DeviceType::Virtual:      return "Virtual";
-            case OpenRGB::DeviceType::Unknown:      return "Unknown";
+            case RGB::DeviceType::Motherboard:  return "Motherboard";
+            case RGB::DeviceType::DRAM:         return "DRAM";
+            case RGB::DeviceType::GPU:          return "GPU";
+            case RGB::DeviceType::Cooler:       return "Cooler";
+            case RGB::DeviceType::LedStrip:     return "LED Strip";
+            case RGB::DeviceType::Keyboard:     return "Keyboard";
+            case RGB::DeviceType::Mouse:        return "Mouse";
+            case RGB::DeviceType::MouseMat:     return "Mouse Mat";
+            case RGB::DeviceType::Headset:      return "Headset";
+            case RGB::DeviceType::HeadsetStand: return "Headset Stand";
+            case RGB::DeviceType::Gamepad:      return "Gamepad";
+            case RGB::DeviceType::Light:        return "Light";
+            case RGB::DeviceType::Speaker:      return "Speaker";
+            case RGB::DeviceType::Virtual:      return "Virtual";
+            case RGB::DeviceType::Unknown:      return "Unknown";
             default:                                return "Other";
         }
     }
 
-    const char *ZoneTypeToString(OpenRGB::ZoneType type) {
+    const char *ZoneTypeToString(RGB::ZoneType type) {
         switch(type) {
-            case OpenRGB::ZoneType::Single: return "Single LED";
-            case OpenRGB::ZoneType::Linear: return "Linear Strip";
-            case OpenRGB::ZoneType::Matrix: return "2D Matrix";
+            case RGB::ZoneType::Single: return "Single LED";
+            case RGB::ZoneType::Linear: return "Linear Strip";
+            case RGB::ZoneType::Matrix: return "2D Matrix";
             default:                        return "Unknown";
         }
     }
 
-    std::string BuildDeviceMarkdown(const OpenRGB::Device &dev) {
+    std::string BuildDeviceMarkdown(const RGB::Device &dev) {
         std::ostringstream ss;
         ss << "* **Type:** " << DeviceTypeToString(dev.GetType())
            << " | **Total LEDs:** " << dev.GetLEDCount();
@@ -117,7 +117,7 @@ namespace {
     }
 
     // Short keycap labels matching OpenRGB's DeviceView, enhanced with OS-localized key labels (e.g. Turkish Ğ, Ü, Ş, İ, Ö, Ç)
-    std::string GetShortKeyLabel(const OpenRGB::KeyboardDevice &kb, int led_idx, const std::string &led_name) {
+    std::string GetShortKeyLabel(const RGB::KeyboardDevice &kb, int led_idx, const std::string &led_name) {
         static const std::map<std::string, std::string> lookup = {
             {"Key: Escape",             "Esc"},
             {"Key: Print Screen",       "Prt"},
@@ -227,7 +227,7 @@ namespace {
     };
 
     // Builds the visual keycap layout from the keyboard's matrix zone using OpenRGB's DeviceView rules
-    std::vector<KeyBox> BuildKeyboardKeyBoxes(const OpenRGB::KeyboardDevice &kb) {
+    std::vector<KeyBox> BuildKeyboardKeyBoxes(const RGB::KeyboardDevice &kb) {
         std::vector<KeyBox> boxes;
         const auto &leds = kb.GetLEDs();
         auto mz = kb.GetMatrixZone();
@@ -317,14 +317,14 @@ namespace {
     }
 
     // Builds visual layout boxes for an addressable lighting zone (Single LED, Linear Strip, Matrix)
-    std::vector<KeyBox> BuildZoneBoxes(const OpenRGB::Device &dev, const OpenRGB::Zone &z, int &outW, int &outH) {
+    std::vector<KeyBox> BuildZoneBoxes(const RGB::Device &dev, const RGB::Zone &z, int &outW, int &outH) {
         std::vector<KeyBox> boxes;
         constexpr float PAD_LED = 0.08f;
         const auto &leds = dev.GetLEDs();
         int offset = z.GetLEDOffset();
         int count  = z.GetLEDCount();
 
-        if(z.GetType() == OpenRGB::ZoneType::Single || count <= 1) {
+        if(z.GetType() == RGB::ZoneType::Single || count <= 1) {
             outW = 1;
             outH = 1;
             KeyBox box;
@@ -384,7 +384,7 @@ namespace {
     }
 
     struct KeyboardTabState {
-        OpenRGB::KeyboardDevice kb;
+        RGB::KeyboardDevice kb;
         Widgets::Tab<std::string> *tab = nullptr;
 
         Widgets::Label modeTitleLbl;
@@ -439,8 +439,8 @@ namespace {
         Widgets::Button fKeyPlusBtn{"+"};
         Widgets::Checkbox fKeySingleChk{"Single Key"};
 
-        OpenRGB::Progressbar numRowProg;
-        OpenRGB::Progressbar fKeyProg;
+        RGB::Progressbar numRowProg;
+        RGB::Progressbar fKeyProg;
 
         // Effects & Scene/Governor demo controls
         Widgets::Label effectsLbl{"Effects:"};
@@ -465,12 +465,12 @@ namespace {
         Animation::Governor sceneB;
         bool scenesInitialized = false;
 
-        std::unique_ptr<OpenRGB::ExplosionEffect> activeExplosion;
-        std::unique_ptr<OpenRGB::SwipeEffect> activeSwipe;
-        std::unique_ptr<OpenRGB::FadeEffect> activeDeathFlash;
-        std::unique_ptr<OpenRGB::FadeEffect> activeDeathFade;
-        std::unique_ptr<OpenRGB::PulseEffect> activePulse;
-        std::unique_ptr<OpenRGB::ReactiveEffect> activeReactive;
+        std::unique_ptr<RGB::ExplosionEffect> activeExplosion;
+        std::unique_ptr<RGB::SwipeEffect> activeSwipe;
+        std::unique_ptr<RGB::FadeEffect> activeDeathFlash;
+        std::unique_ptr<RGB::FadeEffect> activeDeathFade;
+        std::unique_ptr<RGB::PulseEffect> activePulse;
+        std::unique_ptr<RGB::ReactiveEffect> activeReactive;
 
         std::vector<KeyBox> keyBoxes;
         int matrixW = 24;
@@ -485,7 +485,7 @@ namespace {
 
         const Graphics::BasicPrinter *keyPrinter = nullptr;
 
-        KeyboardTabState(const OpenRGB::KeyboardDevice &keyboard,
+        KeyboardTabState(const RGB::KeyboardDevice &keyboard,
                          Widgets::Tab<std::string> &parentTab,
                          const Graphics::BasicPrinter &printer,
                          UI::Window &mainWind) :
@@ -497,8 +497,8 @@ namespace {
             clearAllBtn("Clear Keyboard"),
             numRowLbl("Number Row (1-0): 0%"),
             fKeyLbl("Function Keys (F1-F12): 0%"),
-            numRowProg(OpenRGB::KeyGroup::ProgressBarTargets::NumberRow, keyboard),
-            fKeyProg(OpenRGB::KeyGroup::ProgressBarTargets::FunctionKeys, keyboard),
+            numRowProg(RGB::KeyGroup::ProgressBarTargets::NumberRow, keyboard),
+            fKeyProg(RGB::KeyGroup::ProgressBarTargets::FunctionKeys, keyboard),
             keyPrinter(&printer)
         {
             auto sz = kb.GetMatrixSize();
@@ -509,7 +509,7 @@ namespace {
             keyBoxes = BuildKeyboardKeyBoxes(kb);
 
             // Configure level colors on both progressbars
-            std::vector<OpenRGB::Progressbar::LevelColor> levels = {
+            std::vector<RGB::Progressbar::LevelColor> levels = {
                 {Range<Float>(0.0f, 0.25f), Graphics::RGBA(255, 40, 40, 255)},
                 {Range<Float>(0.25f, 0.75f), Graphics::RGBA(255, 200, 0, 255)},
                 {Range<Float>(0.75f, 1.0f), Graphics::RGBA(0, 230, 80, 255)}
@@ -657,12 +657,12 @@ namespace {
 
             directionRadios.SetWidth(Pixels(nonDirectPanel.GetInteriorSize().Width - 110));
             directionRadios.SetColumns(4);
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Left), "Left");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Right), "Right");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Up), "Up");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Down), "Down");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Horizontal), "Horizontal");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Vertical), "Vertical");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Left), "Left");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Right), "Right");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Up), "Up");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Down), "Down");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Horizontal), "Horizontal");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Vertical), "Vertical");
             nonDirectPanel.Add(directionLbl);
             nonDirectPanel.Add(directionRadios);
 
@@ -688,7 +688,7 @@ namespace {
 
             directionRadios.ChangedEvent.Register([this](int dirVal) {
                 if(updatingDirection) return;
-                kb.SetModeDirection(static_cast<OpenRGB::ModeDirection>(dirVal));
+                kb.SetModeDirection(static_cast<RGB::ModeDirection>(dirVal));
             });
 
             activeModeStatusLbl.Move(Pixels(10, 120));
@@ -864,20 +864,20 @@ namespace {
             directPanel.Resize(Pixels(tabW - 20, row6Y + 36));
 
             // Initialize software effects attached to this keyboard
-            activeExplosion = std::make_unique<OpenRGB::ExplosionEffect>(RGBAFromPicker(explosionColor), 850, 3.0f);
+            activeExplosion = std::make_unique<RGB::ExplosionEffect>(RGBAFromPicker(explosionColor), 850, 3.0f);
             activeExplosion->TargetDevice(kb);
 
-            activeSwipe = std::make_unique<OpenRGB::SwipeEffect>(
-                RGBAFromPicker(swipeColor), OpenRGB::SwipeDirection::LeftToRight, 750, 0.25f
+            activeSwipe = std::make_unique<RGB::SwipeEffect>(
+                RGBAFromPicker(swipeColor), RGB::SwipeDirection::LeftToRight, 750, 0.25f
             );
             activeSwipe->TargetDevice(kb);
 
             auto initDeathCol = RGBAFromPicker(deathColor);
-            activeDeathFlash = std::make_unique<OpenRGB::FadeEffect>(
+            activeDeathFlash = std::make_unique<RGB::FadeEffect>(
                 initDeathCol, initDeathCol, 150
             );
             activeDeathFlash->TargetDevice(kb);
-            activeDeathFade = std::make_unique<OpenRGB::FadeEffect>(
+            activeDeathFade = std::make_unique<RGB::FadeEffect>(
                 initDeathCol, Graphics::RGBA(0, 0, 0, 0), 1100
             );
             activeDeathFade->TargetDevice(kb);
@@ -887,12 +887,12 @@ namespace {
             });
 
             auto initPulseCol = RGBAFromPicker(pulseColor);
-            activePulse = std::make_unique<OpenRGB::PulseEffect>(
+            activePulse = std::make_unique<RGB::PulseEffect>(
                 initPulseCol, 1200, Graphics::RGBA(initPulseCol.R / 6, initPulseCol.G / 6, initPulseCol.B / 6, 255)
             );
-            activePulse->TargetKeyboardKeys(kb, OpenRGB::KeyGroup::WASD);
+            activePulse->TargetKeyboardKeys(kb, RGB::KeyGroup::WASD);
 
-            activeReactive = std::make_unique<OpenRGB::ReactiveEffect>(RGBAFromPicker(reactiveColor), 550);
+            activeReactive = std::make_unique<RGB::ReactiveEffect>(RGBAFromPicker(reactiveColor), 550);
             activeReactive->TargetDevice(kb);
             activeReactive->SetRippleRadius(1.8f);
             activeReactive->Stop();
@@ -972,9 +972,9 @@ namespace {
             govRadios.ChangedEvent.Register([this](int govIdx) {
                 if(!scenesInitialized && govIdx == 1) {
                     scenesInitialized = true;
-                    sceneA.OpenRGB.SetKeyColor(OpenRGB::KeyGroup::WASD, Graphics::RGBA(255, 60, 0, 255));
-                    sceneA.OpenRGB.SetKeyColor(OpenRGB::KeyGroup::Arrows, Graphics::RGBA(255, 180, 0, 255));
-                    sceneA.OpenRGB.SetKeyColor(Input::Keyboard::Keycodes::Space, Graphics::RGBA(0, 180, 255, 255));
+                    sceneA.RGB.SetKeyColor(RGB::KeyGroup::WASD, Graphics::RGBA(255, 60, 0, 255));
+                    sceneA.RGB.SetKeyColor(RGB::KeyGroup::Arrows, Graphics::RGBA(255, 180, 0, 255));
+                    sceneA.RGB.SetKeyColor(Input::Keyboard::Keycodes::Space, Graphics::RGBA(0, 180, 255, 255));
                 }
                 if(govIdx == 0) {
                     Animation::Governor::Default().Activate();
@@ -1234,12 +1234,12 @@ namespace {
                     bool supLR = kb.SupportsModeDirectionLR();
                     bool supUD = kb.SupportsModeDirectionUD();
                     bool supHV = kb.SupportsModeDirectionHV();
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Left), supLR);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Right), supLR);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Up), supUD);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Down), supUD);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Horizontal), supHV);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Vertical), supHV);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Left), supLR);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Right), supLR);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Up), supUD);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Down), supUD);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Horizontal), supHV);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Vertical), supHV);
                     directionRadios.Set(static_cast<int>(kb.GetModeDirection()));
                     updatingDirection = false;
 
@@ -1377,7 +1377,7 @@ namespace {
     };
 
     struct MultiZoneDeviceTabState {
-        OpenRGB::Device dev;
+        RGB::Device dev;
         Widgets::Tab<std::string> *tab = nullptr;
 
         Widgets::Label modeTitleLbl;
@@ -1433,7 +1433,7 @@ namespace {
         Widgets::Button progPlusBtn{"+"};
         Widgets::Checkbox progSingleChk{"Single LED"};
 
-        OpenRGB::Progressbar prog;
+        RGB::Progressbar prog;
 
         // Effects & Scene/Governor demo controls
         Widgets::Label effectsLbl{"Effects:"};
@@ -1458,14 +1458,14 @@ namespace {
         Animation::Governor sceneB;
         bool scenesInitialized = false;
 
-        OpenRGB::ExplosionEffect activeExplosion;
-        OpenRGB::SwipeEffect activeSwipe;
-        OpenRGB::FadeEffect activeDeathFlash;
-        OpenRGB::FadeEffect activeDeathFade;
-        OpenRGB::PulseEffect activePulse;
-        OpenRGB::ReactiveEffect activeReactive;
+        RGB::ExplosionEffect activeExplosion;
+        RGB::SwipeEffect activeSwipe;
+        RGB::FadeEffect activeDeathFlash;
+        RGB::FadeEffect activeDeathFade;
+        RGB::PulseEffect activePulse;
+        RGB::ReactiveEffect activeReactive;
 
-        std::vector<OpenRGB::Zone> zones;
+        std::vector<RGB::Zone> zones;
         int activeZoneIdx = 0;
         std::vector<KeyBox> ledBoxes;
         int matrixW = 1;
@@ -1479,7 +1479,7 @@ namespace {
 
         const Graphics::BasicPrinter *keyPrinter = nullptr;
 
-        MultiZoneDeviceTabState(const OpenRGB::Device &device,
+        MultiZoneDeviceTabState(const RGB::Device &device,
                                 Widgets::Tab<std::string> &parentTab,
                                 const Graphics::BasicPrinter &printer,
                                 UI::Window &mainWind) :
@@ -1492,7 +1492,7 @@ namespace {
             progLbl("Zone Progress: 0%"),
             prog(device),
             activeExplosion(Graphics::RGBA(255, 130, 0, 255), 850, 2.5f),
-            activeSwipe(Graphics::RGBA(0, 240, 180, 255), OpenRGB::SwipeDirection::LeftToRight, 750, 0.25f),
+            activeSwipe(Graphics::RGBA(0, 240, 180, 255), RGB::SwipeDirection::LeftToRight, 750, 0.25f),
             activeDeathFlash(Graphics::RGBA(255, 0, 0, 255), Graphics::RGBA(255, 0, 0, 255), 150),
             activeDeathFade(Graphics::RGBA(255, 0, 0, 255), Graphics::RGBA(0, 0, 0, 0), 1100),
             activePulse(Graphics::RGBA(0, 255, 90, 255), 1200, Graphics::RGBA(0, 40, 15, 255)),
@@ -1523,7 +1523,7 @@ namespace {
                 }
             }
 
-            std::vector<OpenRGB::Progressbar::LevelColor> levels = {
+            std::vector<RGB::Progressbar::LevelColor> levels = {
                 {Range<Float>(0.0f, 0.25f), Graphics::RGBA(255, 40, 40, 255)},
                 {Range<Float>(0.25f, 0.75f), Graphics::RGBA(255, 200, 0, 255)},
                 {Range<Float>(0.75f, 1.0f), Graphics::RGBA(0, 230, 80, 255)}
@@ -1666,12 +1666,12 @@ namespace {
 
             directionRadios.SetWidth(Pixels(nonDirectPanel.GetInteriorSize().Width - 110));
             directionRadios.SetColumns(4);
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Left), "Left");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Right), "Right");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Up), "Up");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Down), "Down");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Horizontal), "Horizontal");
-            directionRadios.Add(static_cast<int>(OpenRGB::ModeDirection::Vertical), "Vertical");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Left), "Left");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Right), "Right");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Up), "Up");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Down), "Down");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Horizontal), "Horizontal");
+            directionRadios.Add(static_cast<int>(RGB::ModeDirection::Vertical), "Vertical");
             nonDirectPanel.Add(directionLbl);
             nonDirectPanel.Add(directionRadios);
 
@@ -1697,7 +1697,7 @@ namespace {
 
             directionRadios.ChangedEvent.Register([this](int dirVal) {
                 if(updatingDirection) return;
-                dev.SetModeDirection(static_cast<OpenRGB::ModeDirection>(dirVal));
+                dev.SetModeDirection(static_cast<RGB::ModeDirection>(dirVal));
             });
 
             activeModeStatusLbl.Move(Pixels(10, 120));
@@ -2005,7 +2005,7 @@ namespace {
             govRadios.ChangedEvent.Register([this](int govIdx) {
                 if(!scenesInitialized && govIdx == 1) {
                     scenesInitialized = true;
-                    if(auto sDev = sceneA.OpenRGB.FindDevice(dev.GetName())) {
+                    if(auto sDev = sceneA.RGB.FindDevice(dev.GetName())) {
                         for(int x = 0; x < sDev->GetWidth(); x++) {
                             float t = sDev->GetWidth() > 1 ? (float)x / (sDev->GetWidth() - 1) : 0.f;
                             sDev->SetPixel(x, 0, Graphics::RGBA(Byte(255 * (1.f - t)), Byte(60), Byte(255 * t), Byte(255)));
@@ -2280,12 +2280,12 @@ namespace {
                     bool supLR = dev.SupportsModeDirectionLR();
                     bool supUD = dev.SupportsModeDirectionUD();
                     bool supHV = dev.SupportsModeDirectionHV();
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Left), supLR);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Right), supLR);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Up), supUD);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Down), supUD);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Horizontal), supHV);
-                    directionRadios.SetEnabled(static_cast<int>(OpenRGB::ModeDirection::Vertical), supHV);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Left), supLR);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Right), supLR);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Up), supUD);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Down), supUD);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Horizontal), supHV);
+                    directionRadios.SetEnabled(static_cast<int>(RGB::ModeDirection::Vertical), supHV);
                     directionRadios.Set(static_cast<int>(dev.GetModeDirection()));
                     updatingDirection = false;
 
@@ -2345,7 +2345,7 @@ namespace {
             float availW  = std::max(10.0f, targetSz.Width - 2.0f * padSide);
             float availH  = std::max(10.0f, targetSz.Height - padTop - 12.0f);
 
-            bool isSingle = (curZone.GetType() == OpenRGB::ZoneType::Single || curZone.GetLEDCount() <= 1);
+            bool isSingle = (curZone.GetType() == RGB::ZoneType::Single || curZone.GetLEDCount() <= 1);
             float cellSize = isSingle ? std::min(availH, 120.0f) : std::min({availW / std::max(1, matrixW), availH / std::max(1, matrixH), 64.0f});
             float totalW   = isSingle ? std::min(availW, 260.0f) : cellSize * matrixW;
             float totalH   = isSingle ? cellSize : cellSize * matrixH;
@@ -2419,20 +2419,20 @@ int main() {
     Widgets::Button   restoreAndExitBtn("Restore & Exit");
 
     wind.ClosingEvent.Register([&]() {
-        OpenRGB::Shutdown(bool(restoreOnExitChk));
+        RGB::Shutdown(bool(restoreOnExitChk));
         wind.Quit();
     });
 
     wind.KeyEvent.Register([&](Input::Key key, float state) {
         if(!state && key == Input::Keyboard::Keycodes::Escape) {
-            OpenRGB::Shutdown(bool(restoreOnExitChk));
+            RGB::Shutdown(bool(restoreOnExitChk));
             wind.Quit();
             return true;
         }
         return false;
     });
 
-    OpenRGB::Initialize();
+    RGB::Initialize();
 
     int bottomBarY = wind.GetHeight() - 40;
 
@@ -2449,7 +2449,7 @@ int main() {
     restoreAndExitBtn.SetWidth(Pixels(150));
     restoreAndExitBtn.Move(Pixels(wind.GetWidth() - 160, bottomBarY));
     restoreAndExitBtn.ClickEvent.Register([&]() {
-        OpenRGB::Shutdown(true);
+        RGB::Shutdown(true);
         wind.Quit();
     });
     wind.Add(restoreAndExitBtn);
@@ -2457,7 +2457,7 @@ int main() {
     keepAndExitBtn.SetWidth(Pixels(180));
     keepAndExitBtn.Move(Pixels(wind.GetWidth() - 350, bottomBarY));
     keepAndExitBtn.ClickEvent.Register([&]() {
-        OpenRGB::Shutdown(false);
+        RGB::Shutdown(false);
         wind.Quit();
     });
     wind.Add(keepAndExitBtn);
@@ -2467,8 +2467,8 @@ int main() {
     std::vector<std::unique_ptr<MultiZoneDeviceTabState>> devStates;
     EventToken layoutChangedToken = 0;
 
-    auto devices   = OpenRGB::GetDevices();
-    auto keyboards = OpenRGB::GetKeyboards();
+    auto devices   = RGB::GetDevices();
+    auto keyboards = RGB::GetKeyboards();
 
     if(devices.empty()) {
         auto &tab = tabs.New("none", "No Devices");
@@ -2491,7 +2491,7 @@ int main() {
             auto &tab = tabs.New(key, dev.GetName());
 
             // Find matching KeyboardDevice instance if this device is a keyboard
-            OpenRGB::KeyboardDevice matchedKb;
+            RGB::KeyboardDevice matchedKb;
             bool foundKb = false;
             for(const auto &kb : keyboards) {
                 if(kb.GetID() == dev.GetID() && kb.GetName() == dev.GetName()) {
@@ -2537,6 +2537,6 @@ int main() {
     if(layoutChangedToken)
         Input::Keyboard::LayoutChangedEvent.Unregister(layoutChangedToken);
 
-    OpenRGB::Shutdown(bool(restoreOnExitChk));
+    RGB::Shutdown(bool(restoreOnExitChk));
     return 0;
 }

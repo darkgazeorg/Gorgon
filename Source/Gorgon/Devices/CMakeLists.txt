@@ -1,3 +1,3 @@
-if(OPENRGB)
-    add_subdirectory(OpenRGB)
+if(RGB)
+    add_subdirectory(RGB)
 endif()

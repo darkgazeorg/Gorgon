@@ -11,8 +11,8 @@
 #include <Gorgon/Scene.h>
 #include <Gorgon/Input/Shortcuts.h>
 #include <Gorgon/Input/Keyboard.h>
-#ifdef GORGON_OPENRGB_SUPPORT
-#include <Gorgon/Devices/OpenRGB.h>
+#ifdef GORGON_RGB_SUPPORT
+#include <Gorgon/Devices/RGB.h>
 #endif
 #include <Gorgon/UI.h>
 
@@ -193,23 +193,23 @@ TEST_CASE("Enabled Toggle", "[Shortcuts]") {
     REQUIRE(count == 2);
 }
 
-#ifdef GORGON_OPENRGB_SUPPORT
-TEST_CASE("OpenRGB SetActionKeys and ClearActionKeys API", "[Shortcuts]") {
-    std::vector<Devices::OpenRGB::internal::ShortcutBinding> bindings;
-    Devices::OpenRGB::internal::ShortcutBinding b1;
+#ifdef GORGON_RGB_SUPPORT
+TEST_CASE("RGB SetActionKeys and ClearActionKeys API", "[Shortcuts][RGB]") {
+    std::vector<Devices::RGB::internal::ShortcutBinding> bindings;
+    Devices::RGB::internal::ShortcutBinding b1;
     b1.key = Keycodes::S;
     b1.modifier = Keyboard::Modifier::Ctrl;
     b1.color = Graphics::RGBA(0, 255, 0, 255);
     bindings.push_back(b1);
 
     // Global layer action keys (safe even when disconnected)
-    Devices::OpenRGB::SetActionKeys(bindings, ModifierHighlightMode::ActiveModifiers);
-    Devices::OpenRGB::ClearActionKeys();
+    Devices::RGB::SetActionKeys(bindings, ModifierHighlightMode::ActiveModifiers);
+    Devices::RGB::ClearActionKeys();
 
     // Context layer action keys
     Animation::Governor test_gov;
-    test_gov.OpenRGB.SetActionKeys(bindings, ModifierHighlightMode::RegularKeys);
-    test_gov.OpenRGB.ClearActionKeys();
+    test_gov.RGB.SetActionKeys(bindings, ModifierHighlightMode::RegularKeys);
+    test_gov.RGB.ClearActionKeys();
 }
 #endif
 
@@ -298,35 +298,35 @@ TEST_CASE("Window and Scene Scoping", "[Shortcuts]") {
     Keyboard::CurrentModifier = Keyboard::Modifier::None;
 }
 
-#ifdef GORGON_OPENRGB_SUPPORT
-TEST_CASE("OpenRGB Suspend, Resume and StateSnapshot APIs", "[OpenRGB]") {
+#ifdef GORGON_RGB_SUPPORT
+TEST_CASE("RGB Suspend, Resume and StateSnapshot APIs", "[RGB]") {
     // Test calling Suspend() before initialization (startup disabled mode)
-    Devices::OpenRGB::Shutdown(true);
-    REQUIRE_FALSE(Devices::OpenRGB::IsSuspended());
+    Devices::RGB::Shutdown(true);
+    REQUIRE_FALSE(Devices::RGB::IsSuspended());
 
-    Devices::OpenRGB::Suspend();
-    REQUIRE(Devices::OpenRGB::IsSuspended());
+    Devices::RGB::Suspend();
+    REQUIRE(Devices::RGB::IsSuspended());
 
     // Calls while suspended should work in memory without modifying physical hardware
-    Devices::OpenRGB::SetKeyColor(Keycodes::W, Graphics::RGBA(255, 0, 0, 255));
-    auto prog = Devices::OpenRGB::CreateProgressbar(Devices::OpenRGB::KeyGroup::ProgressBarTargets::NumberRow);
+    Devices::RGB::SetKeyColor(Keycodes::W, Graphics::RGBA(255, 0, 0, 255));
+    auto prog = Devices::RGB::CreateProgressbar(Devices::RGB::KeyGroup::ProgressBarTargets::NumberRow);
     prog.SetProgressRatio(0.65f);
     REQUIRE(prog.GetProgressRatio() == 0.65f);
-    REQUIRE(Devices::OpenRGB::IsSuspended());
+    REQUIRE(Devices::RGB::IsSuspended());
 
-    if(auto kb = Devices::OpenRGB::GetPrimaryKeyboard()) {
+    if(auto kb = Devices::RGB::GetPrimaryKeyboard()) {
         REQUIRE(kb->GetKeyColor(Keycodes::W) == Graphics::RGBA(255, 0, 0, 255));
     }
 
-    auto snapshot = Devices::OpenRGB::CaptureState();
-    Devices::OpenRGB::RestoreState(snapshot);
-    Devices::OpenRGB::RestoreAll();
+    auto snapshot = Devices::RGB::CaptureState();
+    Devices::RGB::RestoreState(snapshot);
+    Devices::RGB::RestoreAll();
 
-    Devices::OpenRGB::Resume();
-    REQUIRE_FALSE(Devices::OpenRGB::IsSuspended());
+    Devices::RGB::Resume();
+    REQUIRE_FALSE(Devices::RGB::IsSuspended());
 
     // Context methods
-    auto ctx = Devices::OpenRGB::GlobalContext();
+    auto ctx = Devices::RGB::GlobalContext();
     REQUIRE_FALSE(ctx.IsSuspended());
     ctx.Suspend();
     REQUIRE(ctx.IsSuspended());
@@ -334,74 +334,74 @@ TEST_CASE("OpenRGB Suspend, Resume and StateSnapshot APIs", "[OpenRGB]") {
     REQUIRE_FALSE(ctx.IsSuspended());
 }
 
-TEST_CASE("OpenRGB Key Availability Queries", "[OpenRGB]") {
-    if(auto kb = Devices::OpenRGB::GetPrimaryKeyboard()) {
-        REQUIRE(Devices::OpenRGB::HasKey(Keycodes::Space));
-        REQUIRE(Devices::OpenRGB::HasKey("Space"));
+TEST_CASE("RGB Key Availability Queries", "[RGB]") {
+    if(auto kb = Devices::RGB::GetPrimaryKeyboard()) {
+        REQUIRE(Devices::RGB::HasKey(Keycodes::Space));
+        REQUIRE(Devices::RGB::HasKey("Space"));
         REQUIRE(kb->HasKey(Keycodes::Space));
         REQUIRE(kb->HasKey("Space"));
         REQUIRE_FALSE(kb->GetKeys().empty());
 
-        auto keys = Devices::OpenRGB::GetKeys();
+        auto keys = Devices::RGB::GetKeys();
         REQUIRE_FALSE(keys.empty());
 
         // Context methods
-        auto ctx = Devices::OpenRGB::GlobalContext();
+        auto ctx = Devices::RGB::GlobalContext();
         REQUIRE(ctx.HasKey(Keycodes::Space));
         REQUIRE(ctx.HasKey("Space"));
         REQUIRE_FALSE(ctx.GetKeys().empty());
 
         // Non-existent key
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey(0x7fffffff));
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey("NonExistentKey_XYZ_123"));
+        REQUIRE_FALSE(Devices::RGB::HasKey(0x7fffffff));
+        REQUIRE_FALSE(Devices::RGB::HasKey("NonExistentKey_XYZ_123"));
     } else {
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey(Keycodes::Space));
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey("Space"));
-        REQUIRE(Devices::OpenRGB::GetKeys().empty());
+        REQUIRE_FALSE(Devices::RGB::HasKey(Keycodes::Space));
+        REQUIRE_FALSE(Devices::RGB::HasKey("Space"));
+        REQUIRE(Devices::RGB::GetKeys().empty());
 
-        auto ctx = Devices::OpenRGB::GlobalContext();
+        auto ctx = Devices::RGB::GlobalContext();
         REQUIRE_FALSE(ctx.HasKey(Keycodes::Space));
         REQUIRE_FALSE(ctx.HasKey("Space"));
         REQUIRE(ctx.GetKeys().empty());
     }
 }
 
-TEST_CASE("OpenRGB Multi-Zone and Mode Settings", "[OpenRGB]") {
-    if(Devices::OpenRGB::GetDevices().empty()) {
+TEST_CASE("RGB Multi-Zone and Mode Settings", "[RGB]") {
+    if(Devices::RGB::GetDevices().empty()) {
         SUCCEED("No OpenRGB server or physical devices available; skipping hardware checks.");
         return;
     }
 
-    auto all_zones = Devices::OpenRGB::GetAllZones();
-    auto strip_zones = Devices::OpenRGB::GetStripZones();
-    auto single_zones = Devices::OpenRGB::GetSingleLEDZones();
+    auto all_zones = Devices::RGB::GetAllZones();
+    auto strip_zones = Devices::RGB::GetStripZones();
+    auto single_zones = Devices::RGB::GetSingleLEDZones();
 
     for(const auto &z : strip_zones) {
-        REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Linear);
+        REQUIRE(z.GetType() == Devices::RGB::ZoneType::Linear);
     }
 
     for(const auto &z : single_zones) {
-        REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Single);
+        REQUIRE(z.GetType() == Devices::RGB::ZoneType::Single);
     }
 
-    for(auto dev : Devices::OpenRGB::GetDevices()) {
+    for(auto dev : Devices::RGB::GetDevices()) {
         auto dev_linear = dev.GetLinearZones();
         auto dev_single = dev.GetSingleZones();
         auto dev_matrix = dev.GetMatrixZones();
 
         for(const auto &z : dev_linear) {
-            REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Linear);
+            REQUIRE(z.GetType() == Devices::RGB::ZoneType::Linear);
         }
         for(const auto &z : dev_single) {
-            REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Single);
+            REQUIRE(z.GetType() == Devices::RGB::ZoneType::Single);
         }
         for(const auto &z : dev_matrix) {
-            REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Matrix);
+            REQUIRE(z.GetType() == Devices::RGB::ZoneType::Matrix);
         }
 
-        REQUIRE(dev.HasZoneType(Devices::OpenRGB::ZoneType::Linear) == !dev_linear.empty());
-        REQUIRE(dev.HasZoneType(Devices::OpenRGB::ZoneType::Single) == !dev_single.empty());
-        REQUIRE(dev.HasZoneType(Devices::OpenRGB::ZoneType::Matrix) == !dev_matrix.empty());
+        REQUIRE(dev.HasZoneType(Devices::RGB::ZoneType::Linear) == !dev_linear.empty());
+        REQUIRE(dev.HasZoneType(Devices::RGB::ZoneType::Single) == !dev_single.empty());
+        REQUIRE(dev.HasZoneType(Devices::RGB::ZoneType::Matrix) == !dev_matrix.empty());
 
         // Mode speed tests
         if(dev.SupportsModeSpeed()) {
@@ -437,8 +437,8 @@ TEST_CASE("OpenRGB Multi-Zone and Mode Settings", "[OpenRGB]") {
         if(dev.SupportsModeDirection()) {
             auto orig_dir = dev.GetModeDirection();
             if(dev.SupportsModeDirectionLR()) {
-                dev.SetModeDirection(Devices::OpenRGB::ModeDirection::Right);
-                REQUIRE(dev.GetModeDirection() == Devices::OpenRGB::ModeDirection::Right);
+                dev.SetModeDirection(Devices::RGB::ModeDirection::Right);
+                REQUIRE(dev.GetModeDirection() == Devices::RGB::ModeDirection::Right);
             }
             dev.SetModeDirection(orig_dir);
             REQUIRE(dev.GetModeDirection() == orig_dir);
@@ -446,12 +446,80 @@ TEST_CASE("OpenRGB Multi-Zone and Mode Settings", "[OpenRGB]") {
     }
 
     // Full snapshot state capture and restore test
-    auto snap = Devices::OpenRGB::CaptureState();
+    auto snap = Devices::RGB::CaptureState();
     REQUIRE_FALSE(snap.devices.empty());
 
     // Restore snapshot
-    Devices::OpenRGB::RestoreState(snap);
-    Devices::OpenRGB::RestoreAll();
+    Devices::RGB::RestoreState(snap);
+    Devices::RGB::RestoreAll();
+}
+
+TEST_CASE("RGB Capabilities and Backend Configuration", "[RGB]") {
+    using Cap = Devices::RGB::Capability;
+
+#ifdef GORGON_RGB_OPENRGB
+    Devices::RGB::OpenRGB::SetServerSettings("127.0.0.1", 6742);
+    Devices::RGB::OpenRGB::SetEnabled(true);
+    REQUIRE(Devices::RGB::OpenRGB::IsEnabled());
+
+    const Cap all_openrgb_caps[] = {
+        Cap::DeviceEnumeration,
+        Cap::DeviceRescan,
+        Cap::PerLEDControl,
+        Cap::PerKeyControl,
+        Cap::Zones,
+        Cap::Matrix2D,
+        Cap::HardwareModes,
+        Cap::ModeColor,
+        Cap::ModeSpeed,
+        Cap::ModeBrightness,
+        Cap::ModeDirection,
+        Cap::StateReadback,
+        Cap::HardwareRestore,
+        Cap::SuspendResume,
+        Cap::RemoteConnection
+    };
+
+    for(Cap c : all_openrgb_caps) {
+        REQUIRE(Devices::RGB::HasCapability(c));
+        REQUIRE(Devices::RGB::GlobalContext().HasCapability(c));
+        REQUIRE(Devices::RGB::OpenRGB::HasCapability(c));
+    }
+
+    Cap combined = Cap::PerLEDControl | Cap::Matrix2D | Cap::HardwareModes | Cap::RemoteConnection;
+    REQUIRE(Devices::RGB::HasCapability(combined));
+    REQUIRE(Devices::RGB::GlobalContext().HasCapability(combined));
+    REQUIRE(Devices::RGB::OpenRGB::HasCapability(combined));
+    REQUIRE(Devices::RGB::GetCapabilities() == Devices::RGB::OpenRGB::GetCapabilities());
+
+    auto backends = Devices::RGB::GetActiveBackends();
+    REQUIRE(backends.size() == 1);
+    REQUIRE(backends[0] == "OpenRGB");
+    REQUIRE(Devices::RGB::GlobalContext().GetActiveBackends() == backends);
+
+    for(const auto &dev : Devices::RGB::GetDevices()) {
+        REQUIRE(dev.GetBackendName() == "OpenRGB");
+        REQUIRE(dev.HasCapability(Cap::PerLEDControl));
+        REQUIRE(dev.GetCapabilities() == Devices::RGB::OpenRGB::GetCapabilities());
+    }
+
+    // Disabling the OpenRGB backend clears active backends and global capabilities
+    Devices::RGB::OpenRGB::SetEnabled(false);
+    REQUIRE_FALSE(Devices::RGB::OpenRGB::IsEnabled());
+    REQUIRE(Devices::RGB::GetActiveBackends().empty());
+    REQUIRE(Devices::RGB::GetCapabilities() == Cap::None);
+    REQUIRE_FALSE(Devices::RGB::HasCapability(Cap::PerLEDControl));
+    REQUIRE(Devices::RGB::OpenRGB::HasCapability(Cap::PerLEDControl));
+
+    // Re-enable so subsequent tests are unaffected
+    Devices::RGB::OpenRGB::SetEnabled(true);
+    REQUIRE(Devices::RGB::OpenRGB::IsEnabled());
+    REQUIRE(Devices::RGB::HasCapability(Cap::PerLEDControl));
+#else
+    REQUIRE(Devices::RGB::GetActiveBackends().empty());
+    REQUIRE(Devices::RGB::GetCapabilities() == Cap::None);
+    REQUIRE_FALSE(Devices::RGB::HasCapability(Cap::PerLEDControl));
+#endif
 }
 #endif
 
