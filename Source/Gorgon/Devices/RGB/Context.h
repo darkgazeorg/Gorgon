@@ -84,7 +84,7 @@ namespace Gorgon {
             /// Returns the bitwise union of capabilities across all active/enabled RGB backends
             Capability GetCapabilities() const;
 
-            /// Returns true if all specified capabilities are supported by at least one enabled backend
+            /// Returns true if each specified capability flag is supported by at least one enabled backend
             bool HasCapability(Capability cap) const;
 
             /// Returns the names of currently enabled RGB backends

@@ -988,7 +988,7 @@ namespace Gorgon :: Devices :: RGB {
     /// Returns the bitwise union of capabilities across all currently enabled RGB backends
     Capability GetCapabilities();
 
-    /// Returns true if all specified capability flags are supported by at least one enabled backend
+    /// Returns true if each specified capability flag is supported by at least one enabled backend
     bool HasCapability(Capability cap);
 
     /// Returns the names of currently enabled RGB backends
