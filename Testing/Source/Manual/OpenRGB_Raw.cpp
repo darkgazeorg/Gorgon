@@ -11,8 +11,8 @@
  * 6. Step 3: Restore original colors and mode, then disconnect.
  */
 
-#include <Gorgon/Devices/OpenRGB/OpenRGBClient.h>
-#include <Gorgon/Devices/OpenRGB.h>
+#include <Gorgon/Devices/RGB/OpenRGBClient.h>
+#include <Gorgon/Devices/RGB.h>
 
 #include <iostream>
 #include <iomanip>

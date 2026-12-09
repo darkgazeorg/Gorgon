@@ -9,8 +9,8 @@
 #include "Event.h"
 #include "Containers/Collection.h"
 
-#ifdef GORGON_OPENRGB_SUPPORT
-#include "Devices/OpenRGB/Context.h"
+#ifdef GORGON_RGB_SUPPORT
+#include "Devices/RGB/Context.h"
 #endif
 
 namespace Gorgon {
@@ -22,11 +22,11 @@ namespace Gorgon {
         class ControllerBase;
         class Governor;
         
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         /// @cond INTERNAL
         namespace internal {
-            extern void (*openrgb_governor_activated)(const class Governor *);
-            extern void (*openrgb_governor_destroyed)(const class Governor *);
+            extern void (*rgb_governor_activated)(const class Governor *);
+            extern void (*rgb_governor_destroyed)(const class Governor *);
         }
         /// @endcond
 #endif
@@ -56,9 +56,9 @@ namespace Gorgon {
             /// Activates this governor, replacing current one.
             virtual void Activate() {
                 active = this;
-#ifdef GORGON_OPENRGB_SUPPORT
-                if(internal::openrgb_governor_activated)
-                    internal::openrgb_governor_activated(this);
+#ifdef GORGON_RGB_SUPPORT
+                if(internal::rgb_governor_activated)
+                    internal::rgb_governor_activated(this);
 #endif
             }
             
@@ -83,10 +83,10 @@ namespace Gorgon {
                     return Default();
             }
 
-#ifdef GORGON_OPENRGB_SUPPORT
-            /// Governor-scoped OpenRGB lighting interface (`scene.OpenRGB` / `governor.OpenRGB`).
+#ifdef GORGON_RGB_SUPPORT
+            /// Governor-scoped RGB lighting interface (`scene.RGB` / `governor.RGB`).
             /// Zero overhead unless methods on this member are called.
-            Devices::OpenRGB::Context OpenRGB{*this};
+            Devices::RGB::Context RGB{*this};
 #endif
             
         private:

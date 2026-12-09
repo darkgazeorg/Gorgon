@@ -50,10 +50,14 @@ if(${SCRIPTING})
 	)
 endif()
 
-if(OPENRGB)
+if(RGB)
 	list(APPEND ManualTests
-		OpenRGB
-		OpenRGB_CLI
-		OpenRGB_Raw
+		RGB
+		RGB_CLI
 	)
+	if(OPENRGB)
+		list(APPEND ManualTests
+			OpenRGB_Raw
+		)
+	endif()
 endif()

@@ -1,6 +1,6 @@
 /**
  * @file Main.cpp
- * @brief Interactive, well-commented example and reference guide for Gorgon::Devices::OpenRGB
+ * @brief Interactive, well-commented example and reference guide for Gorgon::Devices::RGB
  *        and Gorgon::Input::Shortcuts.
  *
  * This example launches an interactive UI window with separate buttons and descriptions
@@ -40,11 +40,11 @@
  *    system startup or when external SDK applications release control.
  * 2. Settings Menu Toggle:
  *    Provide an "RGB Lighting" toggle in the game's Settings menu. When disabled,
- *    call `OpenRGB::Initialize(true);` or `OpenRGB::Suspend();` at startup.
+ *    call `RGB::Initialize(true);` or `RGB::Suspend();` at startup.
  *    Gorgon will keep all lighting calls in memory without touching the physical
  *    hardware, leaving the keyboard's onboard memory profile untouched.
  * 3. Window Focus Suspend / Resume:
- *    Hook `OpenRGB::Suspend()` to `Window::LostFocusEvent` and `OpenRGB::Resume()`
+ *    Hook `RGB::Suspend()` to `Window::LostFocusEvent` and `RGB::Resume()`
  *    to `Window::FocusedEvent` (demonstrated in Goal 8 below). This temporarily
  *    hands control back whenever the user Alt-Tabs out of the game.
  * 4. Hardware Mode Switching:
@@ -53,17 +53,17 @@
  *    `dev.SetMode(...)` or leave the device in its hardware mode.
  *
  * ============================================================================
- * HOW OPENRGB & SHORTCUTS WORK WITH SCENES (Gorgon::Scene)
+ * HOW RGB & SHORTCUTS WORK WITH SCENES (Gorgon::Scene)
  * ============================================================================
- * While this example operates on the active window and global OpenRGB layer,
- * every `Gorgon::Scene` (and `Animation::Governor`) has built-in `.OpenRGB` and
+ * While this example operates on the active window and global RGB layer,
+ * every `Gorgon::Scene` (and `Animation::Governor`) has built-in `.RGB` and
  * `.Shortcuts` members that mirror the exact same API:
  *
  *   1. Scene-Isolated Lighting & Shortcuts:
- *      Instead of calling `OpenRGB::SetKeyGroupColor(...)` or `window.Shortcuts.Set(...)`,
+ *      Instead of calling `RGB::SetKeyGroupColor(...)` or `window.Shortcuts.Set(...)`,
  *      call them on your scene:
  *
- *          combatScene.OpenRGB.SetKeyGroupColor(OpenRGB::KeyGroup::WASD, RGBA{255, 0, 0, 255});
+ *          combatScene.RGB.SetKeyGroupColor(RGB::KeyGroup::WASD, RGBA{255, 0, 0, 255});
  *          combatScene.Shortcuts.Set(Keycodes::P, [&]() { pauseGame(); }, RGBA{255, 255, 0, 255});
  *
  *   2. Automatic Switching on Scene Activation:
@@ -73,13 +73,13 @@
  *      its shortcuts unhook and its lighting smoothly yields to the next scene or base state.
  *
  *   3. Zero Overhead & Global Fallback:
- *      Creating a `Scene` does NOT initialize OpenRGB or allocate device layers until you
- *      actually call a method on `scene.OpenRGB`. Any device not modified in the active
+ *      Creating a `Scene` does NOT initialize RGB backends or allocate device layers until you
+ *      actually call a method on `scene.RGB`. Any device not modified in the active
  *      scene automatically falls back to the Global Layer.
  * ============================================================================
  */
 
-#include <Gorgon/Devices/OpenRGB.h>
+#include <Gorgon/Devices/RGB.h>
 #include <Gorgon/Graphics/Color.h>
 #include <Gorgon/Containers/Image.h>
 #include <Gorgon/Main.h>
@@ -95,7 +95,7 @@
 #include <string>
 #include <vector>
 
-namespace OpenRGB  = Gorgon::Devices::OpenRGB;
+namespace RGB      = Gorgon::Devices::RGB;
 namespace Keycodes = Gorgon::Input::Keyboard::Keycodes;
 using Modifier     = Gorgon::Input::Keyboard::Modifier;
 using Gorgon::Graphics::RGBA;
@@ -108,15 +108,15 @@ using Gorgon::UI::Percentage;
 // Checks connection to the OpenRGB SDK server and enumerates connected devices
 // (keyboards, LED strips, mice, motherboards, RAM, etc.).
 void Goal1_DeviceEnumeration(Gorgon::Widgets::Label &statusLbl) {
-    if(!OpenRGB::IsAvailable()) {
+    if(!RGB::IsAvailable()) {
         statusLbl.SetText("Status: OpenRGB server not detected at 127.0.0.1:6742.");
         std::cout << "[Stage 1] OpenRGB server not running.\n";
         return;
     }
 
-    auto keyboards = OpenRGB::GetKeyboards();
-    auto strips    = OpenRGB::GetStrips();
-    auto allDevs   = OpenRGB::GetDevices();
+    auto keyboards = RGB::GetKeyboards();
+    auto strips    = RGB::GetStrips();
+    auto allDevs   = RGB::GetDevices();
 
     std::string msg = "Status: Found " + std::to_string(allDevs.size()) + " device(s) — " +
                       std::to_string(keyboards.size()) + " keyboard(s), " +
@@ -137,19 +137,19 @@ void Goal1_DeviceEnumeration(Gorgon::Widgets::Label &statusLbl) {
 // animations and progressbars overlay without destroying the underlying colors.
 void Goal2_BaseStateLighting(Gorgon::Widgets::Label &statusLbl) {
     // 1. WASD movement keys in bright red
-    OpenRGB::SetKeyGroupColor(OpenRGB::KeyGroup::WASD, RGBA{255, 30, 30, 255});
+    RGB::SetKeyGroupColor(RGB::KeyGroup::WASD, RGBA{255, 30, 30, 255});
 
     // 2. Arrow keys in sky blue
-    OpenRGB::SetKeyGroupColor(OpenRGB::KeyGroup::Arrows, RGBA{30, 140, 255, 255});
+    RGB::SetKeyGroupColor(RGB::KeyGroup::Arrows, RGBA{30, 140, 255, 255});
 
     // 3. Enter key in vivid green
-    OpenRGB::SetKeyColor(Keycodes::Enter, RGBA{30, 255, 60, 255});
+    RGB::SetKeyColor(Keycodes::Enter, RGBA{30, 255, 60, 255});
 
     // 4. Space bar in radiant gold
-    OpenRGB::SetKeyColor(Keycodes::Space, RGBA{255, 215, 0, 255});
+    RGB::SetKeyColor(Keycodes::Space, RGBA{255, 215, 0, 255});
 
     // 5. Ambient violet for all connected LED strips
-    for(auto &strip : OpenRGB::GetStrips()) {
+    for(auto &strip : RGB::GetStrips()) {
         strip.SetColor(RGBA{140, 30, 255, 255});
     }
 
@@ -160,7 +160,7 @@ void Goal2_BaseStateLighting(Gorgon::Widgets::Label &statusLbl) {
 // -----------------------------------------------------------------------------
 // Goal 3: Keyboard Health / Progress Bar
 // -----------------------------------------------------------------------------
-// Demonstrates Gorgon::Devices::OpenRGB::Progressbar across keyboard keys (number row 1-0).
+// Demonstrates Gorgon::Devices::RGB::Progressbar across keyboard keys (number row 1-0).
 // Level colors transition automatically: Green (>50%), Yellow (25-50%), Red (<25%).
 // Unfilled LEDs preserve the Base State underneath.
 static float s_healthRatio = 1.0f;
@@ -170,7 +170,7 @@ void SetHealthRatio(float ratio, Gorgon::Widgets::Label &statusLbl) {
     static bool initialized = false;
     
     // Create a progress bar targeting the number row keys (1-0)
-    static OpenRGB::Progressbar bar{OpenRGB::KeyGroup::NumberRow};
+    static RGB::Progressbar bar{RGB::KeyGroup::NumberRow};
 
     if(!initialized) {
         // Define level colors for the progress bar, this can be used to mark health levels
@@ -199,7 +199,7 @@ void Goal3_HealthProgressbar(Gorgon::Widgets::Label &statusLbl) {
 // -----------------------------------------------------------------------------
 // Goal 4: LED Strip Progress Bar (e.g. Mana / Ring / Shield)
 // -----------------------------------------------------------------------------
-// Demonstrates OpenRGB::Progressbar on connected LED strips (e.g., ring strip).
+// Demonstrates RGB::Progressbar on connected LED strips (e.g., ring strip).
 // Shows smooth progression with automatic level transitions:
 // Cyan (>50%), Blue (25-50%), Purple (<25%).
 static float s_stripRatio = 1.0f;
@@ -207,7 +207,7 @@ static int s_stripStep = 0;
 
 void SetStripRatio(float ratio, Gorgon::Widgets::Label &statusLbl) {
     static bool initialized = false;
-    static OpenRGB::Progressbar bar;
+    static RGB::Progressbar bar;
 
     // Initialize the strip progress bar only once, can be handled in the constructor if
     // in a class, but here we do it in a function
@@ -242,7 +242,7 @@ void Goal4_StripProgressbar(Gorgon::Widgets::Label &statusLbl) {
 // Goal 5: 2D Matrix Gradient Drawing
 // -----------------------------------------------------------------------------
 // Creates a 2D image with a sunset gradient and draws it scaled across the
-// physical 2D keyboard matrix and strips using OpenRGB::DrawScaled.
+// physical 2D keyboard matrix and strips using RGB::DrawScaled.
 void Goal5_MatrixGradientDrawing(Gorgon::Widgets::Label &statusLbl) {
     constexpr int imgW = 24, imgH = 6;
     Gorgon::Containers::Image gradient(Gorgon::Geometry::Size{imgW, imgH}, Gorgon::Graphics::ColorMode::RGBA);
@@ -263,7 +263,7 @@ void Goal5_MatrixGradientDrawing(Gorgon::Widgets::Label &statusLbl) {
         }
     }
 
-    OpenRGB::DrawScaled(gradient);
+    RGB::DrawScaled(gradient);
 
     statusLbl.SetText("Status: 2D Sunset gradient drawn across keyboard matrix and strips.");
     std::cout << "[Stage 5] Drew 24x6 sunset gradient across keyboard matrix.\n";
@@ -272,19 +272,19 @@ void Goal5_MatrixGradientDrawing(Gorgon::Widgets::Label &statusLbl) {
 // -----------------------------------------------------------------------------
 // Goal 6: Software Lighting Effect (Explosion / Shockwave)
 // -----------------------------------------------------------------------------
-// Software animations inherit from `OpenRGB::Animation` and run non-destructively
+// Software animations inherit from `RGB::Animation` and run non-destructively
 // over the Base State. When the shockwave finishes, the Base State is automatically restored.
 //
-// Other built-in effects available in Gorgon::Devices::OpenRGB:
-//   - OpenRGB::FadeEffect      : Smooth linear transition between colors or alpha
-//   - OpenRGB::PulseEffect     : Rhythmic pulsing/breathing between min and max intensities
-//   - OpenRGB::BlinkEffect     : Crisp blinking/strobing at specified frequency
-//   - OpenRGB::SwipeEffect     : Directional linear wave moving across zones or keys
-//   - OpenRGB::ReactiveEffect  : Dynamic ripple/flash radiating outward from any pressed key
-static std::unique_ptr<OpenRGB::ExplosionEffect> s_activeExplosion;
+// Other built-in effects available in Gorgon::Devices::RGB:
+//   - RGB::FadeEffect      : Smooth linear transition between colors or alpha
+//   - RGB::PulseEffect     : Rhythmic pulsing/breathing between min and max intensities
+//   - RGB::BlinkEffect     : Crisp blinking/strobing at specified frequency
+//   - RGB::SwipeEffect     : Directional linear wave moving across zones or keys
+//   - RGB::ReactiveEffect  : Dynamic ripple/flash radiating outward from any pressed key
+static std::unique_ptr<RGB::ExplosionEffect> s_activeExplosion;
 
 void Goal6_SoftwareLightingEffect(Gorgon::Widgets::Label &statusLbl) {
-    s_activeExplosion = std::make_unique<OpenRGB::ExplosionEffect>(RGBA{255, 160, 0, 255}, 900, 3.5f);
+    s_activeExplosion = std::make_unique<RGB::ExplosionEffect>(RGBA{255, 160, 0, 255}, 900, 3.5f);
     s_activeExplosion->Play();
 
     statusLbl.SetText("Status: Playing ExplosionEffect shockwave! Base State remains intact underneath.");
@@ -361,31 +361,31 @@ void Goal7_ModifierAwareShortcuts(Gorgon::UI::Window &window, Gorgon::Widgets::L
 // -----------------------------------------------------------------------------
 // Demonstrates how to restore OEM hardware lighting when window focus is lost,
 // when starting the application disabled, or when toggled via a Settings menu:
-//   - OpenRGB::Suspend() / ForceRestore(): Can be called before or after initialization.
-//     If called at startup (or via OpenRGB::Initialize(true)), OpenRGB starts suspended
+//   - RGB::Suspend() / ForceRestore(): Can be called before or after initialization.
+//     If called at startup (or via RGB::Initialize(true)), OpenRGB starts suspended
 //     and never modifies physical hardware while all API calls continue to update software
 //     layers in memory. If called while running, it reverts modified devices to their
 //     original OEM mode while keeping software layers, animations, and progressbars intact.
-//   - OpenRGB::Resume(): Re-engages direct mode and flushes all software colors back to hardware.
-//   - OpenRGB::CaptureState() & RestoreState(): Allows capturing/restoring software snapshots.
+//   - RGB::Resume(): Re-engages direct mode and flushes all software colors back to hardware.
+//   - RGB::CaptureState() & RestoreState(): Allows capturing/restoring software snapshots.
 //
 // Recommendation for Games & Applications:
 //   Place an "Enable OpenRGB Lighting" toggle in your application's Settings menu.
-//   On startup, if the user's saved preference has RGB disabled, call `OpenRGB::Suspend();`
-//   (or `OpenRGB::Initialize(true);`). Your game code can unconditionally call `SetKeyColor()`,
+//   On startup, if the user's saved preference has RGB disabled, call `RGB::Suspend();`
+//   (or `RGB::Initialize(true);`). Your game code can unconditionally call `SetKeyColor()`,
 //   update progressbars, play effects, and register shortcuts without `if(rgbEnabled)` branches;
-//   toggling the setting at runtime simply calls `OpenRGB::Resume()` or `OpenRGB::Suspend()`.
-static OpenRGB::StateSnapshot s_savedSnapshot;
+//   toggling the setting at runtime simply calls `RGB::Resume()` or `RGB::Suspend()`.
+static RGB::StateSnapshot s_savedSnapshot;
 
 void Goal8_FocusAndForceRestore(Gorgon::Widgets::Label &statusLbl) {
-    if(OpenRGB::IsSuspended()) {
-        OpenRGB::Resume();
+    if(RGB::IsSuspended()) {
+        RGB::Resume();
         statusLbl.SetText("Status: OpenRGB Resumed. Software RGB lighting restored across all devices.");
         std::cout << "[Stage 8] Resumed software RGB lighting.\n";
     }
     else {
-        s_savedSnapshot = OpenRGB::CaptureState();
-        OpenRGB::Suspend();
+        s_savedSnapshot = RGB::CaptureState();
+        RGB::Suspend();
         statusLbl.SetText("Status: OpenRGB Suspended (Force Restored). OEM hardware lighting active; software state preserved.");
         std::cout << "[Stage 8] Force-restored hardware to OEM profile (Suspend).\n";
     }
@@ -396,7 +396,7 @@ void Goal8_FocusAndForceRestore(Gorgon::Widgets::Label &statusLbl) {
 // -----------------------------------------------------------------------------
 // Reverts all connected devices to the user's initial OEM profiles and colors.
 void Goal9_RestoreHardware(Gorgon::Widgets::Label &statusLbl) {
-    OpenRGB::RestoreAll();
+    RGB::RestoreAll();
     statusLbl.SetText("Status: Hardware restored to original OEM profile and colors.");
     std::cout << "[Stage 9] Restored all hardware to initial user state.\n";
 }
@@ -405,20 +405,20 @@ void Goal9_RestoreHardware(Gorgon::Widgets::Label &statusLbl) {
 // Application Entry Point
 // =============================================================================
 int main() {
-    Gorgon::Initialize("OpenRGBExample");
+    Gorgon::Initialize("RGBExample");
 
     // -------------------------------------------------------------------------
     // Tip: Starting with OpenRGB Suspended (Settings Toggle Pattern)
     // -------------------------------------------------------------------------
     // To start an application with OpenRGB disabled by default (or based on a
-    // user configuration setting), call `OpenRGB::Suspend();` or
-    // `OpenRGB::Initialize(true);` here before any lighting calls.
+    // user configuration setting), call `RGB::Suspend();` or
+    // `RGB::Initialize(true);` here before any lighting calls.
     // All OpenRGB calls (SetKeyColor, Progressbar, Shortcuts, Animations) will
     // work normally in memory without modifying physical devices at all until
-    // `OpenRGB::Resume()` is called (for example, from a Settings menu toggle).
+    // `RGB::Resume()` is called (for example, from a Settings menu toggle).
     //
     // if(!userSettings.enableOpenRGB) {
-    //     OpenRGB::Suspend();
+    //     RGB::Suspend();
     // }
 
     Gorgon::UI::Window window({980, 840}, "openrgb_example", "Gorgon OpenRGB & Shortcut Keys Interactive Guide", true);
@@ -564,7 +564,7 @@ int main() {
 
     // Bottom Action Buttons: Suspend, Resume, Restore OEM, and Exit
     Gorgon::Widgets::Button suspendBtn("Suspend (OEM)", [&]() {
-        OpenRGB::Suspend();
+        RGB::Suspend();
         statusLbl.SetText("OpenRGB Suspended: Hardware temporarily restored to OEM state.");
     });
     suspendBtn.Move(Units(11.0f, 21.6f));
@@ -572,7 +572,7 @@ int main() {
     window.Add(suspendBtn);
 
     Gorgon::Widgets::Button resumeBtn("Resume RGB", [&]() {
-        OpenRGB::Resume();
+        RGB::Resume();
         statusLbl.SetText("OpenRGB Resumed: Software RGB lighting restored across all devices.");
     });
     resumeBtn.Move(Units(16.0f, 21.6f));
@@ -600,18 +600,18 @@ int main() {
     // Automatic Restoration on Window Focus Lost
     // -------------------------------------------------------------------------
     // When the application window loses focus (e.g. user alt-tabs away),
-    // OpenRGB::Suspend() temporarily restores physical hardware to original OEM
+    // RGB::Suspend() temporarily restores physical hardware to original OEM
     // lighting while preserving all software state in memory. When focus returns,
-    // OpenRGB::Resume() instantly restores all software RGB lighting!
+    // RGB::Resume() instantly restores all software RGB lighting!
     window.LostFocusEvent.Register([&]() {
-        OpenRGB::Suspend();
-        statusLbl.SetText("Window Lost Focus: Hardware temporarily restored to OEM profile (OpenRGB::Suspend).");
+        RGB::Suspend();
+        statusLbl.SetText("Window Lost Focus: Hardware temporarily restored to OEM profile (RGB::Suspend).");
         std::cout << "[Focus] Window lost focus: hardware temporarily restored to OEM state.\n";
     });
 
     window.FocusedEvent.Register([&]() {
-        OpenRGB::Resume();
-        statusLbl.SetText("Window Focused: Resumed software RGB lighting (OpenRGB::Resume).");
+        RGB::Resume();
+        statusLbl.SetText("Window Focused: Resumed software RGB lighting (RGB::Resume).");
         std::cout << "[Focus] Window regained focus: resumed software RGB lighting.\n";
     });
 

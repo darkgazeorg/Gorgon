@@ -1,26 +1,19 @@
 #pragma once
 
 /**
- * @file OpenRGB.h
+ * @file RGB.h
  * @brief High-level hardware lighting subsystem for Gorgon Game Engine.
  *
  * Provides minimum-boilerplate, powerful RGB hardware lighting control:
  * - Zero-boilerplate global API (auto-initializing on first call).
+ * - Backend-agnostic device/zone/LED abstraction with capability queries (currently backed by OpenRGB).
  * - Full 2D LED matrix integration with Gorgon::Graphics::Bitmap and Containers::Image.
  * - Key-specific and key-group illumination via Gorgon::Input::Key.
  * - Automatic background thread with rate-limiting, dirty diffing, and fault-tolerant reconnection.
  * - Automatic hardware state backup and clean restoration on engine shutdown.
- *
- * Resources & Compatibility:
- * - Official Website & Downloads: https://openrgb.org
- * - Supported Devices List: https://openrgb.org/devices.html
- * - Source Repository & Wiki: https://gitlab.com/CalcProgrammer1/OpenRGB
- * - Note on Write-Only Keyboards: Some keyboards have write-only USB endpoints and
- *   cannot report current LED colors back to OpenRGB. See OpenRGB example for guidelines
- *   on profiles, suspend/resume, and settings toggles for these devices.
  */
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
 
 #include <string>
 #include <vector>
@@ -40,7 +33,7 @@
 #include "../Animation.h"
 #include "../Input/Shortcuts.h"
 #include "../Utils/Logging.h"
-#include "OpenRGB/Context.h"
+#include "RGB/Context.h"
 
 namespace Gorgon {
     class Window;
@@ -49,9 +42,51 @@ namespace Gorgon {
     }
 }
 
-namespace Gorgon :: Devices :: OpenRGB {
+namespace Gorgon :: Devices :: RGB {
 
-    /// Categories of RGB hardware supported by OpenRGB
+    /// Capability flags describing features supported by RGB backends and devices
+    enum class Capability : uint32_t {
+        None              = 0,
+        DeviceEnumeration = 1u << 0,  ///< Enumerating individual RGB devices and metadata
+        DeviceRescan      = 1u << 1,  ///< Runtime hardware bus rescanning and hot-plug notifications
+        PerLEDControl     = 1u << 2,  ///< Direct per-LED color addressing
+        PerKeyControl     = 1u << 3,  ///< Keyboard keycode/name-to-LED mapping and per-key control
+        Zones             = 1u << 4,  ///< Named addressable lighting zones (Single, Linear, Matrix)
+        Matrix2D          = 1u << 5,  ///< 2D LED matrix geometry for bitmap/image drawing
+        HardwareModes     = 1u << 6,  ///< Querying and switching built-in hardware/firmware modes
+        ModeColor         = 1u << 7,  ///< Configuring mode-specific and random colors on hardware modes
+        ModeSpeed         = 1u << 8,  ///< Configuring animation speed on hardware modes
+        ModeBrightness    = 1u << 9,  ///< Configuring brightness on hardware modes
+        ModeDirection     = 1u << 10, ///< Configuring animation direction on hardware modes
+        StateReadback     = 1u << 11, ///< Reading back current hardware LED colors and mode state
+        HardwareRestore   = 1u << 12, ///< Restoring original OEM hardware lighting on RestoreAll/Shutdown
+        SuspendResume     = 1u << 13, ///< Temporarily yielding and resuming hardware control
+        RemoteConnection  = 1u << 14  ///< Connecting to a remote RGB server via host and port
+    };
+
+    inline constexpr Capability operator|(Capability a, Capability b) noexcept {
+        return static_cast<Capability>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
+    }
+
+    inline constexpr Capability operator&(Capability a, Capability b) noexcept {
+        return static_cast<Capability>(static_cast<uint32_t>(a) & static_cast<uint32_t>(b));
+    }
+
+    inline constexpr Capability operator~(Capability a) noexcept {
+        return static_cast<Capability>(~static_cast<uint32_t>(a));
+    }
+
+    inline constexpr Capability &operator|=(Capability &a, Capability b) noexcept {
+        a = a | b;
+        return a;
+    }
+
+    inline constexpr Capability &operator&=(Capability &a, Capability b) noexcept {
+        a = a & b;
+        return a;
+    }
+
+    /// Categories of RGB hardware supported by the RGB subsystem
     enum class DeviceType {
         Motherboard,
         DRAM,
@@ -244,7 +279,7 @@ namespace Gorgon :: Devices :: OpenRGB {
     };
 
     /**
-     * @brief Represents an OpenRGB controller (keyboard, mouse, motherboard, LED strip, etc.).
+     * @brief Represents an RGB controller (keyboard, mouse, motherboard, LED strip, etc.).
      */
     class Device {
     public:
@@ -253,8 +288,17 @@ namespace Gorgon :: Devices :: OpenRGB {
         Device();
         virtual ~Device() = default;
 
-        /// Device index assigned by the OpenRGB server
+        /// Device index assigned by the backend
         int GetID() const;
+
+        /// Name of the backend owning this device (e.g. "OpenRGB")
+        std::string GetBackendName() const;
+
+        /// Capability flags supported by this device's backend
+        Capability GetCapabilities() const;
+
+        /// Returns true if this device's backend supports all specified capability flags
+        bool HasCapability(Capability cap) const;
 
         /// Descriptive name of the device
         const std::string &GetName() const;
@@ -522,7 +566,7 @@ namespace Gorgon :: Devices :: OpenRGB {
         Input::Key GetKeyForLED(int led_index) const;
 
         /// Returns the localized OS keycap label for the given LED index (e.g. "Ğ", "Ü", "Ş", "İ", "Ö", "Ç" on Turkish keyboards),
-        /// falling back to the stripped OpenRGB LED name if not mapped to a localized OS key
+        /// falling back to the stripped backend LED name if not mapped to a localized OS key
         std::string GetKeyLabel(int led_index) const;
 
     private:
@@ -641,10 +685,10 @@ namespace Gorgon :: Devices :: OpenRGB {
     };
 
     /**
-     * @brief Base class for software-driven OpenRGB lighting animations and effects.
+     * @brief Base class for software-driven RGB lighting animations and effects.
      *
      * Integrates directly with `Gorgon::Animation`:
-     * - Every `OpenRGB::Animation` owns (or attaches to) a `Gorgon::Animation::Controller` bound to
+     * - Every `RGB::Animation` owns (or attaches to) a `Gorgon::Animation::Controller` bound to
      *   the `Animation::Governor` (or `Scene`) active at construction time (or explicitly specified).
      * - When the owning `Scene` / `Governor` is inactive, the animation automatically pauses and
      *   its layer is hidden; when the `Scene` is activated again, it automatically resumes.
@@ -661,7 +705,7 @@ namespace Gorgon :: Devices :: OpenRGB {
         /// Creates an animation bound to a specific `Animation::Governor` (or `Scene`)
         Animation(Gorgon::Animation::Governor &governor, unsigned duration_ms = 1000, BlendMode blend = BlendMode::AlphaBlend);
 
-        /// Creates an animation bound to a specific `OpenRGB::Context` (e.g. `scene.OpenRGB`)
+        /// Creates an animation bound to a specific `RGB::Context` (e.g. `scene.RGB`)
         Animation(const Context &context, unsigned duration_ms = 1000, BlendMode blend = BlendMode::AlphaBlend);
 
         /// Copy constructor (shares the underlying effect state)
@@ -753,7 +797,7 @@ namespace Gorgon :: Devices :: OpenRGB {
         /// Returns the governor this animation is bound to
         const Gorgon::Animation::Governor *GetGovernor() const;
 
-        /// Moves this animation to another governor (updates both the `Animation::Controller` and OpenRGB context)
+        /// Moves this animation to another governor (updates both the `Animation::Controller` and RGB context)
         void SetGovernor(Gorgon::Animation::Governor &governor);
 
         /// Fired on the main thread when a one-shot (non-looping) animation finishes playing.
@@ -903,26 +947,52 @@ namespace Gorgon :: Devices :: OpenRGB {
     };
 
     // -------------------------------------------------------------
+    // Backend-Specific Configuration & Capabilities
+    // -------------------------------------------------------------
+
+#ifdef GORGON_RGB_OPENRGB
+    namespace OpenRGB {
+        /// Configures the OpenRGB SDK server host and port before Initialize() (default: "127.0.0.1", 6742).
+        void SetServerSettings(const std::string &host, uint16_t port = 6742);
+
+        /// Enables or disables the OpenRGB backend before Initialize() (default: true).
+        void SetEnabled(bool enabled);
+
+        /// Returns true if the OpenRGB backend is currently enabled.
+        bool IsEnabled();
+
+        /// Returns true if the OpenRGB backend is initialized and connected.
+        bool IsAvailable();
+
+        /// Returns the capabilities provided by the OpenRGB backend.
+        Capability GetCapabilities();
+
+        /// Returns true if the OpenRGB backend supports all specified capability flags.
+        bool HasCapability(Capability cap);
+    }
+#endif
+
+    // -------------------------------------------------------------
     // Global Subsystem Lifecycle & Configuration
     // -------------------------------------------------------------
 
-    /// Explicitly initializes the OpenRGB subsystem and connects to the server.
+    /// Explicitly initializes all enabled RGB backends.
     /// Note: Initialization is lazy and automatic on the first call to any lighting function.
-    /// Set `suspended` to true (or call `OpenRGB::Suspend()` before initialization) to start
+    /// Set `suspended` to true (or call `RGB::Suspend()` before initialization) to start
     /// with hardware updates disabled so all API calls operate in memory without modifying devices.
-    bool Initialize(const std::string &host = "127.0.0.1", uint16_t port = 6742, bool suspended = false);
+    bool Initialize(bool suspended = false);
 
-    /// Explicitly initializes the OpenRGB subsystem and connects to the server.
-    /// Note: Initialization is lazy and automatic on the first call to any lighting function.
-    /// Set `suspended` to true (or call `OpenRGB::Suspend()` before initialization) to start
-    /// with hardware updates disabled so all API calls operate in memory without modifying devices.
-    inline bool Initialize(const char *host, uint16_t port = 6742, bool suspended = false) { return Initialize(std::string(host), port, suspended); }
-
-    /// Explicitly initializes the OpenRGB subsystem on default localhost:6742, optionally starting in suspended state.
-    bool Initialize(bool suspended);
-
-    /// Returns true if connected to the OpenRGB server and initialized
+    /// Returns true if at least one RGB backend is initialized and available
     bool IsAvailable();
+
+    /// Returns the bitwise union of capabilities across all currently enabled RGB backends
+    Capability GetCapabilities();
+
+    /// Returns true if all specified capability flags are supported by at least one enabled backend
+    bool HasCapability(Capability cap);
+
+    /// Returns the names of currently enabled RGB backends
+    std::vector<std::string> GetActiveBackends();
 
     /// Reverts all hardware to its initial state (if restore is true), disconnects, and terminates background worker.
     /// Registered to run automatically upon engine shutdown.
@@ -931,8 +1001,8 @@ namespace Gorgon :: Devices :: OpenRGB {
     /// Reverts all connected hardware to their original captured state without disconnecting
     void RestoreAll();
 
-    /// Suspends OpenRGB hardware output. Can be called before or after initialization:
-    /// - If called before initialization (at startup), OpenRGB starts in suspended mode and never modifies hardware.
+    /// Suspends RGB hardware output. Can be called before or after initialization:
+    /// - If called before initialization (at startup), RGB starts in suspended mode and never modifies hardware.
     /// - If called while running, temporarily restores any modified devices to their original OEM hardware lighting.
     /// In both cases, all API calls continue to update software layers, animations, progressbars, and shortcuts in memory
     /// until Resume() is called.
@@ -954,7 +1024,7 @@ namespace Gorgon :: Devices :: OpenRGB {
     /// Restores previously captured software layer state across all devices
     void RestoreState(const StateSnapshot &state);
 
-    /// Immediately flushes all dirty / pending LED changes over the network
+    /// Immediately flushes all dirty / pending LED changes to hardware
     void Flush();
 
     /// Sets the background worker update rate (default: 30 FPS, range: 10-120)
@@ -963,17 +1033,17 @@ namespace Gorgon :: Devices :: OpenRGB {
     /// Returns the current target update rate
     int GetTargetFPS();
 
-    /// Returns the global OpenRGB context (operates on the Global Layer regardless of active Scene/Governor)
+    /// Returns the global RGB context (operates on the Global Layer regardless of active Scene/Governor)
     inline constexpr Context GlobalContext() noexcept { return Context(nullptr); }
 
     // -------------------------------------------------------------
     // Device Enumeration (Global Layer)
     // -------------------------------------------------------------
 
-    /// Refreshes device list from the server, rescanning hardware buses
+    /// Refreshes device list from active backends, rescanning hardware buses
     void Refresh();
 
-    /// Returns all connected OpenRGB devices bound to the Global Layer (set only_connected to false to include detached devices)
+    /// Returns all connected RGB devices bound to the Global Layer (set only_connected to false to include detached devices)
     std::vector<Device> GetDevices(bool only_connected = true);
 
     /// Returns only keyboard devices bound to the Global Layer (set only_connected to false to include detached keyboards)
@@ -1048,7 +1118,7 @@ namespace Gorgon :: Devices :: OpenRGB {
     /// Moves an existing progressbar to the Global Layer
     void AttachProgressbar(Progressbar &progressbar);
 
-    /// Moves an existing OpenRGB animation/effect to the Global Layer
+    /// Moves an existing RGB animation/effect to the Global Layer
     void AttachAnimation(Animation &animation);
 
     // -------------------------------------------------------------
@@ -1107,7 +1177,7 @@ namespace Gorgon :: Devices :: OpenRGB {
     /// Used for debugging.
     extern Utils::Logger Logger;
 
-} // namespace Gorgon::Devices::OpenRGB
+} // namespace Gorgon::Devices::RGB
 
-#endif // GORGON_OPENRGB_SUPPORT
+#endif // GORGON_RGB_SUPPORT
 

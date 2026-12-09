@@ -13,8 +13,8 @@
 
 #include "Game.h"
 #include "EndGame.h"
-#ifdef GORGON_OPENRGB_SUPPORT
-#include "Gorgon/Devices/OpenRGB.h"
+#ifdef GORGON_RGB_SUPPORT
+#include "Gorgon/Devices/RGB.h"
 #endif
 #include "Gorgon/Graphics.h"
 #include "Gorgon/Graphics/Font.h"
@@ -56,8 +56,8 @@ void Game::first_activation() {
 
     // If the player has a keyboard supported by OpenRGB, and the OpenRGB server is running, we can set the 
     // WASD keys to red to indicate movement controls.
-#ifdef GORGON_OPENRGB_SUPPORT
-    OpenRGB.SetKeyColor(Gorgon::Devices::OpenRGB::KeyGroup::WASD, Gorgon::Graphics::Color::Red);
+#ifdef GORGON_RGB_SUPPORT
+    RGB.SetKeyColor(Gorgon::Devices::RGB::KeyGroup::WASD, Gorgon::Graphics::Color::Red);
 #endif
 }
 

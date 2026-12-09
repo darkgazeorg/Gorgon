@@ -16,10 +16,10 @@ namespace Gorgon :: Animation {
 #	define LOG if(false) log
 #endif
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
     namespace internal {
-        void (*openrgb_governor_activated)(const Governor *) = nullptr;
-        void (*openrgb_governor_destroyed)(const Governor *) = nullptr;
+        void (*rgb_governor_activated)(const Governor *) = nullptr;
+        void (*rgb_governor_destroyed)(const Governor *) = nullptr;
     }
 #endif
 
@@ -31,9 +31,9 @@ namespace Gorgon :: Animation {
 
         if(active == &other) {
             active = this;
-#ifdef GORGON_OPENRGB_SUPPORT
-            if(internal::openrgb_governor_activated)
-                internal::openrgb_governor_activated(this);
+#ifdef GORGON_RGB_SUPPORT
+            if(internal::rgb_governor_activated)
+                internal::rgb_governor_activated(this);
 #endif
         }
     }
@@ -48,9 +48,9 @@ namespace Gorgon :: Animation {
 
             if(active == &other) {
                 active = this;
-#ifdef GORGON_OPENRGB_SUPPORT
-                if(internal::openrgb_governor_activated)
-                    internal::openrgb_governor_activated(this);
+#ifdef GORGON_RGB_SUPPORT
+                if(internal::rgb_governor_activated)
+                    internal::rgb_governor_activated(this);
 #endif
             }
         }
@@ -60,15 +60,15 @@ namespace Gorgon :: Animation {
     Governor::~Governor() {
         if(active == this) {
             active = nullptr;
-#ifdef GORGON_OPENRGB_SUPPORT
-            if(internal::openrgb_governor_activated)
-                internal::openrgb_governor_activated(&Active());
+#ifdef GORGON_RGB_SUPPORT
+            if(internal::rgb_governor_activated)
+                internal::rgb_governor_activated(&Active());
 #endif
         }
         
-#ifdef GORGON_OPENRGB_SUPPORT
-        if(internal::openrgb_governor_destroyed)
-            internal::openrgb_governor_destroyed(this);
+#ifdef GORGON_RGB_SUPPORT
+        if(internal::rgb_governor_destroyed)
+            internal::rgb_governor_destroyed(this);
 #endif
 
 		for(auto &c : controllers)

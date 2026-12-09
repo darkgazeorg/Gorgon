@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(OpenRGBExample LANGUAGES CXX)
+project(RGBExample LANGUAGES CXX)
 
 # Only enable Debug and Release builds
 set(CMAKE_CONFIGURATION_TYPES Debug Release)

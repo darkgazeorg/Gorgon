@@ -42,7 +42,7 @@
 #ifdef OPENRGB_CLIENT_STANDALONE
 namespace openrgb {
 #else
-namespace Gorgon :: Devices :: OpenRGB :: LowLevel {
+namespace Gorgon :: Devices :: RGB :: OpenRGB :: LowLevel {
 #endif
 
 namespace {
@@ -1059,5 +1059,5 @@ bool Client::DeleteProfile(const std::string &name) {
 #ifdef OPENRGB_CLIENT_STANDALONE
 } // namespace openrgb
 #else
-} // namespace Gorgon::Devices::OpenRGB::LowLevel
+} // namespace Gorgon::Devices::RGB::OpenRGB::LowLevel
 #endif

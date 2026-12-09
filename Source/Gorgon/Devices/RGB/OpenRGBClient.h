@@ -18,7 +18,7 @@
 #ifdef OPENRGB_CLIENT_STANDALONE
 namespace openrgb {
 #else
-namespace Gorgon :: Devices :: OpenRGB :: LowLevel {
+namespace Gorgon :: Devices :: RGB :: OpenRGB :: LowLevel {
 #endif
 
     // Protocol Constants
@@ -417,8 +417,8 @@ namespace Gorgon :: Devices :: OpenRGB :: LowLevel {
 #ifdef OPENRGB_CLIENT_STANDALONE
 } // namespace openrgb
 #else
-} // namespace Gorgon::Devices::OpenRGB::LowLevel
+} // namespace Gorgon::Devices::RGB::OpenRGB::LowLevel
 
 // Provide convenient namespace alias
-namespace openrgb = Gorgon::Devices::OpenRGB::LowLevel;
+namespace openrgb = Gorgon::Devices::RGB::OpenRGB::LowLevel;
 #endif

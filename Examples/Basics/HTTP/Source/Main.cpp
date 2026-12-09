@@ -34,8 +34,8 @@
 #include <Gorgon/Widgets/Progressbar.h>
 #include <Gorgon/Widgets/Registry.h>
 #include <Gorgon/Progress.h>
-#ifdef GORGON_OPENRGB_SUPPORT
-#include <Gorgon/Devices/OpenRGB.h>
+#ifdef GORGON_RGB_SUPPORT
+#include <Gorgon/Devices/RGB.h>
 #endif
 #include <Gorgon/Widgets/Textarea.h>
 #include <Gorgon/Graphics/Bitmap.h>
@@ -127,9 +127,9 @@ int Main(const std::vector<std::string> &) {
     progressBar.Resize(Units(27.0, 1.0));
     mainPanel.Add(progressBar);
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
     // Does nothing visible if there is no OpenRGB server running.
-    Gorgon::Devices::OpenRGB::Progressbar rgbBar{Gorgon::Devices::OpenRGB::KeyGroup::NumberRow};
+    Gorgon::Devices::RGB::Progressbar rgbBar{Gorgon::Devices::RGB::KeyGroup::NumberRow};
     rgbBar.SetProgressRatio(0.f);
 #endif
 
@@ -139,7 +139,7 @@ int Main(const std::vector<std::string> &) {
     // only need a single progress display, you can skip this and give the widget directly to HTTP.
     Gorgon::MultiTargetProgressDisplay progress;
     progress.AddTarget(progressBar);
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
     progress.AddTarget(rgbBar);
 #endif
 
@@ -695,17 +695,17 @@ int Main(const std::vector<std::string> &) {
         window.Quit();
     });
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
     // When supported, OpenRGB takes control of RGB lighting on your keyboard. 
     // Suspend/resume the connection when the window loses focus to avoid interfering 
     // with other apps. OpenRGB is used for shortcuts below, as well as the progress 
     // bar on the number row.
     window.LostFocusEvent.Register([&]() {
-        Gorgon::Devices::OpenRGB::Suspend();
+        Gorgon::Devices::RGB::Suspend();
     });
 
     window.FocusedEvent.Register([&]() {
-        Gorgon::Devices::OpenRGB::Resume();
+        Gorgon::Devices::RGB::Resume();
     });
 #endif
 

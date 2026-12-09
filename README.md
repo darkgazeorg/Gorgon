@@ -11,7 +11,7 @@ Gorgon is a cross-platform framework for games and visual applications. It provi
 * **Image Processing & Formats** (Software image transformations, scaling/interpolation, image encoding/decoding for PNG, JPEG, LZMA)
 * **UI & Widgets** (Retained-mode UI framework, layout organizers [Flow, List], template-driven styling with composer, STL-like typed widgets [e.g. `List<T>`, `Inputbox<T>`], core controls [Button, Checkbox, Textbox, MarkdownLabel, Panel, ColorPicker, Scrollbars], ready-to-use standard dialog boxes, custom DialogWindow, and built-in tooltip system)
 * **Input & Shortcuts** (Keyboard & mouse event handling, modifier tracking, KeyRepeater, customizable Shortcut manager with multi-key chords and color bindings)
-* **OpenRGB Support** (Hardware RGB integration for keyboards, LED strips, single LEDs, custom effects [fade, pulse, blink, explosion, swipe, reactive], progressbars, shortcut action-key highlighting)
+* **RGB Hardware Lighting Support** (Backend-agnostic RGB integration for keyboards, LED strips, and single LEDs with capability queries and OpenRGB backend; custom effects [fade, pulse, blink, explosion, swipe, reactive], progressbars, shortcut action-key highlighting)
 * **Animation System** (Governors, Controllers, Timers, tweening, and timeline progress tracking)
 * **Audio & Sound** (Multi-channel sound playback, 3D spatial audio environment, streaming audio controllers, PulseAudio backend, format loaders for WAV, OGG Vorbis, FLAC)
 * **Scripting Engine (GScript)** (Embedded language compiler & virtual machine, AST & intermediate bytecode generation, runtime scopes, reflection & C++ binding)

@@ -1,17 +1,16 @@
 /**
- * @file OpenRGB.cpp
- * @brief Implementation of the high-level Gorgon OpenRGB subsystem.
+ * @file RGB.cpp
+ * @brief Implementation of the high-level Gorgon RGB hardware lighting subsystem.
  *
  * Threading model
  * ---------------
- * - `client_mtx` serializes every use of the network client (worker tick, Flush,
+ * - `client_mtx` serializes every use of the backend client (worker tick, Flush,
  *   RestoreAll, mode changes, reconnection).
  * - `state_mtx` guards all in-memory device state (LED colors, flags, registry).
  *   Caller threads only ever take `state_mtx`, update colors, mark the device
  *   dirty and return; they never wait for network I/O.
  * - Lock order is always `client_mtx` -> `state_mtx`.
- * - The worker thread wakes up every 1/FPS seconds, composes the final colors
- *   (this is the place where animations will be progressed in the future),
+ * - The worker thread wakes up every 1/FPS seconds, composes the final colors,
  *   diffs them against what was last sent and flushes only what changed. All
  *   network I/O happens outside of `state_mtx`.
  * - The worker is terminated cleanly through an atexit handler (like the audio
@@ -19,9 +18,13 @@
  *   that no late frame can overwrite the restored state.
  */
 
-#include "../OpenRGB.h"
+#ifdef GORGON_RGB_SUPPORT
+
+#include "../RGB.h"
 #include "Gorgon/String.h"
+#ifdef GORGON_RGB_OPENRGB
 #include "OpenRGBClient.h"
+#endif
 
 #include "../../Graphics/Bitmap.h"
 #include "../../Input/Keyboard.h"
@@ -45,21 +48,84 @@ namespace Gorgon {
     extern bool exiting;
 }
 
-namespace Gorgon :: Devices :: OpenRGB {
+namespace Gorgon :: Devices :: RGB {
 
-    namespace LL = LowLevel;
+#ifdef GORGON_RGB_OPENRGB
+    namespace LL = OpenRGB::LowLevel;
+#else
+    namespace LL {
+        struct Color {
+            uint32_t value = 0;
+            constexpr Color() = default;
+            constexpr Color(uint32_t val) : value(val) {}
+            constexpr Color(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 0)
+                : value(static_cast<uint32_t>(r) |
+                       (static_cast<uint32_t>(g) << 8) |
+                       (static_cast<uint32_t>(b) << 16) |
+                       (static_cast<uint32_t>(a) << 24)) {}
+            static constexpr Color FromRGB(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 0) {
+                return Color(r, g, b, a);
+            }
+            constexpr uint8_t R() const { return static_cast<uint8_t>(value & 0xFF); }
+            constexpr uint8_t G() const { return static_cast<uint8_t>((value >> 8) & 0xFF); }
+            constexpr uint8_t B() const { return static_cast<uint8_t>((value >> 16) & 0xFF); }
+            constexpr uint8_t A() const { return static_cast<uint8_t>((value >> 24) & 0xFF); }
+            constexpr uint32_t ToWireRGB() const { return value & 0x00FFFFFF; }
+            constexpr bool operator==(const Color &other) const { return (value & 0x00FFFFFF) == (other.value & 0x00FFFFFF); }
+            constexpr bool operator!=(const Color &other) const { return !(*this == other); }
+        };
+
+        namespace ModeFlags {
+            inline constexpr uint32_t HasSpeed             = (1 << 0);
+            inline constexpr uint32_t HasDirectionLR       = (1 << 1);
+            inline constexpr uint32_t HasDirectionUD       = (1 << 2);
+            inline constexpr uint32_t HasDirectionHV       = (1 << 3);
+            inline constexpr uint32_t HasBrightness        = (1 << 4);
+            inline constexpr uint32_t HasPerLedColor       = (1 << 5);
+            inline constexpr uint32_t HasModeSpecificColor = (1 << 6);
+            inline constexpr uint32_t HasRandomColor       = (1 << 7);
+        }
+
+        enum class ModeColorMode : uint32_t {
+            None         = 0,
+            PerLed       = 1,
+            ModeSpecific = 2,
+            Random       = 3
+        };
+
+        struct Mode {
+            std::string        name;
+            int32_t            value = 0;
+            uint32_t           flags = 0;
+            uint32_t           speed_min = 0;
+            uint32_t           speed_max = 0;
+            uint32_t           brightness_min = 0;
+            uint32_t           brightness_max = 0;
+            uint32_t           colors_min = 0;
+            uint32_t           colors_max = 0;
+            uint32_t           speed = 0;
+            uint32_t           brightness = 0;
+            uint32_t           direction = 0;
+            uint32_t           color_mode = 0;
+            std::vector<Color> colors;
+        };
+    }
+#endif
+
     namespace K  = Input::Keyboard::Keycodes;
 
-    Utils::Logger Logger("OpenRGB");
+    Utils::Logger Logger("RGB");
     Event<void> DeviceConnectedEvent;
     Event<void, const std::string &> ErrorEvent;
 
     namespace {
+#ifdef GORGON_RGB_OPENRGB
         void fireDeviceConnected() {
             Gorgon::RegisterOnce([]() {
                 DeviceConnectedEvent();
             });
         }
+#endif
 
         void fireError(const std::string &msg) {
             if(!msg.empty()) {
@@ -85,6 +151,8 @@ namespace Gorgon :: Devices :: OpenRGB {
     struct Device::Impl {
         int id = -1;
         bool connected = false;
+        std::string backend;
+        Capability capabilities = Capability::None;
         std::string name, vendor, description, version, serial, location;
         DeviceType type = DeviceType::Unknown;
 
@@ -267,7 +335,12 @@ namespace Gorgon :: Devices :: OpenRGB {
             std::mutex state_mtx, client_mtx, init_mtx, wake_mtx;
             std::condition_variable wake;
 
+#ifdef GORGON_RGB_OPENRGB
             LL::Client client;
+            std::atomic<bool> openrgb_enabled{true};
+#else
+            std::atomic<bool> openrgb_enabled{false};
+#endif
             std::vector<std::unique_ptr<Device>> devices; ///< Registry; stable addresses until Shutdown
 
             std::vector<std::weak_ptr<PImpl>> progressbars;
@@ -1531,6 +1604,7 @@ namespace Gorgon :: Devices :: OpenRGB {
             return colors;
         }
 
+#ifdef GORGON_RGB_OPENRGB
         std::vector<LL::Color> toWireColors(const std::vector<Graphics::RGBA> &rgba) {
             std::vector<LL::Color> out;
             out.reserve(rgba.size());
@@ -1610,6 +1684,7 @@ namespace Gorgon :: Devices :: OpenRGB {
                 }
             }
         }
+#endif
 
         // ---------------------------------------------------------
         // Governor lifecycle hooks
@@ -1662,8 +1737,8 @@ namespace Gorgon :: Devices :: OpenRGB {
             auto &s = S();
             if(!s.hooks_registered) {
                 s.hooks_registered = true;
-                Gorgon::Animation::internal::openrgb_governor_activated = &onGovernorActivated;
-                Gorgon::Animation::internal::openrgb_governor_destroyed = &onGovernorDestroyed;
+                Gorgon::Animation::internal::rgb_governor_activated = &onGovernorActivated;
+                Gorgon::Animation::internal::rgb_governor_destroyed = &onGovernorDestroyed;
             }
         }
 
@@ -1671,12 +1746,15 @@ namespace Gorgon :: Devices :: OpenRGB {
         // Enumeration
         // ---------------------------------------------------------
 
+#ifdef GORGON_RGB_OPENRGB
         void buildDevice(int id, const LL::Controller &c) {
             auto d = std::make_shared<DImpl>();
 
-            d->id          = id;
-            d->connected   = true;
-            d->name        = c.name;
+            d->id           = id;
+            d->connected    = true;
+            d->backend      = "OpenRGB";
+            d->capabilities = OpenRGB::GetCapabilities();
+            d->name         = c.name;
             d->vendor      = c.vendor;
             d->description = c.description;
             d->version     = c.version;
@@ -2425,7 +2503,7 @@ namespace Gorgon :: Devices :: OpenRGB {
                 fireError(tick());
             }
 
-            Logger << "OpenRGB worker stopped";
+            Logger << "RGB worker stopped";
         }
 
         void stopWorker() {
@@ -2449,6 +2527,9 @@ namespace Gorgon :: Devices :: OpenRGB {
 
             if(s.initialized)
                 return true;
+
+            if(!s.openrgb_enabled.load())
+                return false;
 
             if(!force && Clock::now() < s.next_retry)
                 return false;
@@ -2490,11 +2571,21 @@ namespace Gorgon :: Devices :: OpenRGB {
             s.running     = true;
             s.worker      = std::thread(workerLoop);
 
-            Logger << "OpenRGB initialized with " << s.devices.size() << " device(s)";
+            Logger << "RGB initialized with " << s.devices.size() << " device(s)";
 
             ig.unlock();
             return true;
         }
+#else
+        void stopWorker() { }
+
+        std::string tick() { return ""; }
+
+        bool connectNow(const std::string &, uint16_t, bool) {
+            registerGovernorHooks();
+            return false;
+        }
+#endif
 
         bool ensure() {
             auto &s = S();
@@ -2864,6 +2955,14 @@ namespace Gorgon :: Devices :: OpenRGB {
     { }
 
     int Device::GetID() const { return impl->id; }
+
+    std::string Device::GetBackendName() const { return impl->backend; }
+
+    Capability Device::GetCapabilities() const { return impl->capabilities; }
+
+    bool Device::HasCapability(Capability cap) const {
+        return (impl->capabilities & cap) == cap;
+    }
 
     const std::string &Device::GetName() const { return impl->name; }
 
@@ -3902,7 +4001,7 @@ namespace Gorgon :: Devices :: OpenRGB {
     }
 
     // -------------------------------------------------------------
-    // OpenRGB::Animation & Derived Effects
+    // RGB::Animation & Derived Effects
     // -------------------------------------------------------------
 
     namespace {
@@ -4559,8 +4658,20 @@ namespace Gorgon :: Devices :: OpenRGB {
     }
 
     // -------------------------------------------------------------
-    // Context (Governor / Scene Scoped OpenRGB Interface)
+    // Context (Governor / Scene Scoped RGB Interface)
     // -------------------------------------------------------------
+
+    Capability Context::GetCapabilities() const {
+        return RGB::GetCapabilities();
+    }
+
+    bool Context::HasCapability(Capability cap) const {
+        return RGB::HasCapability(cap);
+    }
+
+    std::vector<std::string> Context::GetActiveBackends() const {
+        return RGB::GetActiveBackends();
+    }
 
     std::vector<Device> Context::GetDevices(bool only_connected) const {
         std::vector<Device> list;
@@ -4817,7 +4928,7 @@ namespace Gorgon :: Devices :: OpenRGB {
             return;
 
         if(!governor) {
-            OpenRGB::RestoreAll();
+            RGB::RestoreAll();
             return;
         }
 
@@ -4832,15 +4943,15 @@ namespace Gorgon :: Devices :: OpenRGB {
     }
 
     void Context::Suspend() const {
-        OpenRGB::Suspend();
+        RGB::Suspend();
     }
 
     void Context::Resume() const {
-        OpenRGB::Resume();
+        RGB::Resume();
     }
 
     bool Context::IsSuspended() const {
-        return OpenRGB::IsSuspended();
+        return RGB::IsSuspended();
     }
 
     StateSnapshot Context::CaptureState() const {
@@ -5033,21 +5144,92 @@ namespace Gorgon :: Devices :: OpenRGB {
     }
 
     // -------------------------------------------------------------
+    // Backend-Specific Configuration & Capabilities
+    // -------------------------------------------------------------
+
+#ifdef GORGON_RGB_OPENRGB
+    namespace OpenRGB {
+        void SetServerSettings(const std::string &host, uint16_t port) {
+            auto &s = S();
+            std::lock_guard<std::mutex> ig(s.init_mtx);
+            s.host = host;
+            s.port = port;
+            s.next_retry = {};
+        }
+
+        void SetEnabled(bool enabled) {
+            S().openrgb_enabled.store(enabled);
+        }
+
+        bool IsEnabled() {
+            return S().openrgb_enabled.load();
+        }
+
+        bool IsAvailable() {
+            if(!IsEnabled())
+                return false;
+            return ensure() && S().connected;
+        }
+
+        Capability GetCapabilities() {
+            return Capability::DeviceEnumeration |
+                   Capability::DeviceRescan      |
+                   Capability::PerLEDControl     |
+                   Capability::PerKeyControl     |
+                   Capability::Zones             |
+                   Capability::Matrix2D          |
+                   Capability::HardwareModes     |
+                   Capability::ModeColor         |
+                   Capability::ModeSpeed         |
+                   Capability::ModeBrightness    |
+                   Capability::ModeDirection     |
+                   Capability::StateReadback     |
+                   Capability::HardwareRestore   |
+                   Capability::SuspendResume     |
+                   Capability::RemoteConnection;
+        }
+
+        bool HasCapability(Capability cap) {
+            return (GetCapabilities() & cap) == cap;
+        }
+    }
+#endif
+
+    // -------------------------------------------------------------
     // Global functions (Always Modify Global Layer)
     // -------------------------------------------------------------
 
-    bool Initialize(const std::string &host, uint16_t port, bool suspended) {
+    bool Initialize(bool suspended) {
         if(suspended)
             S().suspended = true;
-        return connectNow(host, port, true);
-    }
-
-    bool Initialize(bool suspended) {
-        return Initialize("127.0.0.1", 6742, suspended);
+        auto &s = S();
+        return connectNow(s.host, s.port, true);
     }
 
     bool IsAvailable() {
         return ensure() && S().connected;
+    }
+
+    Capability GetCapabilities() {
+        Capability caps = Capability::None;
+#ifdef GORGON_RGB_OPENRGB
+        if(OpenRGB::IsEnabled())
+            caps |= OpenRGB::GetCapabilities();
+#endif
+        return caps;
+    }
+
+    bool HasCapability(Capability cap) {
+        return (GetCapabilities() & cap) == cap;
+    }
+
+    std::vector<std::string> GetActiveBackends() {
+        std::vector<std::string> backends;
+#ifdef GORGON_RGB_OPENRGB
+        if(OpenRGB::IsEnabled())
+            backends.emplace_back("OpenRGB");
+#endif
+        return backends;
     }
 
     void Shutdown(bool restore) {
@@ -5062,6 +5244,7 @@ namespace Gorgon :: Devices :: OpenRGB {
 
         stopWorker();
 
+#ifdef GORGON_RGB_OPENRGB
         {
             std::lock_guard<std::mutex> cg(s.client_mtx);
             if(restore)
@@ -5069,6 +5252,9 @@ namespace Gorgon :: Devices :: OpenRGB {
             s.client.Disconnect();
             s.connected = false;
         }
+#else
+        (void)restore;
+#endif
 
         {
             std::lock_guard<std::mutex> sg(s.state_mtx);
@@ -5080,15 +5266,17 @@ namespace Gorgon :: Devices :: OpenRGB {
         }
 
         s.initialized = false;
-        Logger << "OpenRGB shut down" << (restore ? " (restored)" : " (kept state)");
+        Logger << "RGB shut down" << (restore ? " (restored)" : " (kept state)");
     }
 
     void RestoreAll() {
         if(!S().initialized)
             return;
 
+#ifdef GORGON_RGB_OPENRGB
         std::lock_guard<std::mutex> cg(S().client_mtx);
         restoreLocked();
+#endif
     }
 
     void Suspend() {
@@ -5097,10 +5285,11 @@ namespace Gorgon :: Devices :: OpenRGB {
             return;
 
         if(!s.initialized) {
-            Logger << "OpenRGB suspended (pre-initialization)";
+            Logger << "RGB suspended (pre-initialization)";
             return;
         }
 
+#ifdef GORGON_RGB_OPENRGB
         std::lock_guard<std::mutex> cg(s.client_mtx);
         if(!s.client.IsConnected())
             return;
@@ -5123,8 +5312,9 @@ namespace Gorgon :: Devices :: OpenRGB {
             d->hw_mode    = d->orig_mode;
             d->last_sent.clear();
         }
+#endif
 
-        Logger << "OpenRGB suspended: hardware restored to OEM profile";
+        Logger << "RGB suspended: hardware restored to OEM profile";
     }
 
     void Resume() {
@@ -5147,7 +5337,7 @@ namespace Gorgon :: Devices :: OpenRGB {
         }
 
         s.wake.notify_all();
-        Logger << "OpenRGB resumed: software RGB lighting restored";
+        Logger << "RGB resumed: software RGB lighting restored";
     }
 
     bool IsSuspended() {
@@ -5185,6 +5375,7 @@ namespace Gorgon :: Devices :: OpenRGB {
         if(!ensure())
             return;
 
+#ifdef GORGON_RGB_OPENRGB
         auto &s = S();
         std::lock_guard<std::mutex> cg(s.client_mtx);
         if(!s.client.IsConnected())
@@ -5192,6 +5383,7 @@ namespace Gorgon :: Devices :: OpenRGB {
 
         s.client.RescanDevices();
         enumerateControllersLocked();
+#endif
     }
 
     std::vector<Device> GetDevices(bool only_connected) {
@@ -5314,4 +5506,6 @@ namespace Gorgon :: Devices :: OpenRGB {
         GlobalContext().ClearActionKeys();
     }
 
-} // namespace Gorgon::Devices::OpenRGB
+} // namespace Gorgon::Devices::RGB
+
+#endif // GORGON_RGB_SUPPORT

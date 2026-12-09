@@ -167,7 +167,7 @@ if(HTTP)
 endif()
 
 # OpenRGB
-if(OPENRGB)
+if(RGB AND OPENRGB)
     if(WIN32)
         target_link_libraries(Gorgon PUBLIC ws2_32)
     endif()

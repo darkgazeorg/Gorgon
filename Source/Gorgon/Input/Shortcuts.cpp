@@ -2,9 +2,9 @@
 #include "../Window.h"
 #include "../Scene.h"
 
-#ifdef GORGON_OPENRGB_SUPPORT
-#include "../Devices/OpenRGB.h"
-#include "../Devices/OpenRGB/Context.h"
+#ifdef GORGON_RGB_SUPPORT
+#include "../Devices/RGB.h"
+#include "../Devices/RGB/Context.h"
 #endif
 
 #include <map>
@@ -41,22 +41,22 @@ namespace Gorgon :: Input {
         Window *scene_window = nullptr;
         EventToken scene_key_token;
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         const Gorgon::Animation::Governor *current_governor = nullptr;
-        std::shared_ptr<Devices::OpenRGB::internal::ShortcutOverlay> overlay;
+        std::shared_ptr<Devices::RGB::internal::ShortcutOverlay> overlay;
 
-        void syncOpenRGB() {
+        void syncRGB() {
             if(shortcuts.empty() && !overlay)
                 return;
 
             if(!overlay) {
-                overlay = Devices::OpenRGB::internal::registerShortcutOverlay(current_governor);
+                overlay = Devices::RGB::internal::registerShortcutOverlay(current_governor);
             }
 
-            std::vector<Devices::OpenRGB::internal::ShortcutBinding> bindings;
+            std::vector<Devices::RGB::internal::ShortcutBinding> bindings;
             bindings.reserve(shortcuts.size());
             for(const auto &kv : shortcuts) {
-                Devices::OpenRGB::internal::ShortcutBinding b;
+                Devices::RGB::internal::ShortcutBinding b;
                 b.key = kv.first.key;
                 b.modifier = kv.first.modifier;
                 b.color = kv.second.color;
@@ -64,7 +64,7 @@ namespace Gorgon :: Input {
             }
 
             bool active = enabled && (attached_window != nullptr || (attached_scene != nullptr && scene_window != nullptr));
-            Devices::OpenRGB::internal::updateShortcutOverlayBindings(
+            Devices::RGB::internal::updateShortcutOverlayBindings(
                 overlay, current_governor, highlight_mode, modifier_key_color, active, std::move(bindings));
         }
 #endif
@@ -74,11 +74,11 @@ namespace Gorgon :: Input {
 
             auto cur_mod = Input::Keyboard::CurrentModifier;
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
             if(overlay && highlight_mode == ModifierHighlightMode::ActiveModifiers) {
                 if(cur_mod != last_modifier) {
                     last_modifier = cur_mod;
-                    Devices::OpenRGB::internal::markOverlayDirty();
+                    Devices::RGB::internal::markOverlayDirty();
                 }
             }
 #endif
@@ -147,9 +147,9 @@ namespace Gorgon :: Input {
     Shortcuts::~Shortcuts() {
         if(impl) {
             Detach();
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
             if(impl->overlay) {
-                Devices::OpenRGB::internal::unregisterShortcutOverlay(impl->overlay);
+                Devices::RGB::internal::unregisterShortcutOverlay(impl->overlay);
                 impl->overlay.reset();
             }
 #endif
@@ -181,9 +181,9 @@ namespace Gorgon :: Input {
         Detach();
         impl->attached_window = &window;
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         impl->current_governor = nullptr;
-        impl->syncOpenRGB();
+        impl->syncRGB();
 #endif
 
         impl->window_token = window.KeyPreviewEvent.Register([p = impl.get()](Key key, float state) {
@@ -195,9 +195,9 @@ namespace Gorgon :: Input {
         Detach();
         impl->attached_scene = &scene;
 
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         impl->current_governor = &scene;
-        impl->syncOpenRGB();
+        impl->syncRGB();
 #endif
 
         auto onActivate = [p = impl.get()](Scene &s) {
@@ -212,8 +212,8 @@ namespace Gorgon :: Input {
                     p->handleKey(key, state);
                 });
             }
-#ifdef GORGON_OPENRGB_SUPPORT
-            p->syncOpenRGB();
+#ifdef GORGON_RGB_SUPPORT
+            p->syncRGB();
 #endif
         };
 
@@ -223,8 +223,8 @@ namespace Gorgon :: Input {
                 p->scene_key_token = 0;
                 p->scene_window = nullptr;
             }
-#ifdef GORGON_OPENRGB_SUPPORT
-            p->syncOpenRGB();
+#ifdef GORGON_RGB_SUPPORT
+            p->syncRGB();
 #endif
         };
 
@@ -236,8 +236,8 @@ namespace Gorgon :: Input {
             impl->scene_key_token = impl->scene_window->KeyPreviewEvent.Register([p = impl.get()](Key key, float state) {
                 p->handleKey(key, state);
             });
-#ifdef GORGON_OPENRGB_SUPPORT
-            impl->syncOpenRGB();
+#ifdef GORGON_RGB_SUPPORT
+            impl->syncRGB();
 #endif
         }
     }
@@ -245,9 +245,9 @@ namespace Gorgon :: Input {
     void Shortcuts::Detach() {
         impl->detachWindow();
         impl->detachScene();
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         if(impl->overlay) {
-            Devices::OpenRGB::internal::setShortcutOverlayActive(impl->overlay, false);
+            Devices::RGB::internal::setShortcutOverlayActive(impl->overlay, false);
         }
 #endif
     }
@@ -262,11 +262,11 @@ namespace Gorgon :: Input {
 
     void Shortcuts::SetEnabled(bool enabled) {
         impl->enabled = enabled;
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         if(impl->overlay) {
             bool active = enabled && (impl->attached_window != nullptr ||
                                       (impl->attached_scene != nullptr && impl->scene_window != nullptr));
-            Devices::OpenRGB::internal::setShortcutOverlayActive(impl->overlay, active);
+            Devices::RGB::internal::setShortcutOverlayActive(impl->overlay, active);
         }
 #endif
     }
@@ -281,8 +281,8 @@ namespace Gorgon :: Input {
         if(color.A > 0 || entry.color.A == 0) {
             entry.color = color;
         }
-#ifdef GORGON_OPENRGB_SUPPORT
-        impl->syncOpenRGB();
+#ifdef GORGON_RGB_SUPPORT
+        impl->syncRGB();
 #endif
     }
 
@@ -292,15 +292,15 @@ namespace Gorgon :: Input {
 
     void Shortcuts::Reset(const Shortcut &shortcut) {
         impl->shortcuts.erase(shortcut);
-#ifdef GORGON_OPENRGB_SUPPORT
-        impl->syncOpenRGB();
+#ifdef GORGON_RGB_SUPPORT
+        impl->syncRGB();
 #endif
     }
 
     void Shortcuts::Clear() {
         impl->shortcuts.clear();
-#ifdef GORGON_OPENRGB_SUPPORT
-        impl->syncOpenRGB();
+#ifdef GORGON_RGB_SUPPORT
+        impl->syncRGB();
 #endif
     }
 
@@ -318,16 +318,16 @@ namespace Gorgon :: Input {
 
     void Shortcuts::SetColor(const Shortcut &shortcut, Graphics::RGBA color) {
         impl->shortcuts[shortcut].color = color;
-#ifdef GORGON_OPENRGB_SUPPORT
-        impl->syncOpenRGB();
+#ifdef GORGON_RGB_SUPPORT
+        impl->syncRGB();
 #endif
     }
 
     void Shortcuts::SetModifierKeyColor(Graphics::RGBA color) {
         impl->modifier_key_color = color;
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         if(impl->overlay) {
-            Devices::OpenRGB::internal::setShortcutOverlayModifierColor(impl->overlay, color);
+            Devices::RGB::internal::setShortcutOverlayModifierColor(impl->overlay, color);
         }
 #endif
     }
@@ -338,9 +338,9 @@ namespace Gorgon :: Input {
 
     void Shortcuts::SetHighlightMode(ModifierHighlightMode mode) {
         impl->highlight_mode = mode;
-#ifdef GORGON_OPENRGB_SUPPORT
+#ifdef GORGON_RGB_SUPPORT
         if(impl->overlay) {
-            Devices::OpenRGB::internal::setShortcutOverlayMode(impl->overlay, mode);
+            Devices::RGB::internal::setShortcutOverlayMode(impl->overlay, mode);
         }
 #endif
     }
@@ -349,10 +349,10 @@ namespace Gorgon :: Input {
         return impl->highlight_mode;
     }
 
-#ifdef GORGON_OPENRGB_SUPPORT
-    void Shortcuts::SetOpenRGBContext(const Devices::OpenRGB::Context &context) {
+#ifdef GORGON_RGB_SUPPORT
+    void Shortcuts::SetRGBContext(const Devices::RGB::Context &context) {
         impl->current_governor = context.GetGovernor();
-        impl->syncOpenRGB();
+        impl->syncRGB();
     }
 #endif
 
