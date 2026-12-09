@@ -2541,7 +2541,7 @@ namespace Gorgon :: Devices :: RGB {
 
         void workerLoop() {
             auto &s = S();
-            Logger << "OpenRGB worker started";
+            Logger << "RGB worker started";
 
             while(s.running && !Gorgon::exiting) {
                 {
