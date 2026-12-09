@@ -1,3 +1,5 @@
+include(CMakeDependentOption)
+
 set(_GRAPHICS_LIBRARY_CHOICES OpenGL Vulkan)
 
 # Vulkan is the default graphics library on all platforms.
@@ -16,9 +18,7 @@ option(SCRIPTING "Enable scripting module." ON)
 option(UI "Enable UI module. Disabling might break the entire build." ON)
 option(CGI "Enable CGI module. UI depends on CGI module." ON)
 option(RGB "Enable RGB hardware lighting support." ON)
-if(RGB)
-    option(OPENRGB "Enable OpenRGB backend for RGB hardware lighting." ON)
-endif()
+cmake_dependent_option(OPENRGB "Enable OpenRGB backend for RGB hardware lighting." ON "RGB" OFF)
 
 # Optional Features
 option(MAINTAINER "Enable maintainer mode. Currently enables installation of RelWithDebInfo configuration." OFF)
