@@ -45,7 +45,7 @@
 #include <unordered_map>
 
 namespace Gorgon {
-    extern bool exiting;
+    extern std::atomic<bool> exiting;
 }
 
 namespace Gorgon :: Devices :: RGB {
