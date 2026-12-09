@@ -52,65 +52,42 @@ namespace Gorgon :: Devices :: RGB {
 
 #ifdef GORGON_RGB_OPENRGB
     namespace LL = OpenRGB::LowLevel;
-#else
-    namespace LL {
-        struct Color {
-            uint32_t value = 0;
-            constexpr Color() = default;
-            constexpr Color(uint32_t val) : value(val) {}
-            constexpr Color(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 0)
-                : value(static_cast<uint32_t>(r) |
-                       (static_cast<uint32_t>(g) << 8) |
-                       (static_cast<uint32_t>(b) << 16) |
-                       (static_cast<uint32_t>(a) << 24)) {}
-            static constexpr Color FromRGB(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 0) {
-                return Color(r, g, b, a);
-            }
-            constexpr uint8_t R() const { return static_cast<uint8_t>(value & 0xFF); }
-            constexpr uint8_t G() const { return static_cast<uint8_t>((value >> 8) & 0xFF); }
-            constexpr uint8_t B() const { return static_cast<uint8_t>((value >> 16) & 0xFF); }
-            constexpr uint8_t A() const { return static_cast<uint8_t>((value >> 24) & 0xFF); }
-            constexpr uint32_t ToWireRGB() const { return value & 0x00FFFFFF; }
-            constexpr bool operator==(const Color &other) const { return (value & 0x00FFFFFF) == (other.value & 0x00FFFFFF); }
-            constexpr bool operator!=(const Color &other) const { return !(*this == other); }
-        };
-
-        namespace ModeFlags {
-            inline constexpr uint32_t HasSpeed             = (1 << 0);
-            inline constexpr uint32_t HasDirectionLR       = (1 << 1);
-            inline constexpr uint32_t HasDirectionUD       = (1 << 2);
-            inline constexpr uint32_t HasDirectionHV       = (1 << 3);
-            inline constexpr uint32_t HasBrightness        = (1 << 4);
-            inline constexpr uint32_t HasPerLedColor       = (1 << 5);
-            inline constexpr uint32_t HasModeSpecificColor = (1 << 6);
-            inline constexpr uint32_t HasRandomColor       = (1 << 7);
-        }
-
-        enum class ModeColorMode : uint32_t {
-            None         = 0,
-            PerLed       = 1,
-            ModeSpecific = 2,
-            Random       = 3
-        };
-
-        struct Mode {
-            std::string        name;
-            int32_t            value = 0;
-            uint32_t           flags = 0;
-            uint32_t           speed_min = 0;
-            uint32_t           speed_max = 0;
-            uint32_t           brightness_min = 0;
-            uint32_t           brightness_max = 0;
-            uint32_t           colors_min = 0;
-            uint32_t           colors_max = 0;
-            uint32_t           speed = 0;
-            uint32_t           brightness = 0;
-            uint32_t           direction = 0;
-            uint32_t           color_mode = 0;
-            std::vector<Color> colors;
-        };
-    }
 #endif
+
+    namespace ModeFlags {
+        inline constexpr uint32_t HasSpeed             = (1 << 0);
+        inline constexpr uint32_t HasDirectionLR       = (1 << 1);
+        inline constexpr uint32_t HasDirectionUD       = (1 << 2);
+        inline constexpr uint32_t HasDirectionHV       = (1 << 3);
+        inline constexpr uint32_t HasBrightness        = (1 << 4);
+        inline constexpr uint32_t HasPerLedColor       = (1 << 5);
+        inline constexpr uint32_t HasModeSpecificColor = (1 << 6);
+        inline constexpr uint32_t HasRandomColor       = (1 << 7);
+    }
+
+    enum class ModeColorMode : uint32_t {
+        None         = 0,
+        PerLed       = 1,
+        ModeSpecific = 2,
+        Random       = 3
+    };
+
+    struct HardwareMode {
+        std::string                 name;
+        int32_t                     value = 0;
+        uint32_t                    flags = 0;
+        uint32_t                    speed_min = 0;
+        uint32_t                    speed_max = 0;
+        uint32_t                    brightness_min = 0;
+        uint32_t                    brightness_max = 0;
+        uint32_t                    colors_min = 0;
+        uint32_t                    colors_max = 0;
+        uint32_t                    speed = 0;
+        uint32_t                    brightness = 0;
+        uint32_t                    direction = 0;
+        uint32_t                    color_mode = 0;
+        std::vector<Graphics::RGBA> colors;
+    };
 
     namespace K  = Input::Keyboard::Keycodes;
 
@@ -144,7 +121,7 @@ namespace Gorgon :: Devices :: RGB {
         bool touched = false;
         bool mode_dirty = false;
         int active_mode = 0;
-        std::vector<LL::Mode> modes;
+        std::vector<HardwareMode> modes;
         std::vector<Graphics::RGBA> base_leds;
     };
 
@@ -159,14 +136,14 @@ namespace Gorgon :: Devices :: RGB {
         std::vector<LED>  leds;      ///< Public LED metadata (`color` mirrors the global layer's base color)
         std::vector<Zone> zones;
 
-        std::vector<LL::Mode> default_modes;
+        std::vector<HardwareMode> default_modes;
         int direct_mode = -1;
 
         // Snapshot taken on discovery, used for restoration
-        int                   orig_mode = 0;
-        LL::Mode              orig_mode_data;
-        std::vector<LL::Color> orig_colors;
-        bool                  orig_direct = false;
+        int                         orig_mode = 0;
+        HardwareMode                orig_mode_data;
+        std::vector<Graphics::RGBA> orig_colors;
+        bool                        orig_direct = false;
         std::vector<Graphics::RGBA> initial_base_leds;
 
         // Keyboard info
@@ -189,7 +166,7 @@ namespace Gorgon :: Devices :: RGB {
         uint64_t revision    = 0;     ///< Incremented on every write, used to detect concurrent writes
 
         // Only accessed with client_mtx held
-        std::vector<LL::Color> last_sent;
+        std::vector<uint32_t> last_sent;
     };
 
     struct Zone::Impl {
@@ -385,12 +362,12 @@ namespace Gorgon :: Devices :: RGB {
             return r;
         }
 
-        LL::Color wire(const Graphics::RGBA &c) {
-            return LL::Color(c.R, c.G, c.B, 0);
-        }
-
         Graphics::RGBA opaque(const Graphics::RGBA &c) {
             return Graphics::RGBA(c.R, c.G, c.B, Byte(255));
+        }
+
+        bool isNonBlackRGB(const Graphics::RGBA &c) {
+            return c.R != 0 || c.G != 0 || c.B != 0;
         }
 
         //TODO: Use builtin or move to builtin Color subsystem {
@@ -614,7 +591,7 @@ namespace Gorgon :: Devices :: RGB {
             return list;
         }
 
-        bool isDirectMode(const LL::Mode &m) {
+        bool isDirectMode(const HardwareMode &m) {
             return String::ToLower(m.name) == "direct";
         }
 
@@ -716,7 +693,7 @@ namespace Gorgon :: Devices :: RGB {
                     ds.color_mode = m.color_mode;
                     ds.mode_colors.reserve(m.colors.size());
                     for(const auto &c : m.colors)
-                        ds.mode_colors.emplace_back(c.R(), c.G(), c.B(), Byte(255));
+                        ds.mode_colors.push_back(opaque(c));
                 }
                 ds.colors = layer.base_leds;
                 snap.devices.push_back(std::move(ds));
@@ -744,8 +721,9 @@ namespace Gorgon :: Devices :: RGB {
                                 m.color_mode = ds.color_mode;
                                 if(!ds.mode_colors.empty()) {
                                     m.colors.clear();
+                                    m.colors.reserve(ds.mode_colors.size());
                                     for(const auto &c : ds.mode_colors)
-                                        m.colors.push_back(wire(c));
+                                        m.colors.push_back(opaque(c));
                                 }
                             }
                             layer.base_leds = ds.colors;
@@ -1605,6 +1583,14 @@ namespace Gorgon :: Devices :: RGB {
         }
 
 #ifdef GORGON_RGB_OPENRGB
+        LL::Color wire(const Graphics::RGBA &c) {
+            return LL::Color(c.R, c.G, c.B, 0);
+        }
+
+        Graphics::RGBA fromWireColor(const LL::Color &c) {
+            return Graphics::RGBA(c.R(), c.G(), c.B(), Byte(255));
+        }
+
         std::vector<LL::Color> toWireColors(const std::vector<Graphics::RGBA> &rgba) {
             std::vector<LL::Color> out;
             out.reserve(rgba.size());
@@ -1613,32 +1599,94 @@ namespace Gorgon :: Devices :: RGB {
             return out;
         }
 
-        void seedDefaultModeColors(std::vector<LL::Mode> &modes, const LL::Mode &orig_mode_data, const std::vector<LL::Color> &orig_colors = {}) {
-            static const LL::Color palette[] = {
-                LL::Color::FromRGB(255, 0, 0),
-                LL::Color::FromRGB(255, 128, 0),
-                LL::Color::FromRGB(255, 230, 0),
-                LL::Color::FromRGB(0, 230, 60),
-                LL::Color::FromRGB(0, 210, 255),
-                LL::Color::FromRGB(40, 80, 255),
-                LL::Color::FromRGB(180, 0, 255),
-                LL::Color::FromRGB(255, 0, 140)
+        std::vector<Graphics::RGBA> fromWireColors(const std::vector<LL::Color> &colors) {
+            std::vector<Graphics::RGBA> out;
+            out.reserve(colors.size());
+            for(const auto &c : colors)
+                out.push_back(fromWireColor(c));
+            return out;
+        }
+
+        std::vector<uint32_t> packWireColors(const std::vector<LL::Color> &colors) {
+            std::vector<uint32_t> out;
+            out.reserve(colors.size());
+            for(const auto &c : colors)
+                out.push_back(c.ToWireRGB());
+            return out;
+        }
+
+        HardwareMode fromWireMode(const LL::Mode &lm) {
+            HardwareMode m;
+            m.name           = lm.name;
+            m.value          = lm.value;
+            m.flags          = lm.flags;
+            m.speed_min      = lm.speed_min;
+            m.speed_max      = lm.speed_max;
+            m.brightness_min = lm.brightness_min;
+            m.brightness_max = lm.brightness_max;
+            m.colors_min     = lm.colors_min;
+            m.colors_max     = lm.colors_max;
+            m.speed          = lm.speed;
+            m.brightness     = lm.brightness;
+            m.direction      = lm.direction;
+            m.color_mode     = lm.color_mode;
+            m.colors         = fromWireColors(lm.colors);
+            return m;
+        }
+
+        std::vector<HardwareMode> fromWireModes(const std::vector<LL::Mode> &lmodes) {
+            std::vector<HardwareMode> out;
+            out.reserve(lmodes.size());
+            for(const auto &lm : lmodes)
+                out.push_back(fromWireMode(lm));
+            return out;
+        }
+
+        LL::Mode toWireMode(const HardwareMode &m) {
+            LL::Mode lm;
+            lm.name           = m.name;
+            lm.value          = m.value;
+            lm.flags          = m.flags;
+            lm.speed_min      = m.speed_min;
+            lm.speed_max      = m.speed_max;
+            lm.brightness_min = m.brightness_min;
+            lm.brightness_max = m.brightness_max;
+            lm.colors_min     = m.colors_min;
+            lm.colors_max     = m.colors_max;
+            lm.speed          = m.speed;
+            lm.brightness     = m.brightness;
+            lm.direction      = m.direction;
+            lm.color_mode     = m.color_mode;
+            lm.colors         = toWireColors(m.colors);
+            return lm;
+        }
+
+        void seedDefaultModeColors(std::vector<HardwareMode> &modes, const HardwareMode &orig_mode_data, const std::vector<Graphics::RGBA> &orig_colors = {}) {
+            static const Graphics::RGBA palette[] = {
+                Graphics::RGBA(Byte(255), Byte(0),   Byte(0),   Byte(255)),
+                Graphics::RGBA(Byte(255), Byte(128), Byte(0),   Byte(255)),
+                Graphics::RGBA(Byte(255), Byte(230), Byte(0),   Byte(255)),
+                Graphics::RGBA(Byte(0),   Byte(230), Byte(60),  Byte(255)),
+                Graphics::RGBA(Byte(0),   Byte(210), Byte(255), Byte(255)),
+                Graphics::RGBA(Byte(40),  Byte(80),  Byte(255), Byte(255)),
+                Graphics::RGBA(Byte(180), Byte(0),   Byte(255), Byte(255)),
+                Graphics::RGBA(Byte(255), Byte(0),   Byte(140), Byte(255))
             };
             constexpr size_t palette_sz = sizeof(palette) / sizeof(palette[0]);
 
-            LL::Color primary_fallback = LL::Color::FromRGB(0, 200, 255);
+            Graphics::RGBA primary_fallback(Byte(0), Byte(200), Byte(255), Byte(255));
             bool found_primary = false;
             for(const auto &c : orig_mode_data.colors) {
-                if(c.ToWireRGB() != 0) {
-                    primary_fallback = c;
+                if(isNonBlackRGB(c)) {
+                    primary_fallback = opaque(c);
                     found_primary = true;
                     break;
                 }
             }
             if(!found_primary) {
                 for(const auto &c : orig_colors) {
-                    if(c.ToWireRGB() != 0) {
-                        primary_fallback = c;
+                    if(isNonBlackRGB(c)) {
+                        primary_fallback = opaque(c);
                         found_primary = true;
                         break;
                     }
@@ -1646,24 +1694,24 @@ namespace Gorgon :: Devices :: RGB {
             }
 
             for(auto &m : modes) {
-                if((m.flags & LL::ModeFlags::HasModeSpecificColor) == 0) {
-                    if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
-                        if((m.flags & LL::ModeFlags::HasRandomColor) == 0 || m.color_mode != static_cast<uint32_t>(LL::ModeColorMode::Random)) {
-                            m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::PerLed);
+                if((m.flags & ModeFlags::HasModeSpecificColor) == 0) {
+                    if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
+                        if((m.flags & ModeFlags::HasRandomColor) == 0 || m.color_mode != static_cast<uint32_t>(ModeColorMode::Random)) {
+                            m.color_mode = static_cast<uint32_t>(ModeColorMode::PerLed);
                         }
                     }
                     continue;
                 }
 
                 if(m.colors.empty() && m.colors_min > 0)
-                    m.colors.resize(m.colors_min, LL::Color(0, 0, 0, 0));
+                    m.colors.resize(m.colors_min, Graphics::RGBA(Byte(0), Byte(0), Byte(0), Byte(255)));
 
                 if(m.colors.empty() && m.colors_max > 0)
-                    m.colors.resize(1, LL::Color(0, 0, 0, 0));
+                    m.colors.resize(1, Graphics::RGBA(Byte(0), Byte(0), Byte(0), Byte(255)));
 
                 bool any_non_black = false;
                 for(const auto &c : m.colors) {
-                    if(c.ToWireRGB() != 0) {
+                    if(isNonBlackRGB(c)) {
                         any_non_black = true;
                         break;
                     }
@@ -1679,8 +1727,8 @@ namespace Gorgon :: Devices :: RGB {
                     }
                 }
 
-                if((m.flags & LL::ModeFlags::HasRandomColor) == 0 || m.color_mode != static_cast<uint32_t>(LL::ModeColorMode::Random)) {
-                    m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::ModeSpecific);
+                if((m.flags & ModeFlags::HasRandomColor) == 0 || m.color_mode != static_cast<uint32_t>(ModeColorMode::Random)) {
+                    m.color_mode = static_cast<uint32_t>(ModeColorMode::ModeSpecific);
                 }
             }
         }
@@ -1762,22 +1810,22 @@ namespace Gorgon :: Devices :: RGB {
             d->location    = c.location;
             d->type        = (c.type >= LL::DeviceType::Motherboard && c.type <= LL::DeviceType::Unknown) ?
                                 static_cast<DeviceType>(static_cast<int>(c.type)) : DeviceType::Unknown;
-            d->default_modes = c.modes;
+            d->default_modes = fromWireModes(c.modes);
 
             d->orig_mode = c.active_mode;
             d->hw_mode   = c.active_mode;
-            if(c.active_mode >= 0 && c.active_mode < (int)c.modes.size()) {
-                d->orig_mode_data = c.modes[c.active_mode];
+            if(c.active_mode >= 0 && c.active_mode < (int)d->default_modes.size()) {
+                d->orig_mode_data = d->default_modes[c.active_mode];
                 d->orig_direct = isDirectMode(d->orig_mode_data) || d->orig_mode_data.name == "Direct";
             }
-            d->orig_colors = c.colors;
+            d->orig_colors = fromWireColors(c.colors);
 
             seedDefaultModeColors(d->default_modes, d->orig_mode_data, d->orig_colors);
             if(d->orig_mode >= 0 && d->orig_mode < (int)d->default_modes.size()) {
-                if((d->orig_mode_data.flags & LL::ModeFlags::HasModeSpecificColor) != 0) {
+                if((d->orig_mode_data.flags & ModeFlags::HasModeSpecificColor) != 0) {
                     bool any_non_black = false;
                     for(const auto &col : d->orig_mode_data.colors) {
-                        if(col.ToWireRGB() != 0) {
+                        if(isNonBlackRGB(col)) {
                             any_non_black = true;
                             break;
                         }
@@ -1788,15 +1836,15 @@ namespace Gorgon :: Devices :: RGB {
                 }
             }
 
-            for(int i = 0; i < (int)c.modes.size(); i++) {
-                if(c.modes[i].name == "Direct") {
+            for(int i = 0; i < (int)d->default_modes.size(); i++) {
+                if(d->default_modes[i].name == "Direct") {
                     d->direct_mode = i;
                     break;
                 }
             }
             if(d->direct_mode == -1) {
-                for(int i = 0; i < (int)c.modes.size(); i++) {
-                    if(isDirectMode(c.modes[i])) {
+                for(int i = 0; i < (int)d->default_modes.size(); i++) {
+                    if(isDirectMode(d->default_modes[i])) {
                         d->direct_mode = i;
                         break;
                     }
@@ -1970,20 +2018,20 @@ namespace Gorgon :: Devices :: RGB {
                                 d->connected     = true;
                                 d->id            = (int)i;
                                 d->location      = ctrls[i].location;
-                                d->default_modes = ctrls[i].modes;
+                                d->default_modes = fromWireModes(ctrls[i].modes);
                                 d->hw_mode       = ctrls[i].active_mode;
 
                                 // Recompute direct mode index
                                 d->direct_mode = -1;
-                                for(int m = 0; m < (int)ctrls[i].modes.size(); m++) {
-                                    if(ctrls[i].modes[m].name == "Direct") {
+                                for(int m = 0; m < (int)d->default_modes.size(); m++) {
+                                    if(d->default_modes[m].name == "Direct") {
                                         d->direct_mode = m;
                                         break;
                                     }
                                 }
                                 if(d->direct_mode == -1) {
-                                    for(int m = 0; m < (int)ctrls[i].modes.size(); m++) {
-                                        if(isDirectMode(ctrls[i].modes[m])) {
+                                    for(int m = 0; m < (int)d->default_modes.size(); m++) {
+                                        if(isDirectMode(d->default_modes[m])) {
                                             d->direct_mode = m;
                                             break;
                                         }
@@ -1993,19 +2041,19 @@ namespace Gorgon :: Devices :: RGB {
                                 // Only snapshot current hardware baseline if we haven't modified this device yet
                                 if(!d->hw_touched && resolveActiveLayer(*d) == nullptr) {
                                     d->orig_mode = ctrls[i].active_mode;
-                                    if(ctrls[i].active_mode >= 0 && ctrls[i].active_mode < (int)ctrls[i].modes.size()) {
-                                        d->orig_mode_data = ctrls[i].modes[ctrls[i].active_mode];
+                                    if(ctrls[i].active_mode >= 0 && ctrls[i].active_mode < (int)d->default_modes.size()) {
+                                        d->orig_mode_data = d->default_modes[ctrls[i].active_mode];
                                         d->orig_direct = isDirectMode(d->orig_mode_data) || d->orig_mode_data.name == "Direct";
                                     }
-                                    d->orig_colors = ctrls[i].colors;
+                                    d->orig_colors = fromWireColors(ctrls[i].colors);
                                 }
                                 seedDefaultModeColors(d->default_modes, d->orig_mode_data, d->orig_colors);
                                 if(!d->hw_touched && resolveActiveLayer(*d) == nullptr &&
                                    d->orig_mode >= 0 && d->orig_mode < (int)d->default_modes.size()) {
-                                    if((d->orig_mode_data.flags & LL::ModeFlags::HasModeSpecificColor) != 0) {
+                                    if((d->orig_mode_data.flags & ModeFlags::HasModeSpecificColor) != 0) {
                                         bool any_non_black = false;
                                         for(const auto &col : d->orig_mode_data.colors) {
-                                            if(col.ToWireRGB() != 0) {
+                                            if(isNonBlackRGB(col)) {
                                                 any_non_black = true;
                                                 break;
                                             }
@@ -2120,30 +2168,30 @@ namespace Gorgon :: Devices :: RGB {
                              isDirectMode(d->orig_mode_data);
 
             bool has_per_led = !is_direct &&
-                               (((d->orig_mode_data.flags & LL::ModeFlags::HasPerLedColor) != 0) ||
-                                (d->orig_mode_data.color_mode == static_cast<uint32_t>(LL::ModeColorMode::PerLed)));
+                               (((d->orig_mode_data.flags & ModeFlags::HasPerLedColor) != 0) ||
+                                (d->orig_mode_data.color_mode == static_cast<uint32_t>(ModeColorMode::PerLed)));
 
             bool has_mode_specific = !is_direct && !has_per_led &&
-                                     (((d->orig_mode_data.flags & LL::ModeFlags::HasModeSpecificColor) != 0) ||
-                                      (d->orig_mode_data.color_mode == static_cast<uint32_t>(LL::ModeColorMode::ModeSpecific)));
+                                     (((d->orig_mode_data.flags & ModeFlags::HasModeSpecificColor) != 0) ||
+                                      (d->orig_mode_data.color_mode == static_cast<uint32_t>(ModeColorMode::ModeSpecific)));
 
             if(is_direct) {
                 // Direct mode: apply Direct mode, then reinstate original per-LED colors
-                s.client.UpdateMode((uint32_t)d->id, d->orig_mode, d->orig_mode_data);
+                s.client.UpdateMode((uint32_t)d->id, d->orig_mode, toWireMode(d->orig_mode_data));
                 if(d->orig_colors.size() == d->leds.size()) {
-                    s.client.UpdateLEDs((uint32_t)d->id, d->orig_colors);
+                    s.client.UpdateLEDs((uint32_t)d->id, toWireColors(d->orig_colors));
                 }
             }
             else if(has_per_led) {
                 // Hardware mode with per-LED colors:
-                s.client.UpdateMode((uint32_t)d->id, d->orig_mode, d->orig_mode_data);
+                s.client.UpdateMode((uint32_t)d->id, d->orig_mode, toWireMode(d->orig_mode_data));
                 if(d->orig_colors.size() == d->leds.size()) {
-                    s.client.UpdateLEDs((uint32_t)d->id, d->orig_colors);
+                    s.client.UpdateLEDs((uint32_t)d->id, toWireColors(d->orig_colors));
                 }
             }
             else if(has_mode_specific) {
                 // Hardware effect mode with mode-specific colors (Reactive, Static, Breathing, etc.):
-                auto mode_data = d->orig_mode_data;
+                auto mode_data = toWireMode(d->orig_mode_data);
                 if(mode_data.colors.empty() && mode_data.colors_min > 0) {
                     mode_data.colors.resize(mode_data.colors_min, LL::Color(255, 0, 0));
                 }
@@ -2160,8 +2208,8 @@ namespace Gorgon :: Devices :: RGB {
                 if(!any_non_black && !mode_data.colors.empty()) {
                     bool found_orig = false;
                     for(const auto &c : d->orig_colors) {
-                        if(c.ToWireRGB() != 0) {
-                            mode_data.colors[0] = c;
+                        if(isNonBlackRGB(c)) {
+                            mode_data.colors[0] = wire(c);
                             found_orig = true;
                             break;
                         }
@@ -2175,7 +2223,7 @@ namespace Gorgon :: Devices :: RGB {
             }
             else {
                 // Other hardware modes (Random, Spectrum Cycle, Rainbow, None):
-                s.client.UpdateMode((uint32_t)d->id, d->orig_mode, d->orig_mode_data);
+                s.client.UpdateMode((uint32_t)d->id, d->orig_mode, toWireMode(d->orig_mode_data));
             }
         }
 
@@ -2400,13 +2448,13 @@ namespace Gorgon :: Devices :: RGB {
                     if(direct) {
                         j.send_mode = !d->engaged || (d->hw_mode != mode_idx) || layer->mode_dirty;
                         if(j.send_mode && mode_idx >= 0 && mode_idx < (int)layer->modes.size())
-                            j.mode_data = layer->modes[mode_idx];
+                            j.mode_data = toWireMode(layer->modes[mode_idx]);
                         j.colors = toWireColors(composeRGBA(*d, *layer, layer_ctx));
                     }
                     else {
                         j.send_mode = d->engaged || (d->hw_mode != mode_idx) || layer->mode_dirty;
                         if(mode_idx >= 0 && mode_idx < (int)layer->modes.size())
-                            j.mode_data = layer->modes[mode_idx];
+                            j.mode_data = toWireMode(layer->modes[mode_idx]);
                         if((j.mode_data.flags & LL::ModeFlags::HasPerLedColor) != 0)
                             j.colors = toWireColors(composeRGBA(*d, *layer, layer_ctx));
                     }
@@ -2439,11 +2487,12 @@ namespace Gorgon :: Devices :: RGB {
 
                     if((j.mode_data.flags & LL::ModeFlags::HasPerLedColor) != 0 &&
                        j.mode_data.color_mode != static_cast<uint32_t>(LL::ModeColorMode::Random)) {
-                        if(j.send_mode || j.colors != j.d->last_sent) {
+                        auto packed = packWireColors(j.colors);
+                        if(j.send_mode || packed != j.d->last_sent) {
                             ok = s.client.UpdateLEDs((uint32_t)j.d->id, j.colors);
                             if(!ok)
                                 return handleDisconnect(s.client.GetLastError());
-                            j.d->last_sent = j.colors;
+                            j.d->last_sent = std::move(packed);
                         }
                     }
                     else {
@@ -2460,10 +2509,11 @@ namespace Gorgon :: Devices :: RGB {
                 }
 
                 // Direct mode job
+                auto packed = packWireColors(j.colors);
                 if(j.send_mode) {
                     ok = s.client.UpdateMode((uint32_t)j.d->id, j.target_mode, j.mode_data);
                 }
-                else if(j.colors == j.d->last_sent) {
+                else if(packed == j.d->last_sent) {
                     std::lock_guard<std::mutex> sg(s.state_mtx);
                     if(j.d->revision == j.version)
                         j.d->dirty = false;
@@ -2476,7 +2526,7 @@ namespace Gorgon :: Devices :: RGB {
                 if(!ok)
                     return handleDisconnect(s.client.GetLastError());
 
-                j.d->last_sent = j.colors;
+                j.d->last_sent = std::move(packed);
 
                 std::lock_guard<std::mutex> sg(s.state_mtx);
                 j.d->engaged    = true;
@@ -2621,10 +2671,10 @@ namespace Gorgon :: Devices :: RGB {
                 d->revision++;
 
                 const auto &m = layer.modes[idx];
-                if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
+                if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
                     bool any_non_black = false;
                     for(const auto &c : layer.base_leds) {
-                        if(c.A > 0 && (c.R > 0 || c.G > 0 || c.B > 0)) {
+                        if(c.A > 0 && isNonBlackRGB(c)) {
                             any_non_black = true;
                             break;
                         }
@@ -2632,8 +2682,8 @@ namespace Gorgon :: Devices :: RGB {
                     if(!any_non_black) {
                         Graphics::RGBA fallback(Byte(255), Byte(255), Byte(0), Byte(255));
                         for(const auto &c : d->orig_colors) {
-                            if(c.ToWireRGB() != 0) {
-                                fallback = Graphics::RGBA(c.R(), c.G(), c.B(), Byte(255));
+                            if(isNonBlackRGB(c)) {
+                                fallback = opaque(c);
                                 break;
                             }
                         }
@@ -3203,10 +3253,10 @@ namespace Gorgon :: Devices :: RGB {
             return false;
 
         const auto &m = layer.modes[layer.active_mode];
-        if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0)
+        if((m.flags & ModeFlags::HasModeSpecificColor) != 0)
             return true;
 
-        if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
+        if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
             return true;
 
         return false;
@@ -3219,10 +3269,10 @@ namespace Gorgon :: Devices :: RGB {
             return 0;
 
         const auto &m = layer.modes[layer.active_mode];
-        if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0)
+        if((m.flags & ModeFlags::HasModeSpecificColor) != 0)
             return (int)m.colors.size();
 
-        if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
+        if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
             return 1;
 
         return 0;
@@ -3235,10 +3285,10 @@ namespace Gorgon :: Devices :: RGB {
             return 0;
 
         const auto &m = layer.modes[layer.active_mode];
-        if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0)
+        if((m.flags & ModeFlags::HasModeSpecificColor) != 0)
             return (int)m.colors_min;
 
-        if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
+        if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
             return 1;
 
         return 0;
@@ -3251,10 +3301,10 @@ namespace Gorgon :: Devices :: RGB {
             return 0;
 
         const auto &m = layer.modes[layer.active_mode];
-        if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0)
+        if((m.flags & ModeFlags::HasModeSpecificColor) != 0)
             return (int)m.colors_max;
 
-        if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
+        if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m))
             return 1;
 
         return 0;
@@ -3268,18 +3318,18 @@ namespace Gorgon :: Devices :: RGB {
             return out;
 
         const auto &m = layer.modes[layer.active_mode];
-        if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0) {
+        if((m.flags & ModeFlags::HasModeSpecificColor) != 0) {
             out.reserve(m.colors.size());
             for(const auto &c : m.colors)
-                out.emplace_back(c.R(), c.G(), c.B(), Byte(255));
+                out.push_back(opaque(c));
             return out;
         }
 
-        if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
+        if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
             Graphics::RGBA col(Byte(255), Byte(255), Byte(0), Byte(255));
             bool found = false;
             for(const auto &c : layer.base_leds) {
-                if(c.A > 0 && (c.R > 0 || c.G > 0 || c.B > 0)) {
+                if(c.A > 0 && isNonBlackRGB(c)) {
                     col = c;
                     found = true;
                     break;
@@ -3287,8 +3337,8 @@ namespace Gorgon :: Devices :: RGB {
             }
             if(!found) {
                 for(const auto &c : impl->orig_colors) {
-                    if(c.ToWireRGB() != 0) {
-                        col = Graphics::RGBA(c.R(), c.G(), c.B(), Byte(255));
+                    if(isNonBlackRGB(c)) {
+                        col = opaque(c);
                         found = true;
                         break;
                     }
@@ -3308,26 +3358,25 @@ namespace Gorgon :: Devices :: RGB {
             return transparent;
 
         const auto &m = layer.modes[layer.active_mode];
-        if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0) {
+        if((m.flags & ModeFlags::HasModeSpecificColor) != 0) {
             if(color_index < 0 || color_index >= (int)m.colors.size())
                 return transparent;
 
-            const auto &c = m.colors[color_index];
-            return Graphics::RGBA(c.R(), c.G(), c.B(), Byte(255));
+            return opaque(m.colors[color_index]);
         }
 
-        if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
+        if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
             if(color_index != 0)
                 return transparent;
 
             for(const auto &c : layer.base_leds) {
-                if(c.A > 0 && (c.R > 0 || c.G > 0 || c.B > 0)) {
+                if(c.A > 0 && isNonBlackRGB(c)) {
                     return c;
                 }
             }
             for(const auto &c : impl->orig_colors) {
-                if(c.ToWireRGB() != 0) {
-                    return Graphics::RGBA(c.R(), c.G(), c.B(), Byte(255));
+                if(isNonBlackRGB(c)) {
+                    return opaque(c);
                 }
             }
             return Graphics::RGBA(Byte(255), Byte(255), Byte(0), Byte(255));
@@ -3345,7 +3394,7 @@ namespace Gorgon :: Devices :: RGB {
                 return;
 
             auto &m = layer.modes[layer.active_mode];
-            if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0) {
+            if((m.flags & ModeFlags::HasModeSpecificColor) != 0) {
                 if(color_index < 0)
                     return;
 
@@ -3354,13 +3403,13 @@ namespace Gorgon :: Devices :: RGB {
                     return;
 
                 if(color_index >= (int)m.colors.size())
-                    m.colors.resize(color_index + 1, LL::Color(0, 0, 0, 0));
+                    m.colors.resize(color_index + 1, Graphics::RGBA(Byte(0), Byte(0), Byte(0), Byte(255)));
 
-                m.colors[color_index] = wire(color);
-                m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::ModeSpecific);
+                m.colors[color_index] = opaque(color);
+                m.color_mode = static_cast<uint32_t>(ModeColorMode::ModeSpecific);
                 active = layer.active_mode;
             }
-            else if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
+            else if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
                 if(color_index != 0)
                     return;
 
@@ -3375,7 +3424,7 @@ namespace Gorgon :: Devices :: RGB {
                         led.color = col;
                 }
 
-                m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::PerLed);
+                m.color_mode = static_cast<uint32_t>(ModeColorMode::PerLed);
                 touchLayer(*impl, layer);
                 active = layer.active_mode;
             }
@@ -3394,21 +3443,21 @@ namespace Gorgon :: Devices :: RGB {
                 return;
 
             auto &m = layer.modes[layer.active_mode];
-            if((m.flags & LL::ModeFlags::HasModeSpecificColor) != 0) {
+            if((m.flags & ModeFlags::HasModeSpecificColor) != 0) {
                 size_t count = colors.size();
                 if(m.colors_min > 0 && count < m.colors_min)
                     count = m.colors_min;
                 if(m.colors_max > 0 && count > m.colors_max)
                     count = m.colors_max;
 
-                m.colors.resize(count, LL::Color(0, 0, 0, 0));
+                m.colors.resize(count, Graphics::RGBA(Byte(0), Byte(0), Byte(0), Byte(255)));
                 for(size_t i = 0; i < count && i < colors.size(); i++)
-                    m.colors[i] = wire(colors[i]);
+                    m.colors[i] = opaque(colors[i]);
 
-                m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::ModeSpecific);
+                m.color_mode = static_cast<uint32_t>(ModeColorMode::ModeSpecific);
                 active = layer.active_mode;
             }
-            else if((m.flags & LL::ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
+            else if((m.flags & ModeFlags::HasPerLedColor) != 0 && !isDirectMode(m)) {
                 if(colors.empty())
                     return;
 
@@ -3423,7 +3472,7 @@ namespace Gorgon :: Devices :: RGB {
                         led.color = col;
                 }
 
-                m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::PerLed);
+                m.color_mode = static_cast<uint32_t>(ModeColorMode::PerLed);
                 touchLayer(*impl, layer);
                 active = layer.active_mode;
             }
@@ -3439,7 +3488,7 @@ namespace Gorgon :: Devices :: RGB {
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
 
-        return (layer.modes[layer.active_mode].flags & LL::ModeFlags::HasRandomColor) != 0;
+        return (layer.modes[layer.active_mode].flags & ModeFlags::HasRandomColor) != 0;
     }
 
     bool Device::IsRandomColor() const {
@@ -3448,7 +3497,7 @@ namespace Gorgon :: Devices :: RGB {
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
 
-        return layer.modes[layer.active_mode].color_mode == static_cast<uint32_t>(LL::ModeColorMode::Random);
+        return layer.modes[layer.active_mode].color_mode == static_cast<uint32_t>(ModeColorMode::Random);
     }
 
     void Device::SetRandomColor(bool random) {
@@ -3460,16 +3509,16 @@ namespace Gorgon :: Devices :: RGB {
                 return;
 
             auto &m = layer.modes[layer.active_mode];
-            if(random && (m.flags & LL::ModeFlags::HasRandomColor) != 0) {
-                m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::Random);
+            if(random && (m.flags & ModeFlags::HasRandomColor) != 0) {
+                m.color_mode = static_cast<uint32_t>(ModeColorMode::Random);
                 active = layer.active_mode;
             }
-            else if(!random && (m.flags & LL::ModeFlags::HasModeSpecificColor) != 0) {
-                m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::ModeSpecific);
+            else if(!random && (m.flags & ModeFlags::HasModeSpecificColor) != 0) {
+                m.color_mode = static_cast<uint32_t>(ModeColorMode::ModeSpecific);
                 active = layer.active_mode;
             }
-            else if(!random && (m.flags & LL::ModeFlags::HasPerLedColor) != 0) {
-                m.color_mode = static_cast<uint32_t>(LL::ModeColorMode::PerLed);
+            else if(!random && (m.flags & ModeFlags::HasPerLedColor) != 0) {
+                m.color_mode = static_cast<uint32_t>(ModeColorMode::PerLed);
                 active = layer.active_mode;
             }
         }
@@ -3483,7 +3532,7 @@ namespace Gorgon :: Devices :: RGB {
         const auto &layer = getHandleLayer(*impl, context);
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
-        return (layer.modes[layer.active_mode].flags & LL::ModeFlags::HasSpeed) != 0;
+        return (layer.modes[layer.active_mode].flags & ModeFlags::HasSpeed) != 0;
     }
 
     unsigned Device::GetModeSpeed() const {
@@ -3518,7 +3567,7 @@ namespace Gorgon :: Devices :: RGB {
             if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
                 return;
             auto &m = layer.modes[layer.active_mode];
-            if((m.flags & LL::ModeFlags::HasSpeed) == 0)
+            if((m.flags & ModeFlags::HasSpeed) == 0)
                 return;
             if(m.speed_max > 0 || m.speed_min > 0) {
                 auto [low, high] = std::minmax(m.speed_min, m.speed_max);
@@ -3536,7 +3585,7 @@ namespace Gorgon :: Devices :: RGB {
         const auto &layer = getHandleLayer(*impl, context);
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
-        uint32_t dir_mask = LL::ModeFlags::HasDirectionLR | LL::ModeFlags::HasDirectionUD | LL::ModeFlags::HasDirectionHV;
+        uint32_t dir_mask = ModeFlags::HasDirectionLR | ModeFlags::HasDirectionUD | ModeFlags::HasDirectionHV;
         return (layer.modes[layer.active_mode].flags & dir_mask) != 0;
     }
 
@@ -3545,7 +3594,7 @@ namespace Gorgon :: Devices :: RGB {
         const auto &layer = getHandleLayer(*impl, context);
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
-        return (layer.modes[layer.active_mode].flags & LL::ModeFlags::HasDirectionLR) != 0;
+        return (layer.modes[layer.active_mode].flags & ModeFlags::HasDirectionLR) != 0;
     }
 
     bool Device::SupportsModeDirectionUD() const {
@@ -3553,7 +3602,7 @@ namespace Gorgon :: Devices :: RGB {
         const auto &layer = getHandleLayer(*impl, context);
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
-        return (layer.modes[layer.active_mode].flags & LL::ModeFlags::HasDirectionUD) != 0;
+        return (layer.modes[layer.active_mode].flags & ModeFlags::HasDirectionUD) != 0;
     }
 
     bool Device::SupportsModeDirectionHV() const {
@@ -3561,7 +3610,7 @@ namespace Gorgon :: Devices :: RGB {
         const auto &layer = getHandleLayer(*impl, context);
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
-        return (layer.modes[layer.active_mode].flags & LL::ModeFlags::HasDirectionHV) != 0;
+        return (layer.modes[layer.active_mode].flags & ModeFlags::HasDirectionHV) != 0;
     }
 
     ModeDirection Device::GetModeDirection() const {
@@ -3580,7 +3629,7 @@ namespace Gorgon :: Devices :: RGB {
             if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
                 return;
             auto &m = layer.modes[layer.active_mode];
-            uint32_t dir_mask = LL::ModeFlags::HasDirectionLR | LL::ModeFlags::HasDirectionUD | LL::ModeFlags::HasDirectionHV;
+            uint32_t dir_mask = ModeFlags::HasDirectionLR | ModeFlags::HasDirectionUD | ModeFlags::HasDirectionHV;
             if((m.flags & dir_mask) == 0)
                 return;
             m.direction = static_cast<uint32_t>(direction);
@@ -3595,7 +3644,7 @@ namespace Gorgon :: Devices :: RGB {
         const auto &layer = getHandleLayer(*impl, context);
         if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
             return false;
-        return (layer.modes[layer.active_mode].flags & LL::ModeFlags::HasBrightness) != 0;
+        return (layer.modes[layer.active_mode].flags & ModeFlags::HasBrightness) != 0;
     }
 
     unsigned Device::GetModeBrightness() const {
@@ -3630,7 +3679,7 @@ namespace Gorgon :: Devices :: RGB {
             if(layer.active_mode < 0 || layer.active_mode >= (int)layer.modes.size())
                 return;
             auto &m = layer.modes[layer.active_mode];
-            if((m.flags & LL::ModeFlags::HasBrightness) == 0)
+            if((m.flags & ModeFlags::HasBrightness) == 0)
                 return;
             if(m.brightness_max > 0 || m.brightness_min > 0) {
                 auto [low, high] = std::minmax(m.brightness_min, m.brightness_max);
