@@ -2242,6 +2242,9 @@ namespace Gorgon :: Devices :: RGB {
 
         std::string tryReconnect() {
             auto &s = S();
+            if(!s.openrgb_enabled.load())
+                return "";
+
             if(Clock::now() < s.next_reconnect)
                 return "";
 
@@ -2519,30 +2522,27 @@ namespace Gorgon :: Devices :: RGB {
             Shutdown();
         }
 
-        bool connectNow(const std::string &host, uint16_t port, bool force) {
+        bool connectNow(bool force) {
             auto &s = S();
             std::unique_lock<std::mutex> ig(s.init_mtx);
 
             registerGovernorHooks();
 
-            if(s.initialized)
-                return true;
-
             if(!s.openrgb_enabled.load())
                 return false;
 
+            if(s.initialized)
+                return true;
+
             if(!force && Clock::now() < s.next_retry)
                 return false;
-
-            s.host = host;
-            s.port = port;
 
             std::string err;
             {
                 std::lock_guard<std::mutex> cg(s.client_mtx);
 
                 s.client.Disconnect();
-                if(!s.client.Connect(host, port, 1000) || !handshake()) {
+                if(!s.client.Connect(s.host, s.port, 1000) || !handshake()) {
                     err = s.client.GetLastError();
                     s.client.Disconnect();
                     s.next_retry = Clock::now() + std::chrono::seconds(5);
@@ -2581,7 +2581,7 @@ namespace Gorgon :: Devices :: RGB {
 
         std::string tick() { return ""; }
 
-        bool connectNow(const std::string &, uint16_t, bool) {
+        bool connectNow(bool) {
             registerGovernorHooks();
             return false;
         }
@@ -2589,10 +2589,13 @@ namespace Gorgon :: Devices :: RGB {
 
         bool ensure() {
             auto &s = S();
+            if(!s.openrgb_enabled.load())
+                return false;
+
             if(s.initialized)
                 return true;
 
-            return connectNow(s.host, s.port, false);
+            return connectNow(false);
         }
 
         /// Applies a hardware mode in the given governor context
@@ -5152,13 +5155,17 @@ namespace Gorgon :: Devices :: RGB {
         void SetServerSettings(const std::string &host, uint16_t port) {
             auto &s = S();
             std::lock_guard<std::mutex> ig(s.init_mtx);
+            std::lock_guard<std::mutex> cg(s.client_mtx);
             s.host = host;
             s.port = port;
             s.next_retry = {};
+            s.next_reconnect = {};
         }
 
         void SetEnabled(bool enabled) {
             S().openrgb_enabled.store(enabled);
+            if(!enabled)
+                Shutdown(true);
         }
 
         bool IsEnabled() {
@@ -5202,8 +5209,7 @@ namespace Gorgon :: Devices :: RGB {
     bool Initialize(bool suspended) {
         if(suspended)
             S().suspended = true;
-        auto &s = S();
-        return connectNow(s.host, s.port, true);
+        return connectNow(true);
     }
 
     bool IsAvailable() {
