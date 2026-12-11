@@ -459,5 +459,6 @@ bool Application::Quit() {
     if(batchThread.joinable()) {
         batchThread.join();
     }
+    window.Quit();
     return true;
 }

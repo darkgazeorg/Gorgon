@@ -662,15 +662,24 @@ namespace internal {
     }
     
     void Window::AllowResize() {
-        XSizeHints *sizehints=XAllocSizeHints();
-        sizehints->min_width=0;
-        sizehints->max_width=std::numeric_limits<int>::max();
-        sizehints->min_height=0;
-        sizehints->max_height=std::numeric_limits<int>::max();
-        sizehints->flags=PMinSize | PMaxSize;
-        XSetWMNormalHints(WindowManager::display, data->handle, sizehints);	
-        XFlush(WindowManager::display);
+        XSizeHints *sizehints = XAllocSizeHints();
+        sizehints->min_width  = 0;
+        sizehints->max_width  = 32767;
+        sizehints->min_height = 0;
+        sizehints->max_height = 32767;
+        sizehints->flags = PMinSize | PMaxSize;
+        XSetWMNormalHints(WindowManager::display, data->handle, sizehints);
         XFree(sizehints);
+
+        // Force KWin to relayout the title bar
+        XWindowAttributes attr;
+        if (XGetWindowAttributes(WindowManager::display, data->handle, &attr)) {
+            XResizeWindow(WindowManager::display, data->handle, attr.width + 1, attr.height);
+            XSync(WindowManager::display, False);
+            XResizeWindow(WindowManager::display, data->handle, attr.width, attr.height);
+        }
+
+        XFlush(WindowManager::display);
         allowresize = true;
     }
     
