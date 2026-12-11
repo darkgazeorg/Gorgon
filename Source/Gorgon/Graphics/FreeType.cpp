@@ -121,7 +121,7 @@ namespace Gorgon :: Graphics {
     FreeType::~FreeType() {
         delete lib;
         
-        destroylist.Destroy();
+        cache.destroylist.Destroy();
     }
     
     bool FreeType::finalizeload() {
@@ -391,7 +391,7 @@ namespace Gorgon :: Graphics {
             done++; //already loaded glyphs are also counted as done
 
             //we already have this glyph
-            if(glyphmap.count(g)) continue;
+            if(cache.glyphmap.count(g)) continue;
 
             auto index = FT_Get_Char_Index(lib->face, g);
             
@@ -414,8 +414,8 @@ namespace Gorgon :: Graphics {
             }
 
             //check if glyph is already loaded. if so use the same
-            if(ft_to_map.count(index) && glyphmap.count(ft_to_map[index])) {
-                glyphmap[g] = glyphmap[ft_to_map[index]];
+            if(cache.ft_to_map.count(index) && cache.glyphmap.count(cache.ft_to_map[index])) {
+                cache.glyphmap[g] = cache.glyphmap[cache.ft_to_map[index]];
                 continue;
             }
 
@@ -433,17 +433,17 @@ namespace Gorgon :: Graphics {
                     return false;
             }
 
-            destroylist.Add(*bmp);
-            destroylist.Add(*withoffset);
+            cache.destroylist.Add(*bmp);
+            cache.destroylist.Add(*withoffset);
 
-            glyphmap[g] = {{bmp, withoffset},
+            cache.glyphmap[g] = {{bmp, withoffset},
                            slot->linearHoriAdvance/float(1<<16),
                            {(int)slot->bitmap_left, (int)-slot->bitmap_top},
                            (unsigned int)index};
-            ft_to_map[index] = g;
+            cache.ft_to_map[index] = g;
 
-            if(g < 127 && isdigit(g) && digw < bmp->GetWidth())
-                digw = bmp->GetWidth();
+            if(g < 127 && isdigit(g) && cache.digw < bmp->GetWidth())
+                cache.digw = bmp->GetWidth();
 
             if(prepare) {
                 bmp->Prepare();
@@ -500,47 +500,47 @@ namespace Gorgon :: Graphics {
     
     
     bool FreeType::IsReady() const {
-        return height != 0 && (lib->face != nullptr || !glyphmap.empty());
+        return height != 0 && (lib->face != nullptr || !cache.glyphmap.empty());
     }
 
     Geometry::Size FreeType::GetSize(Glyph chr) const {
-		if(glyphmap.count(chr))
-			return glyphmap.at(chr).images.regular->GetSize();
-		else if(glyphmap.count(0) && !internal::isspace(chr) && !internal::isnewline(chr) && chr != '\t')
-			return glyphmap.at(0).images.regular->GetSize();
+		if(cache.glyphmap.count(chr))
+			return cache.glyphmap.at(chr).images.regular->GetSize();
+		else if(cache.glyphmap.count(0) && !internal::isspace(chr) && !internal::isnewline(chr) && chr != '\t')
+			return cache.glyphmap.at(0).images.regular->GetSize();
 		else
 			return{0, 0};
 	}
 	
 	Geometry::Point FreeType::GetOffset(Glyph chr) const {
-		if(glyphmap.count(chr))
-			return glyphmap.at(chr).offset;
-		else if(glyphmap.count(0) && !internal::isspace(chr) && !internal::isnewline(chr) && chr != '\t')
-			return glyphmap.at(0).offset;
+		if(cache.glyphmap.count(chr))
+			return cache.glyphmap.at(chr).offset;
+		else if(cache.glyphmap.count(0) && !internal::isspace(chr) && !internal::isnewline(chr) && chr != '\t')
+			return cache.glyphmap.at(0).offset;
 		else
 			return{0, 0};
     }
 
     float FreeType::GetCursorAdvance(Glyph chr) const  {
-        if(glyphmap.count(chr))
-			return glyphmap.at(chr).advance;
+        if(cache.glyphmap.count(chr))
+			return cache.glyphmap.at(chr).advance;
         else if(chr == '\t')
             return (float)height;
         else if(internal::isspace(chr))
             return float(height / 4.f);
-        else if(glyphmap.count(0))
-			return glyphmap.at(0).advance;
+        else if(cache.glyphmap.count(0))
+			return cache.glyphmap.at(0).advance;
         else
 			return 0;
 	}
 	
 	bool FreeType::Exists(Glyph g) const {
-        int c = (int)glyphmap.count(g);
+        int c = (int)cache.glyphmap.count(g);
         return c != 0;
     }
     
     bool FreeType::Available(Glyph g) const {
-        if(glyphmap.count(g))
+        if(cache.glyphmap.count(g))
 			return true;
         
         if(!lib->face)
@@ -550,26 +550,26 @@ namespace Gorgon :: Graphics {
     }
     
     void FreeType::Render(Glyph chr, TextureTarget &target, Geometry::Pointf location, RGBAf color) const {
-        if(glyphmap.count(chr)) {
-            auto glyph = glyphmap.at(chr);
+        if(cache.glyphmap.count(chr)) {
+            auto glyph = cache.glyphmap.at(chr);
             glyph.images.regular->Draw(target, location + glyph.offset + Geometry::Pointf(0.f, (float)baseline), color);
         }
-        else if(glyphmap.count(0) && !internal::isspace(chr) && !internal::isnewline(chr) && chr != '\t') {
-			auto glyph = glyphmap.at(0);
+        else if(cache.glyphmap.count(0) && !internal::isspace(chr) && !internal::isnewline(chr) && chr != '\t') {
+			auto glyph = cache.glyphmap.at(0);
 			glyph.images.regular->Draw(target, location + glyph.offset + Geometry::Pointf(0.f, (float)baseline), color);
 		}
     }
     
     Drawable *FreeType::GetCharacter(Glyph chr) {
-        if(glyphmap.count(chr)) {
-            auto glyph = glyphmap.at(chr);
+        if(cache.glyphmap.count(chr)) {
+            auto glyph = cache.glyphmap.at(chr);
             return glyph.images.regular;
         }
         else {
 			LoadGlyphs(chr);
             
-            if(glyphmap.count(chr)) {
-                auto glyph = glyphmap.at(chr);
+            if(cache.glyphmap.count(chr)) {
+                auto glyph = cache.glyphmap.at(chr);
                 return glyph.images.regular;
             }
 		}
@@ -578,11 +578,11 @@ namespace Gorgon :: Graphics {
     }
     
     Geometry::Pointf FreeType::KerningDistance(Glyph chr1, Glyph chr2) const {
-        if(!lib->face || !haskerning || !glyphmap.count(chr1) || !glyphmap.count(chr2))
+        if(!lib->face || !haskerning || !cache.glyphmap.count(chr1) || !cache.glyphmap.count(chr2))
             return {0.f, 0.f};
         
         FT_Vector p;
-        FT_Get_Kerning(lib->face, glyphmap.at(chr1).ftindex, glyphmap.at(chr2).ftindex, FT_KERNING_DEFAULT, &p);
+        FT_Get_Kerning(lib->face, cache.glyphmap.at(chr1).ftindex, cache.glyphmap.at(chr2).ftindex, FT_KERNING_DEFAULT, &p);
 
         return {std::round(p.x / 64.f), std::round(p.y / 64.f)};
     }
@@ -620,7 +620,7 @@ namespace Gorgon :: Graphics {
         }
         
         for(auto &range : ranges) 
-            loadglyphs(range, true);
+            loadglyphs(range, !keeppacked);
         
         if(keeppacked)
             pack();
@@ -634,15 +634,15 @@ namespace Gorgon :: Graphics {
 		GlyphDescriptor d;
 		int gs = int(GetHeight() / 10);
 
-		if(glyphmap.count('0') && glyphmap['0'].advance != 0 && glyphmap['0'].images.regular != nullptr)
-			d = glyphmap['0'];
-		else if(glyphmap.count('A') && glyphmap['A'].advance != 0 && glyphmap['A'].images.regular != nullptr)
-			d = glyphmap['A'];
-		else if(glyphmap.count('_') && glyphmap['_'].advance != 0 && glyphmap['_'].images.regular != nullptr)
-			d = glyphmap['_'];
+		if(cache.glyphmap.count('0') && cache.glyphmap['0'].advance != 0 && cache.glyphmap['0'].images.regular != nullptr)
+			d = cache.glyphmap['0'];
+		else if(cache.glyphmap.count('A') && cache.glyphmap['A'].advance != 0 && cache.glyphmap['A'].images.regular != nullptr)
+			d = cache.glyphmap['A'];
+		else if(cache.glyphmap.count('_') && cache.glyphmap['_'].advance != 0 && cache.glyphmap['_'].images.regular != nullptr)
+			d = cache.glyphmap['_'];
 		
 		if(d.advance != 0 && d.images.regular != nullptr)
-			gs = (int)std::round(d.advance - d.images.regular->GetWidth() + glyphmap['0'].offset.X);
+			gs = (int)std::round(d.advance - d.images.regular->GetWidth() + cache.glyphmap['0'].offset.X);
 
 		if(gs < 1)
 			gs = 1;
@@ -655,8 +655,8 @@ namespace Gorgon :: Graphics {
         
         //copy kerning table
         if(haskerning) {
-            for(auto &l : glyphmap) {
-                for(auto &r : glyphmap) {
+            for(auto &l : cache.glyphmap) {
+                for(auto &r : cache.glyphmap) {
                     auto p = KerningDistance(l.first, r.first);
                     
                     if(p.X != 0 || p.Y != 0) {
@@ -668,7 +668,7 @@ namespace Gorgon :: Graphics {
         
         std::map<const RectangularDrawable*, Bitmap*> newmapping;
         
-        for(auto &g : glyphmap) {
+        for(auto &g : cache.glyphmap) {
             if(!newmapping.count(g.second.images.regular)) {
                 if(dynamic_cast<const Bitmap*>(g.second.images.regular)) {
                     auto img = dynamic_cast<const Bitmap*>(g.second.images.regular);
@@ -678,21 +678,21 @@ namespace Gorgon :: Graphics {
                     if(prepare)
                         newmapping[img]->Prepare();
                 }
-                else if(dynamic_cast<const TextureImage*>(g.second.images.regular) && atlasdata.GetTotalSize() > 0 && 
-                        dynamic_cast<const TextureImage*>(g.second.images.regular)->GetID() == atlas.GetID()) {
+                else if(dynamic_cast<const TextureImage*>(g.second.images.regular) && cache.atlasdata.GetTotalSize() > 0 && 
+                        dynamic_cast<const TextureImage*>(g.second.images.regular)->GetID() == cache.atlas.GetID()) {
                     auto img = dynamic_cast<const TextureImage*>(g.second.images.regular);
                     
                     //create a new bitmap
-                    auto bmp = new Bitmap(g.second.images.regular->GetSize(), atlasdata.GetMode());
+                    auto bmp = new Bitmap(g.second.images.regular->GetSize(), cache.atlasdata.GetMode());
                     
                     //copy atlas data back to it
                     auto c = img->GetCoordinates();
-                    int left   = (int)std::round(c[0].X * atlasdata.GetWidth());
-                    int right  = (int)std::round(c[2].X * atlasdata.GetWidth());
-                    int top    = (int)std::round(c[0].Y * atlasdata.GetHeight());
-                    int bottom = (int)std::round(c[2].Y * atlasdata.GetHeight());
+                    int left   = (int)std::round(c[0].X * cache.atlasdata.GetWidth());
+                    int right  = (int)std::round(c[2].X * cache.atlasdata.GetWidth());
+                    int top    = (int)std::round(c[0].Y * cache.atlasdata.GetHeight());
+                    int bottom = (int)std::round(c[2].Y * cache.atlasdata.GetHeight());
                     
-                    atlasdata.CopyTo(bmp->GetData(), {left, top, right, bottom});
+                    cache.atlasdata.CopyTo(bmp->GetData(), {left, top, right, bottom});
                     if(prepare)
                         bmp->Prepare();
                     
@@ -716,15 +716,15 @@ namespace Gorgon :: Graphics {
 		GlyphDescriptor d;
 		int gs = int(GetHeight() / 10);
 
-		if(glyphmap.count('0') && glyphmap['0'].advance != 0 && glyphmap['0'].images.regular != nullptr)
-			d = glyphmap['0'];
-		else if(glyphmap.count('A') && glyphmap['A'].advance != 0 && glyphmap['A'].images.regular != nullptr)
-			d = glyphmap['A'];
-		else if(glyphmap.count('_') && glyphmap['_'].advance != 0 && glyphmap['_'].images.regular != nullptr)
-			d = glyphmap['_'];
+		if(cache.glyphmap.count('0') && cache.glyphmap['0'].advance != 0 && cache.glyphmap['0'].images.regular != nullptr)
+			d = cache.glyphmap['0'];
+		else if(cache.glyphmap.count('A') && cache.glyphmap['A'].advance != 0 && cache.glyphmap['A'].images.regular != nullptr)
+			d = cache.glyphmap['A'];
+		else if(cache.glyphmap.count('_') && cache.glyphmap['_'].advance != 0 && cache.glyphmap['_'].images.regular != nullptr)
+			d = cache.glyphmap['_'];
 
 		if(d.advance != 0 && d.images.regular != nullptr)
-			gs = (int)std::round(d.advance - d.images.regular->GetWidth() + glyphmap['0'].offset.X);
+			gs = (int)std::round(d.advance - d.images.regular->GetWidth() + cache.glyphmap['0'].offset.X);
 
 		if(gs < 1)
 			gs = 1;
@@ -737,8 +737,8 @@ namespace Gorgon :: Graphics {
         
         //copy kerning table
         if(haskerning) {
-            for(auto &l : glyphmap) {
-                for(auto &r : glyphmap) {
+            for(auto &l : cache.glyphmap) {
+                for(auto &r : cache.glyphmap) {
                     auto p = KerningDistance(l.first, r.first);
                     
                     if(p.X != 0 || p.Y != 0) {
@@ -749,10 +749,10 @@ namespace Gorgon :: Graphics {
         }
 
         //if there is no atlasdata, there is no way or reason to unpack
-        if(unpack && atlasdata.GetTotalSize() != 0) {
+        if(unpack && cache.atlasdata.GetTotalSize() != 0) {
             std::map<const RectangularDrawable*, Bitmap *> map;
 
-            for(auto &g : glyphmap) {
+            for(auto &g : cache.glyphmap) {
                 // already bitmap no need to do anything
                 if(dynamic_cast<const Bitmap*>(g.second.images.regular)) {
                     font.AddGlyph(g.first, *g.second.images.regular, g.second.offset + Geometry::Pointf(0, baseline), g.second.advance);
@@ -762,20 +762,20 @@ namespace Gorgon :: Graphics {
                     auto img = dynamic_cast<const TextureImage*>(g.second.images.regular);
                     
                     //if the glyph is not transformed and can be transformed
-                    if(!map.count(g.second.images.regular) && img && img->GetID() == atlas.GetID()) {
+                    if(!map.count(g.second.images.regular) && img && img->GetID() == cache.atlas.GetID()) {
                         //create a new bitmap
-                        auto bmp = new Bitmap(g.second.images.regular->GetSize(), atlasdata.GetMode());
+                        auto bmp = new Bitmap(g.second.images.regular->GetSize(), cache.atlasdata.GetMode());
                         
                         font.Adopt(*bmp);
                         
                         //copy atlas data back to it
                         auto c = img->GetCoordinates();
-                        int left   = (int)std::round(c[0].X * atlasdata.GetWidth());
-                        int right  = (int)std::round(c[2].X * atlasdata.GetWidth());
-                        int top    = (int)std::round(c[0].Y * atlasdata.GetHeight());
-                        int bottom = (int)std::round(c[2].Y * atlasdata.GetHeight());
+                        int left   = (int)std::round(c[0].X * cache.atlasdata.GetWidth());
+                        int right  = (int)std::round(c[2].X * cache.atlasdata.GetWidth());
+                        int top    = (int)std::round(c[0].Y * cache.atlasdata.GetHeight());
+                        int bottom = (int)std::round(c[2].Y * cache.atlasdata.GetHeight());
                         
-                        atlasdata.CopyTo(bmp->GetData(), {left, top, right, bottom}, {0, 0});
+                        cache.atlasdata.CopyTo(bmp->GetData(), {left, top, right, bottom}, {0, 0});
                         if(prepare)
                             bmp->Prepare();
                         
@@ -792,25 +792,25 @@ namespace Gorgon :: Graphics {
         }
         else {
             //add glpyhs
-            for(auto &g : glyphmap) {
+            for(auto &g : cache.glyphmap) {
                 font.AddGlyph(g.first, *g.second.images.regular, g.second.offset + Geometry::Pointf(0, baseline), g.second.advance);
             }
             
             //transfer ownership
-            for(const auto &i : destroylist) {
+            for(const auto &i : cache.destroylist) {
                 font.Adopt(i);
             }
             
             //if we have atlas
-            if(atlas.GetID()) {
+            if(cache.atlas.GetID()) {
                 //adopt and release it
-                font.Adopt(*new TextureImage(atlas.GetID(), atlas.GetMode(), atlas.GetImageSize()));
-                atlas.Release();
+                font.Adopt(*new TextureImage(cache.atlas.GetID(), cache.atlas.GetMode(), cache.atlas.GetImageSize()));
+                cache.atlas.Release();
             }
         }
         
         //clear to ensure they wont be destroyed
-        destroylist.Clear(); 
+        cache.destroylist.Clear(); 
         
         Clear();
         
@@ -819,16 +819,17 @@ namespace Gorgon :: Graphics {
     
 
     void FreeType::Clear(){
-        glyphmap.clear();
-        destroylist.DeleteAll();
+        cache.glyphmap.clear();
+        cache.ft_to_map.clear();
+        cache.destroylist.DeleteAll();
 
-        atlasdata.Destroy();
+        cache.atlasdata.Destroy();
         
         std::vector<bool> e;
-        std::swap(used, e);
-        rowsused = 0;
+        std::swap(cache.used, e);
+        cache.rowsused = 0;
             
-		digw = 0;
+		cache.digw = 0;
     }
     
     
@@ -838,18 +839,18 @@ namespace Gorgon :: Graphics {
         int w = CeilToPowerOf2(unsigned(sqrt(float(size))));
         int h = CeilToPowerOf2((int)ceil(float(size) / w));
         
-        if(atlas.GetID()) {
+        if(cache.atlas.GetID()) {
             //resize and copy everything
             
             std::vector<bool> nu(w*h);
-            int ow = atlasdata.GetWidth(), oh = atlasdata.GetHeight();
+            int ow = cache.atlasdata.GetWidth(), oh = cache.atlasdata.GetHeight();
             for(int y=0; y<oh; y++)
                 for(int x=0; x<ow; x++)
-                    nu[y*w+x] = used[y*ow+x];
+                    nu[y*w+x] = cache.used[y*ow+x];
                 
-            std::swap(used, nu);
+            std::swap(cache.used, nu);
             
-            for(auto &g : glyphmap) {
+            for(auto &g : cache.glyphmap) {
                 if(g.second.images.regular && dynamic_cast<const TextureImage*>(g.second.images.regular)) {
                     //cast away constness, we need to update them as their base is modified
                     auto im = dynamic_cast<TextureImage*>(g.second.images.regular);
@@ -866,16 +867,16 @@ namespace Gorgon :: Graphics {
             
             
             Containers::Image ni({w, h}, ColorMode::Alpha);
-            atlasdata.CopyTo(ni, {0, 0});
-            atlasdata.Swap(ni);
+            cache.atlasdata.CopyTo(ni, {0, 0});
+            cache.atlasdata.Swap(ni);
 
-            GL::UpdateTexture(atlas.GetID(), atlasdata);
-            atlas.Set(atlas.GetID(), atlas.GetMode(), {w, h});
+            GL::UpdateTexture(cache.atlas.GetID(), cache.atlasdata);
+            cache.atlas.Set(cache.atlas.GetID(), cache.atlas.GetMode(), {w, h});
         }
         else {
-            used.resize(w*h);
-            atlas.CreateEmpty({w, h}, ColorMode::Alpha);
-            atlasdata.Resize ({w, h}, ColorMode::Alpha);
+            cache.used.resize(w*h);
+            cache.atlas.CreateEmpty({w, h}, ColorMode::Alpha);
+            cache.atlasdata.Resize ({w, h}, ColorMode::Alpha);
         }
     }
     
@@ -883,13 +884,13 @@ namespace Gorgon :: Graphics {
     void FreeType::pack(float extrasize) const {
         int cursize = 0;
         bool cpeach = true;
-        if(atlas.GetID()) {
-            cursize = rowsused * atlas.GetImageSize().Width;
+        if(cache.atlas.GetID()) {
+            cursize = cache.rowsused * cache.atlas.GetImageSize().Width;
         }
         
         //collect images
         Containers::Collection<const Bitmap> images;
-        for(auto &g : glyphmap) {
+        for(auto &g : cache.glyphmap) {
             if(dynamic_cast<const Bitmap*>(g.second.images.regular))
                 images.Add(dynamic_cast<const Bitmap*>(g.second.images.regular));
         }
@@ -907,8 +908,8 @@ namespace Gorgon :: Graphics {
         //if(images.GetCount() > 5)
             cpeach = false;
         
-        if(atlas.GetID()) {
-            if(cursize > atlas.GetImageSize().Area()) {
+        if(cache.atlas.GetID()) {
+            if(cursize > cache.atlas.GetImageSize().Area()) {
                 //enlarge for future glyphs
                 cursize = (int)std::ceil(cursize * (1 + extrasize));
                 
@@ -929,7 +930,7 @@ namespace Gorgon :: Graphics {
                 return l.GetHeight() < r.GetHeight();
         });
         
-        auto aw = atlasdata.GetWidth(), ah = atlasdata.GetHeight();
+        auto aw = cache.atlasdata.GetWidth(), ah = cache.atlasdata.GetHeight();
         
         std::map<const RectangularDrawable *, TextureImage *> replacements;
         
@@ -966,10 +967,10 @@ namespace Gorgon :: Graphics {
                         int t = (int)std::round(c[0].Y*ah);
                         int r = (int)std::round(c[2].X*aw);
                         int b = (int)std::round(c[2].Y*ah);
-                        im->Set(im->GetID(), im->GetMode(), atlasdata.GetSize(), {l, t, r, b});
+                        im->Set(im->GetID(), im->GetMode(), cache.atlasdata.GetSize(), {l, t, r, b});
                     }
-                    aw = atlasdata.GetWidth();
-                    ah = atlasdata.GetHeight();
+                    aw = cache.atlasdata.GetWidth();
+                    ah = cache.atlasdata.GetHeight();
                     
                     
                     goto retry;
@@ -978,7 +979,7 @@ namespace Gorgon :: Graphics {
                 bool full = false;
                 //check horizontal free
                 for(int x=cur.X; x<cur.X+w; x++) {
-                    if(used[x + cur.Y * aw]) {
+                    if(cache.used[x + cur.Y * aw]) {
                         full = true;
                         break;
                     }
@@ -991,7 +992,7 @@ namespace Gorgon :: Graphics {
                 
                 //check vertical free
                 for(int y=cur.Y; y<cur.Y+h; y++) {
-                    if(used[cur.X + y * aw]) {
+                    if(cache.used[cur.X + y * aw]) {
                         full = true;
                         break;
                     }
@@ -1004,24 +1005,24 @@ namespace Gorgon :: Graphics {
                 
                 for(int y=cur.Y; y<cur.Y+h; y++) {
                     for(int x=cur.X; x<cur.X+w; x++) {
-                        used[x+y*aw] = true;
+                        cache.used[x+y*aw] = true;
                     }
                 }
                 
                 //found our place
-                b.GetData().CopyTo(atlasdata, cur);
+                b.GetData().CopyTo(cache.atlasdata, cur);
                 if(cpeach) {
-                    GL::CopyToTexture(atlas.GetID(), b.GetData(), cur);
+                    GL::CopyToTexture(cache.atlas.GetID(), b.GetData(), cur);
                 }
                 
-                auto tex = new TextureImage(atlas.GetID(), ColorMode::Alpha, atlas.GetImageSize(), {cur, b.GetSize()});
+                auto tex = new TextureImage(cache.atlas.GetID(), ColorMode::Alpha, cache.atlas.GetImageSize(), {cur, b.GetSize()});
                 
-                if(cur.Y + h > rowsused)
-                    rowsused = cur.Y + h;
+                if(cur.Y + h > cache.rowsused)
+                    cache.rowsused = cur.Y + h;
                 
                 replacements.insert({&b, tex});
                 
-                destroylist.Add(tex);
+                cache.destroylist.Add(tex);
                 
                 found = true;
             }
@@ -1031,23 +1032,18 @@ namespace Gorgon :: Graphics {
         }
         
         if(!cpeach) {
-            GL::UpdateTexture(atlas.GetID(), atlasdata);
+            GL::UpdateTexture(cache.atlas.GetID(), cache.atlasdata);
         }
         
-        //to test if the atlas is good
-        //Bitmap ad;
-        //ad.Assign(atlasdata);
-        //ad.ExportPNG("test.png");
-        
         //replace images
-        for(auto &g : glyphmap) {
+        for(auto &g : cache.glyphmap) {
             if(replacements.count(g.second.images.regular))
                 g.second.images.regular = replacements[g.second.images.regular];
         }
         
         //destroy old images
         for(auto &im : images) {
-            destroylist.Remove(im);
+            cache.destroylist.Remove(im);
         }
         images.Destroy();
     }
@@ -1075,9 +1071,9 @@ namespace Gorgon :: Graphics {
     }
     
     void FreeType::Discard() {
-        atlasdata.Destroy();
+        cache.atlasdata.Destroy();
         
-        for(auto &g : glyphmap) {
+        for(auto &g : cache.glyphmap) {
             auto bmp = dynamic_cast<Bitmap*>(g.second.images.regular);
             
             if(bmp)
@@ -1107,7 +1103,7 @@ namespace Gorgon :: Graphics {
             loadglyphs('f', true);
             loadglyphs('j', true);
 
-            if(glyphmap.count(0xc2)) { 
+            if(cache.glyphmap.count(0xc2)) { 
                 c[0] = 0xc2;
             }
             else
@@ -1117,14 +1113,14 @@ namespace Gorgon :: Graphics {
         c[2] = 'f';
 
         for(int i = 0; i<3; i++) {
-            if(!glyphmap.count(c[i]) || !glyphmap.at(c[i]).images.regular)
+            if(!cache.glyphmap.count(c[i]) || !cache.glyphmap.at(c[i]).images.regular)
                 return {0, GetHeight()};
         }
 
         int miny = GetHeight(), maxy = 0;
 
         for(int i = 0; i<3; i++) {
-            const auto &g = glyphmap.at(c[i]);
+            const auto &g = cache.glyphmap.at(c[i]);
 
             //we trust freetype to give us trimmed images
 
