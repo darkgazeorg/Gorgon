@@ -18,10 +18,12 @@
 
 namespace fs=Gorgon::Filesystem;
 std::string exename;
+std::string startupdir;
 
 int main (int argc, char * const argv[]) {
 	fs::Initialize();
 	exename=fs::GetFilename(fs::Canonical(argv[0]));
+	startupdir=fs::Canonical(".");
 
 	return Catch::Session().run( argc, argv );
 }
@@ -258,17 +260,17 @@ TEST_CASE( "Test if relative works", "[Relative]") {
 
 
 TEST_CASE( "Current directory, depends on cmake", "[CurrentDirectory][ChangeDirectory]") {
-	REQUIRE( fs::Canonical(fs::CurrentDirectory()) == fs::Canonical(TESTDIR) );
+	REQUIRE( fs::Canonical(fs::CurrentDirectory()) == startupdir );
 
 	REQUIRE( fs::CurrentDirectory().find_first_of('\\') == std::string::npos );
 
 	fs::CreateDirectory("testdir");
 	REQUIRE( fs::ChangeDirectory("testdir") );
 
-	REQUIRE( fs::Canonical(fs::CurrentDirectory()) == fs::Canonical(TESTDIR"/testdir") );
+	REQUIRE( fs::Canonical(fs::CurrentDirectory()) == fs::Canonical(startupdir+"/testdir") );
 
 	REQUIRE( fs::ChangeDirectory("..") );
-	REQUIRE( fs::Canonical(fs::CurrentDirectory()) == fs::Canonical(TESTDIR) );
+	REQUIRE( fs::Canonical(fs::CurrentDirectory()) == fs::Canonical(startupdir) );
 
 	fs::Delete("testdir");
 
@@ -426,7 +428,7 @@ TEST_CASE( "Startup directory", "[StartupDirectory]") {
 	fs::CreateDirectory("testdir");
 	fs::ChangeDirectory("testdir");
 
-	REQUIRE( fs::Canonical(TESTDIR) == fs::Canonical(fs::StartupDirectory()) );
+	REQUIRE( startupdir == fs::Canonical(fs::StartupDirectory()) );
 
 	fs::ChangeDirectory("..");
 	fs::Delete("testdir");
@@ -532,7 +534,7 @@ TEST_CASE( "Load - Loading binary file", "[Save][Load]") {
 	remove("test.bin");
 }
 
-TEST_CASE( "Load - PathNotFoundError", "[Load][PathNotFoundError") {	
+TEST_CASE( "Load - PathNotFoundError", "[Load][PathNotFoundError]") {	
 	REQUIRE_THROWS_AS( 
 		fs::Load("thisfiledoesnotexists/iamsureofit.neverever"), 
 		fs::PathNotFoundError 

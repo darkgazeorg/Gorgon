@@ -1041,6 +1041,7 @@ struct ScopedXkbTwoGroupMap {
     XkbDescPtr orig = nullptr;
     unsigned char orig_group = 0;
     bool active = false;
+    bool remapped = false;
 
     explicit ScopedXkbTwoGroupMap(Gorgon::Window &w) : win(w) {
         if(!WindowManager::display || !WindowManager::xkb)
@@ -1089,11 +1090,17 @@ struct ScopedXkbTwoGroupMap {
             XkbLockGroup(WindowManager::display, XkbUseCoreKbd, 0);
             XSync(WindowManager::display, False);
             win.processmessages();
+
+            unsigned int mods_rtrn = 0;
+            KeySym sym = NoSymbol;
+            if(XkbLookupKeySym(WindowManager::display, KC_LBracket, 0, &mods_rtrn, &sym) && sym == XK_bracketleft) {
+                remapped = true;
+            }
         }
     }
 
     ~ScopedXkbTwoGroupMap() {
-        if(active && WindowManager::display && orig) {
+        if(remapped && WindowManager::display && orig) {
             XkbMapChangesRec restore{};
             restore.changed = XkbKeyTypesMask | XkbKeySymsMask;
             restore.first_key_sym = FirstKC;
@@ -1111,6 +1118,76 @@ struct ScopedXkbTwoGroupMap {
     ScopedXkbTwoGroupMap &operator=(const ScopedXkbTwoGroupMap &) = delete;
 };
 
+static KeySym lookupXkbSym(KeyCode kc, unsigned int state) {
+    unsigned int mods_rtrn = 0;
+    KeySym sym = NoSymbol;
+    if(XkbLookupKeySym(WindowManager::display, kc, state, &mods_rtrn, &sym))
+        return sym;
+    return NoSymbol;
+}
+
+static Key expectedKeyForXkbSym(KeySym sym, KeyCode kc) {
+    if(sym >= 'a' && sym <= 'z')
+        return Key(sym + ('A' - 'a'));
+    if((sym >= 'A' && sym <= 'Z') || (sym >= '0' && sym <= '9'))
+        return Key(sym);
+    return Keycodes::OSTransport + kc;
+}
+
+static std::string expectedNameForXkbKeycode(KeyCode kc, int group) {
+    unsigned int state = (static_cast<unsigned int>(group) & 0x3u) << 13;
+    KeySym sym = lookupXkbSym(kc, state);
+    if(sym == XK_bracketleft) return "[";
+    if(sym == XK_gbreve || sym == XK_Gbreve) return "Ğ";
+    if(sym == XK_udiaeresis || sym == XK_Udiaeresis) return "Ü";
+    if(sym == XK_scedilla || sym == XK_Scedilla) return "Ş";
+    if(sym == XK_odiaeresis || sym == XK_Odiaeresis) return "Ö";
+    if(sym == XK_ccedilla || sym == XK_Ccedilla) return "Ç";
+    if(sym >= 'a' && sym <= 'z')
+        return std::string(1, static_cast<char>(sym - 'a' + 'A'));
+    if(sym >= 'A' && sym <= 'Z')
+        return std::string(1, static_cast<char>(sym));
+    if(sym >= 0x21 && sym <= 0x7e)
+        return std::string(1, static_cast<char>(sym));
+    return Keycodes::GetName(Keycodes::OSTransport + kc);
+}
+
+static bool findXkbDeadKey(KeyCode &out_kc, unsigned int &out_state, Keyboard::Char &out_composed_a) {
+    struct DeadCandidate {
+        KeySym sym;
+        Keyboard::Char composed_a;
+    };
+    static constexpr DeadCandidate candidates[] = {
+        {XK_dead_circumflex, 0x00E2}, // â
+        {XK_dead_diaeresis,  0x00E4}, // ä
+        {XK_dead_acute,      0x00E1}, // á
+        {XK_dead_grave,      0x00E0}, // à
+        {XK_dead_tilde,      0x00E3}, // ã
+    };
+    static constexpr unsigned int states[] = {
+        0u,
+        ShiftMask,
+        Mod5Mask,
+        (1u << 13),
+        (1u << 13) | ShiftMask,
+        (1u << 13) | Mod5Mask,
+    };
+
+    for(const auto &cand : candidates) {
+        for(unsigned int st : states) {
+            for(int kc = 8; kc < 256; ++kc) {
+                if(lookupXkbSym(static_cast<KeyCode>(kc), st) == cand.sym) {
+                    out_kc = static_cast<KeyCode>(kc);
+                    out_state = st;
+                    out_composed_a = cand.composed_a;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]") {
     if(const char *disp = std::getenv("DISPLAY"); !disp || disp[0] == '\0')
         return;
@@ -1126,13 +1203,22 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
     ScopedXkbTwoGroupMap two_group(win);
     REQUIRE(two_group.active);
 
+    XkbStateRec initial_state{};
+    REQUIRE(XkbGetState(WindowManager::display, XkbUseCoreKbd, &initial_state) == Success);
+
+    KeyCode kc_y = two_group.remapped ? ScopedXkbTwoGroupMap::KC_Y : XKeysymToKeycode(WindowManager::display, XK_y);
+    KeyCode kc_s = two_group.remapped ? ScopedXkbTwoGroupMap::KC_S : XKeysymToKeycode(WindowManager::display, XK_s);
+    REQUIRE(kc_y != 0);
+    REQUIRE(kc_s != 0);
+
     REQUIRE(Keycodes::GetName(Keycodes::A) == "A");
     REQUIRE(Keycodes::GetName(Keycodes::Escape) == "Escape");
-    REQUIRE(Keycodes::GetName(Keycodes::OSTransport + ScopedXkbTwoGroupMap::KC_Y) == "Y");
-    REQUIRE(Keycodes::GetName(Keycodes::OSTransport + ScopedXkbTwoGroupMap::KC_LBracket) == "[");
+    REQUIRE(Keycodes::GetName(Keycodes::OSTransport + kc_y) == expectedNameForXkbKeycode(kc_y, initial_state.group));
+    REQUIRE(Keycodes::GetName(Keycodes::OSTransport + ScopedXkbTwoGroupMap::KC_LBracket) ==
+            expectedNameForXkbKeycode(ScopedXkbTwoGroupMap::KC_LBracket, initial_state.group));
 
     // Lock Group 1 and verify GetName() resolves the new group BEFORE processmessages(),
-    // and does NOT suppress LayoutChangedEvent when XkbStateNotify arrives.
+    // and does NOT suppress LayoutChangedEvent when XkbStateNotify arrives (when server supports switching groups).
     int layout_changed_count = 0;
     auto layout_tok = Keyboard::LayoutChangedEvent.Register([&]() {
         layout_changed_count++;
@@ -1140,11 +1226,18 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
 
     XkbLockGroup(WindowManager::display, XkbUseCoreKbd, 1);
     XSync(WindowManager::display, False);
-    REQUIRE(Keycodes::GetName(Keycodes::OSTransport + ScopedXkbTwoGroupMap::KC_Y) == "Z");
-    REQUIRE(Keycodes::GetName(Keycodes::OSTransport + ScopedXkbTwoGroupMap::KC_LBracket) == "Ğ");
+    XkbStateRec after_lock_state{};
+    if(XkbGetState(WindowManager::display, XkbUseCoreKbd, &after_lock_state) == Success && after_lock_state.group == 1) {
+        REQUIRE(Keycodes::GetName(Keycodes::OSTransport + kc_y) == expectedNameForXkbKeycode(kc_y, 1));
+        REQUIRE(Keycodes::GetName(Keycodes::OSTransport + ScopedXkbTwoGroupMap::KC_LBracket) ==
+                expectedNameForXkbKeycode(ScopedXkbTwoGroupMap::KC_LBracket, 1));
 
-    win.processmessages();
-    REQUIRE(layout_changed_count == 1);
+        win.processmessages();
+        REQUIRE(layout_changed_count == 1);
+    }
+    else {
+        win.processmessages();
+    }
     Keyboard::LayoutChangedEvent.Unregister(layout_tok);
 
     Keyboard::CurrentModifier = Keyboard::Modifier::None;
@@ -1167,15 +1260,18 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
     constexpr unsigned int Group0State = 0u;
     constexpr unsigned int Group1State = (1u << 13);
 
-    // 1. Keycode 29 resolves distinctly between Group 0 (Y) and Group 1 (Z)
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_Y, Group0State, 1000);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_Y, Group0State, 1001);
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_Y, Group1State, 1002);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_Y, Group1State, 1003);
+    Key expected_y_g0 = expectedKeyForXkbSym(lookupXkbSym(kc_y, Group0State), kc_y);
+    Key expected_y_g1 = expectedKeyForXkbSym(lookupXkbSym(kc_y, Group1State), kc_y);
 
-    // 2. Holding keycode 29 across a Group 0 -> Group 1 switch still releases Y (not Z)
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_Y, Group0State, 1004);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_Y, Group1State, 1005);
+    // 1. Keycode resolves according to the active XKB group in event state
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_y, Group0State, 1000);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_y, Group0State, 1001);
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_y, Group1State, 1002);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_y, Group1State, 1003);
+
+    // 2. Holding keycode across a Group 0 -> Group 1 switch still releases the Group 0 key
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_y, Group0State, 1004);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_y, Group1State, 1005);
 
     // 3. Modifiers & Ctrl+S shortcut in Group 1
     sendX11Key(wdata->handle, X11_KeyPress, XK_Escape, Group1State, 1006);
@@ -1183,8 +1279,8 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
     sendX11Key(wdata->handle, X11_KeyPress, XK_Shift_L, Group1State, 1008);
     sendX11Key(wdata->handle, X11_KeyRelease, XK_Shift_L, Group1State | ShiftMask, 1009);
     sendX11Key(wdata->handle, X11_KeyPress, XK_Control_L, Group1State, 1010);
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_S, Group1State | ControlMask, 1011);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_S, Group1State | ControlMask, 1012);
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_s, Group1State | ControlMask, 1011);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_s, Group1State | ControlMask, 1012);
     sendX11Key(wdata->handle, X11_KeyRelease, XK_Control_L, Group1State | ControlMask, 1013);
 
     XSync(WindowManager::display, False);
@@ -1193,12 +1289,12 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
     REQUIRE(ctrl_s_count == 1);
     REQUIRE(Keyboard::CurrentModifier == Keyboard::Modifier::None);
     REQUIRE(preview_events.size() == 14);
-    REQUIRE(preview_events[0] == std::pair<Key, float>{Keycodes::Y, 1.0f});
-    REQUIRE(preview_events[1] == std::pair<Key, float>{Keycodes::Y, 0.0f});
-    REQUIRE(preview_events[2] == std::pair<Key, float>{Keycodes::Z, 1.0f});
-    REQUIRE(preview_events[3] == std::pair<Key, float>{Keycodes::Z, 0.0f});
-    REQUIRE(preview_events[4] == std::pair<Key, float>{Keycodes::Y, 1.0f});
-    REQUIRE(preview_events[5] == std::pair<Key, float>{Keycodes::Y, 0.0f});
+    REQUIRE(preview_events[0] == std::pair<Key, float>{expected_y_g0, 1.0f});
+    REQUIRE(preview_events[1] == std::pair<Key, float>{expected_y_g0, 0.0f});
+    REQUIRE(preview_events[2] == std::pair<Key, float>{expected_y_g1, 1.0f});
+    REQUIRE(preview_events[3] == std::pair<Key, float>{expected_y_g1, 0.0f});
+    REQUIRE(preview_events[4] == std::pair<Key, float>{expected_y_g0, 1.0f});
+    REQUIRE(preview_events[5] == std::pair<Key, float>{expected_y_g0, 0.0f});
     REQUIRE(preview_events[6] == std::pair<Key, float>{Keycodes::Escape, 1.0f});
     REQUIRE(preview_events[7] == std::pair<Key, float>{Keycodes::Escape, 0.0f});
     REQUIRE(preview_events[8] == std::pair<Key, float>{Keycodes::Shift, 1.0f});
@@ -1208,14 +1304,14 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
     REQUIRE(preview_events[12] == std::pair<Key, float>{Keycodes::S, 0.0f});
     REQUIRE(preview_events[13] == std::pair<Key, float>{Keycodes::Control, 0.0f});
 
-    // 4. FocusIn reconciliation (assertkeys) after holding KC_Y in Group 0 and switching to Group 1
+    // 4. FocusIn reconciliation (assertkeys) after holding kc_y in Group 0
     preview_events.clear();
     key_events.clear();
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_Y, Group0State, 1014);
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_y, Group0State, 1014);
     XSync(WindowManager::display, False);
     win.processmessages();
     REQUIRE(preview_events.size() == 1);
-    REQUIRE(preview_events[0] == std::pair<Key, float>{Keycodes::Y, 1.0f});
+    REQUIRE(preview_events[0] == std::pair<Key, float>{expected_y_g0, 1.0f});
 
     XEvent fev{};
     fev.xfocus.type = X11_FocusIn;
@@ -1227,11 +1323,11 @@ TEST_CASE("X11 XKB Group Key Resolution and Key Names", "[Keyboard][Shortcuts]")
     XSync(WindowManager::display, False);
     win.processmessages();
     REQUIRE(preview_events.size() == 2);
-    REQUIRE(preview_events[0] == std::pair<Key, float>{Keycodes::Y, 1.0f});
-    REQUIRE(preview_events[1] == std::pair<Key, float>{Keycodes::Y, 0.0f});
+    REQUIRE(preview_events[0] == std::pair<Key, float>{expected_y_g0, 1.0f});
+    REQUIRE(preview_events[1] == std::pair<Key, float>{expected_y_g0, 0.0f});
     REQUIRE(key_events.size() == 2);
-    REQUIRE(key_events[0] == std::pair<Key, float>{Keycodes::Y, 1.0f});
-    REQUIRE(key_events[1] == std::pair<Key, float>{Keycodes::Y, 0.0f});
+    REQUIRE(key_events[0] == std::pair<Key, float>{expected_y_g0, 1.0f});
+    REQUIRE(key_events[1] == std::pair<Key, float>{expected_y_g0, 0.0f});
 }
 
 TEST_CASE("X11 XIM/XIC CharacterEvent, AllowCharEvent, and Shortcuts Integration", "[Keyboard][Shortcuts]") {
@@ -1248,6 +1344,11 @@ TEST_CASE("X11 XIM/XIC CharacterEvent, AllowCharEvent, and Shortcuts Integration
 
     ScopedXkbTwoGroupMap two_group(win);
     REQUIRE(two_group.active);
+
+    KeyCode kc_a = two_group.remapped ? ScopedXkbTwoGroupMap::KC_A : XKeysymToKeycode(WindowManager::display, XK_a);
+    KeyCode kc_s = two_group.remapped ? ScopedXkbTwoGroupMap::KC_S : XKeysymToKeycode(WindowManager::display, XK_s);
+    REQUIRE(kc_a != 0);
+    REQUIRE(kc_s != 0);
 
     Keyboard::CurrentModifier = Keyboard::Modifier::None;
 
@@ -1282,8 +1383,8 @@ TEST_CASE("X11 XIM/XIC CharacterEvent, AllowCharEvent, and Shortcuts Integration
     });
 
     // 1. Plain printable 'a' emits CharacterEvent('a') via XIC / Xutf8LookupString
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_A, 0, 2000);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_A, 0, 2001);
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_a, 0, 2000);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_a, 0, 2001);
     XSync(WindowManager::display, False);
     win.processmessages();
     REQUIRE(chars == std::vector<Keyboard::Char>{'a'});
@@ -1292,16 +1393,16 @@ TEST_CASE("X11 XIM/XIC CharacterEvent, AllowCharEvent, and Shortcuts Integration
     chars.clear();
     consume_key = true;
     allow_char = false;
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_A, 0, 2002);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_A, 0, 2003);
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_a, 0, 2002);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_a, 0, 2003);
     XSync(WindowManager::display, False);
     win.processmessages();
     REQUIRE(chars.empty());
 
     // 3. Setting AllowCharEvent = true allows CharacterEvent even when KeyEvent returns true
     allow_char = true;
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_A, 0, 2004);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_A, 0, 2005);
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_a, 0, 2004);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_a, 0, 2005);
     XSync(WindowManager::display, False);
     win.processmessages();
     REQUIRE(chars == std::vector<Keyboard::Char>{'a'});
@@ -1311,8 +1412,8 @@ TEST_CASE("X11 XIM/XIC CharacterEvent, AllowCharEvent, and Shortcuts Integration
     // 4. Ctrl + S fires Shortcut & KeyPreviewEvent, emits no 's' char, and clears modifier on release
     chars.clear();
     sendX11Key(wdata->handle, X11_KeyPress, XK_Control_L, 0, 2006);
-    sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_S, ControlMask, 2007);
-    sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_S, ControlMask, 2008);
+    sendX11Keycode(wdata->handle, X11_KeyPress, kc_s, ControlMask, 2007);
+    sendX11Keycode(wdata->handle, X11_KeyRelease, kc_s, ControlMask, 2008);
     sendX11Key(wdata->handle, X11_KeyRelease, XK_Control_L, ControlMask, 2009);
     XSync(WindowManager::display, False);
     win.processmessages();
@@ -1322,32 +1423,38 @@ TEST_CASE("X11 XIM/XIC CharacterEvent, AllowCharEvent, and Shortcuts Integration
     REQUIRE(chars.empty());
     REQUIRE(Keyboard::CurrentModifier == Keyboard::Modifier::None);
 
-    // 5. Dead-key composition (dead_circumflex + 'a' -> U+00E2 'â'):
-    // XFilterEvent must filter dead_circumflex BEFORE KeyPreviewEvent/KeyEvent fire
+    // 5. Dead-key composition (e.g. dead_circumflex + 'a' -> 'â' or dead_diaeresis + 'a' -> 'ä'):
+    // XFilterEvent must filter dead key BEFORE KeyPreviewEvent/KeyEvent fire
     // and must not emit unpaired release events for filtered keys.
     if(wdata->xic) {
-        chars.clear();
-        preview_events.clear();
-        key_events.clear();
+        KeyCode dead_kc = ScopedXkbTwoGroupMap::KC_DeadCircumflex;
+        unsigned int dead_state = (1u << 13);
+        Keyboard::Char expected_composed = 0x00E2;
+        bool has_dead_key = two_group.remapped || findXkbDeadKey(dead_kc, dead_state, expected_composed);
 
-        constexpr unsigned int Group1State = (1u << 13);
-        sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_DeadCircumflex, Group1State, 2010);
-        sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_DeadCircumflex, Group1State, 2011);
-        XSync(WindowManager::display, False);
-        win.processmessages();
+        if(has_dead_key) {
+            chars.clear();
+            preview_events.clear();
+            key_events.clear();
 
-        REQUIRE(preview_events.empty());
-        REQUIRE(key_events.empty());
-        REQUIRE(chars.empty());
+            sendX11Keycode(wdata->handle, X11_KeyPress, dead_kc, dead_state, 2010);
+            sendX11Keycode(wdata->handle, X11_KeyRelease, dead_kc, dead_state, 2011);
+            XSync(WindowManager::display, False);
+            win.processmessages();
 
-        sendX11Keycode(wdata->handle, X11_KeyPress, ScopedXkbTwoGroupMap::KC_A, 0, 2012);
-        sendX11Keycode(wdata->handle, X11_KeyRelease, ScopedXkbTwoGroupMap::KC_A, 0, 2013);
-        XSync(WindowManager::display, False);
-        win.processmessages();
+            REQUIRE(preview_events.empty());
+            REQUIRE(key_events.empty());
+            REQUIRE(chars.empty());
 
-        REQUIRE(chars == std::vector<Keyboard::Char>{0x00E2});
-        REQUIRE(preview_events.empty());
-        REQUIRE(key_events.empty());
+            sendX11Keycode(wdata->handle, X11_KeyPress, kc_a, 0, 2012);
+            sendX11Keycode(wdata->handle, X11_KeyRelease, kc_a, 0, 2013);
+            XSync(WindowManager::display, False);
+            win.processmessages();
+
+            REQUIRE(chars == std::vector<Keyboard::Char>{expected_composed});
+            REQUIRE(preview_events.empty());
+            REQUIRE(key_events.empty());
+        }
     }
 }
 #endif

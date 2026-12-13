@@ -145,7 +145,8 @@ namespace Encoding {
 
         auto &output = *(flac::vectorio*)client_data;
 
-        output.vector->resize(output.vector->size() + bytes);
+        if(output.current + bytes > output.vector->size())
+            output.vector->resize(output.current + bytes);
         std::memcpy(&(*output.vector)[output.current], buffer, bytes);
         output.current += bytes;
 
@@ -246,6 +247,11 @@ namespace Encoding {
         auto bytestoread = *bytes;
         if(input.input.size()-input.readpos<bytestoread)
             bytestoread = input.input.size()-input.readpos;
+
+        if(bytestoread == 0) {
+            *bytes = 0;
+            return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM;
+        }
         
         memcpy(buffer, &input.input[input.readpos], bytestoread);
         
