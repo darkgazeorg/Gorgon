@@ -9,14 +9,14 @@
 namespace Gorgon {
     class Window;
     class Scene;
-    namespace Devices :: OpenRGB {
+    namespace Devices :: RGB {
         class Context;
     }
 }
 
 namespace Gorgon :: Input {
 
-    /// Specifies how shortcut action keys and modifier keys are highlighted via OpenRGB
+    /// Specifies how shortcut action keys and modifier keys are highlighted via RGB lighting
     enum class ModifierHighlightMode {
         ActiveModifiers, ///< Dynamically highlights keys matching current modifiers, lighting modifier keys that have bindings
         RegularKeys,     ///< Statically highlights all bound keys and their modifiers
@@ -50,7 +50,7 @@ namespace Gorgon :: Input {
      *
      * Provides an easy way to register callables (lambdas, functors, or class member functions)
      * for modified or non-modified shortcut keys. Supports scoping to a Window or Scene.
-     * When OpenRGB is enabled, automatically manages modifier-aware action key lighting
+     * When RGB support is enabled, automatically manages modifier-aware action key lighting
      * and modifier indicator illumination non-destructively.
      */
     class Shortcuts {
@@ -302,8 +302,8 @@ namespace Gorgon :: Input {
         void SetHighlightMode(ModifierHighlightMode mode);
         ModifierHighlightMode GetHighlightMode() const;
 
-#ifdef GORGON_OPENRGB_SUPPORT
-        void SetOpenRGBContext(const Devices::OpenRGB::Context &context);
+#ifdef GORGON_RGB_SUPPORT
+        void SetRGBContext(const Devices::RGB::Context &context);
 #endif
 
     private:

@@ -1,12 +1,12 @@
 /**
- * Manual test for the high-level Gorgon::Devices::OpenRGB subsystem.
+ * Manual test for the high-level Gorgon::Devices::RGB subsystem.
  *
  * Requires a running OpenRGB server (SDK server enabled). The test lights up some keys,
  * runs a progress bar over the number row, draws an image onto the keyboard matrix
  * and finally restores the hardware to its original state.
  */
 
-#include <Gorgon/Devices/OpenRGB.h>
+#include <Gorgon/Devices/RGB.h>
 #include <Gorgon/Graphics/Color.h>
 #include <Gorgon/Main.h>
 
@@ -28,21 +28,21 @@ static void wait() {
 }
 
 int main() {
-    if(!OpenRGB::IsAvailable()) {
+    if(!RGB::IsAvailable()) {
         std::cerr << "OpenRGB server is not available" << std::endl;
         return 1;
     }
 
-    for(auto &d : OpenRGB::GetDevices()) {
+    for(auto &d : RGB::GetDevices()) {
         std::cout << "[" << d.GetID() << "] " << d.GetName() << " (" << d.GetLEDCount() << " LEDs, "
                   << d.GetWidth() << "x" << d.GetHeight() << " matrix, "
                   << d.GetZoneCount() << " zones, mode: " << d.GetActiveModeName() << ")" << std::endl;
     }
 
-    auto kb    = OpenRGB::GetPrimaryKeyboard();
-    auto strip = OpenRGB::FindDevice("ring");
+    auto kb    = RGB::GetPrimaryKeyboard();
+    auto strip = RGB::FindDevice("ring");
     if(!strip)
-        strip = OpenRGB::GetPrimaryStrip();
+        strip = RGB::GetPrimaryStrip();
 
     if(!kb && !strip) {
         std::cerr << "No keyboard or LED strip found" << std::endl;
@@ -57,7 +57,7 @@ int main() {
 
         std::cout << "\n[1] Escape red, WASD green, Space cyan" << std::endl;
         kb->SetKeyColor(Input::Keyboard::Keycodes::Escape, rgb(255, 0, 0));
-        kb->SetKeyGroupColor(OpenRGB::KeyGroup::WASD, rgb(0, 255, 0));
+        kb->SetKeyGroupColor(RGB::KeyGroup::WASD, rgb(0, 255, 0));
         kb->SetKeyColor(Input::Keyboard::Keycodes::Space, rgb(0, 255, 255));
     }
 
@@ -69,14 +69,14 @@ int main() {
     wait();
 
     std::cout << "[2] Progress bar over number row & LED strip with level colors (fill, then single key/LED)" << std::endl;
-    OpenRGB::Progressbar bar;
+    RGB::Progressbar bar;
     if(kb)
-        bar = OpenRGB::Progressbar(OpenRGB::KeyGroup::ProgressBarTargets::NumberRow, *kb);
-    OpenRGB::Progressbar stripBar;
+        bar = RGB::Progressbar(RGB::KeyGroup::ProgressBarTargets::NumberRow, *kb);
+    RGB::Progressbar stripBar;
     if(strip)
         stripBar.SetDevice(*strip);
 
-    std::vector<OpenRGB::Progressbar::LevelColor> levels = {
+    std::vector<RGB::Progressbar::LevelColor> levels = {
         {{0.f, 0.2f}, rgb(255, 0, 0)},
         {{0.2f, 0.8f}, rgb(255, 255, 0)},
         {{0.8f, 1.f}, rgb(0, 255, 0)}
@@ -153,8 +153,8 @@ int main() {
     Animation::Governor sceneB;
 
     // Scene A sets WASD to blue and NumberRow to yellow
-    sceneA.OpenRGB.SetKeyColor(OpenRGB::KeyGroup::WASD, rgb(0, 80, 255));
-    sceneA.OpenRGB.SetKeyColor(OpenRGB::KeyGroup::NumberRow, rgb(255, 200, 0));
+    sceneA.RGB.SetKeyColor(RGB::KeyGroup::WASD, rgb(0, 80, 255));
+    sceneA.RGB.SetKeyColor(RGB::KeyGroup::NumberRow, rgb(255, 200, 0));
 
     // Scene B leaves the keyboard untouched (will fall back to Global layer)
     std::cout << "    Activating Scene A (WASD blue, NumberRow yellow)..." << std::endl;
@@ -162,7 +162,7 @@ int main() {
     wait();
 
     std::cout << "    Modifying Global layer while Scene A is active (Escape magenta)..." << std::endl;
-    OpenRGB::SetKeyColor(Input::Keyboard::Keycodes::Escape, rgb(255, 0, 255));
+    RGB::SetKeyColor(Input::Keyboard::Keycodes::Escape, rgb(255, 0, 255));
     std::cout << "    (Scene A should remain unchanged on hardware until we switch to an untouched governor)" << std::endl;
     wait();
 
@@ -172,13 +172,13 @@ int main() {
 
     std::cout << "    Returning to Default Governor and setting base WASD green highlight..." << std::endl;
     Animation::Governor::Default().Activate();
-    OpenRGB::ClearAll();
-    OpenRGB::SetKeyGroupColor(OpenRGB::KeyGroup::WASD, rgb(0, 180, 60));
+    RGB::ClearAll();
+    RGB::SetKeyGroupColor(RGB::KeyGroup::WASD, rgb(0, 180, 60));
     wait();
 
     std::cout << "[6] ExplosionEffect from center (with WASD base state underneath, on all matrix/strip devices)" << std::endl;
     {
-        OpenRGB::ExplosionEffect explosion(rgb(255, 120, 0), 900, 3.0f);
+        RGB::ExplosionEffect explosion(rgb(255, 120, 0), 900, 3.0f);
         explosion.Play();
         auto start = std::chrono::steady_clock::now();
         while(std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() < 1.1f) {
@@ -191,7 +191,7 @@ int main() {
 
     std::cout << "[7] SwipeEffect (Left-to-Right cyan buff pickup across keyboard and strip)" << std::endl;
     {
-        OpenRGB::SwipeEffect swipe(rgb(0, 230, 255), OpenRGB::SwipeDirection::LeftToRight, 800, 0.25f);
+        RGB::SwipeEffect swipe(rgb(0, 230, 255), RGB::SwipeDirection::LeftToRight, 800, 0.25f);
         swipe.Play();
         auto start = std::chrono::steady_clock::now();
         while(std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() < 1.0f) {
@@ -203,8 +203,8 @@ int main() {
 
     std::cout << "[8] Death Animation (instant full red -> slow fade out via FinishedEvent)" << std::endl;
     {
-        OpenRGB::FadeEffect flash(rgb(255, 0, 0), rgb(255, 0, 0), 150);
-        OpenRGB::FadeEffect fadeOut(rgb(255, 0, 0), RGBA(0, 0, 0, 0), 1200);
+        RGB::FadeEffect flash(rgb(255, 0, 0), rgb(255, 0, 0), 150);
+        RGB::FadeEffect fadeOut(rgb(255, 0, 0), RGBA(0, 0, 0, 0), 1200);
         flash.FinishedEvent.Register([&](Animation::Controller &) {
             fadeOut.Play();
         });
@@ -218,7 +218,7 @@ int main() {
     wait();
 
     std::cout << "[9] Restoring hardware state" << std::endl;
-    OpenRGB::Shutdown();
+    RGB::Shutdown();
     std::cout << "Done" << std::endl;
 
     return 0;

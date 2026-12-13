@@ -11,12 +11,36 @@
 #include <Gorgon/Scene.h>
 #include <Gorgon/Input/Shortcuts.h>
 #include <Gorgon/Input/Keyboard.h>
-#ifdef GORGON_OPENRGB_SUPPORT
-#include <Gorgon/Devices/OpenRGB.h>
+#ifdef GORGON_RGB_SUPPORT
+#include <Gorgon/Devices/RGB.h>
 #endif
 #include <Gorgon/UI.h>
 
 #include <cstdlib>
+#include <atomic>
+#include <cstring>
+#include <thread>
+#include <vector>
+
+#if defined(GORGON_RGB_SUPPORT) && defined(GORGON_RGB_OPENRGB)
+#if defined(_WIN32) || defined(_WIN64)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#undef min
+#undef max
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+#endif
 
 #if defined(LINUX)
 #include <Gorgon/WindowManager/X11/X11.h>
@@ -193,23 +217,23 @@ TEST_CASE("Enabled Toggle", "[Shortcuts]") {
     REQUIRE(count == 2);
 }
 
-#ifdef GORGON_OPENRGB_SUPPORT
-TEST_CASE("OpenRGB SetActionKeys and ClearActionKeys API", "[Shortcuts]") {
-    std::vector<Devices::OpenRGB::internal::ShortcutBinding> bindings;
-    Devices::OpenRGB::internal::ShortcutBinding b1;
+#ifdef GORGON_RGB_SUPPORT
+TEST_CASE("RGB SetActionKeys and ClearActionKeys API", "[Shortcuts][RGB]") {
+    std::vector<Devices::RGB::internal::ShortcutBinding> bindings;
+    Devices::RGB::internal::ShortcutBinding b1;
     b1.key = Keycodes::S;
     b1.modifier = Keyboard::Modifier::Ctrl;
     b1.color = Graphics::RGBA(0, 255, 0, 255);
     bindings.push_back(b1);
 
     // Global layer action keys (safe even when disconnected)
-    Devices::OpenRGB::SetActionKeys(bindings, ModifierHighlightMode::ActiveModifiers);
-    Devices::OpenRGB::ClearActionKeys();
+    Devices::RGB::SetActionKeys(bindings, ModifierHighlightMode::ActiveModifiers);
+    Devices::RGB::ClearActionKeys();
 
     // Context layer action keys
     Animation::Governor test_gov;
-    test_gov.OpenRGB.SetActionKeys(bindings, ModifierHighlightMode::RegularKeys);
-    test_gov.OpenRGB.ClearActionKeys();
+    test_gov.RGB.SetActionKeys(bindings, ModifierHighlightMode::RegularKeys);
+    test_gov.RGB.ClearActionKeys();
 }
 #endif
 
@@ -298,35 +322,35 @@ TEST_CASE("Window and Scene Scoping", "[Shortcuts]") {
     Keyboard::CurrentModifier = Keyboard::Modifier::None;
 }
 
-#ifdef GORGON_OPENRGB_SUPPORT
-TEST_CASE("OpenRGB Suspend, Resume and StateSnapshot APIs", "[OpenRGB]") {
+#ifdef GORGON_RGB_SUPPORT
+TEST_CASE("RGB Suspend, Resume and StateSnapshot APIs", "[RGB]") {
     // Test calling Suspend() before initialization (startup disabled mode)
-    Devices::OpenRGB::Shutdown(true);
-    REQUIRE_FALSE(Devices::OpenRGB::IsSuspended());
+    Devices::RGB::Shutdown(true);
+    REQUIRE_FALSE(Devices::RGB::IsSuspended());
 
-    Devices::OpenRGB::Suspend();
-    REQUIRE(Devices::OpenRGB::IsSuspended());
+    Devices::RGB::Suspend();
+    REQUIRE(Devices::RGB::IsSuspended());
 
     // Calls while suspended should work in memory without modifying physical hardware
-    Devices::OpenRGB::SetKeyColor(Keycodes::W, Graphics::RGBA(255, 0, 0, 255));
-    auto prog = Devices::OpenRGB::CreateProgressbar(Devices::OpenRGB::KeyGroup::ProgressBarTargets::NumberRow);
+    Devices::RGB::SetKeyColor(Keycodes::W, Graphics::RGBA(255, 0, 0, 255));
+    auto prog = Devices::RGB::CreateProgressbar(Devices::RGB::KeyGroup::ProgressBarTargets::NumberRow);
     prog.SetProgressRatio(0.65f);
     REQUIRE(prog.GetProgressRatio() == 0.65f);
-    REQUIRE(Devices::OpenRGB::IsSuspended());
+    REQUIRE(Devices::RGB::IsSuspended());
 
-    if(auto kb = Devices::OpenRGB::GetPrimaryKeyboard()) {
+    if(auto kb = Devices::RGB::GetPrimaryKeyboard()) {
         REQUIRE(kb->GetKeyColor(Keycodes::W) == Graphics::RGBA(255, 0, 0, 255));
     }
 
-    auto snapshot = Devices::OpenRGB::CaptureState();
-    Devices::OpenRGB::RestoreState(snapshot);
-    Devices::OpenRGB::RestoreAll();
+    auto snapshot = Devices::RGB::CaptureState();
+    Devices::RGB::RestoreState(snapshot);
+    Devices::RGB::RestoreAll();
 
-    Devices::OpenRGB::Resume();
-    REQUIRE_FALSE(Devices::OpenRGB::IsSuspended());
+    Devices::RGB::Resume();
+    REQUIRE_FALSE(Devices::RGB::IsSuspended());
 
     // Context methods
-    auto ctx = Devices::OpenRGB::GlobalContext();
+    auto ctx = Devices::RGB::GlobalContext();
     REQUIRE_FALSE(ctx.IsSuspended());
     ctx.Suspend();
     REQUIRE(ctx.IsSuspended());
@@ -334,74 +358,74 @@ TEST_CASE("OpenRGB Suspend, Resume and StateSnapshot APIs", "[OpenRGB]") {
     REQUIRE_FALSE(ctx.IsSuspended());
 }
 
-TEST_CASE("OpenRGB Key Availability Queries", "[OpenRGB]") {
-    if(auto kb = Devices::OpenRGB::GetPrimaryKeyboard()) {
-        REQUIRE(Devices::OpenRGB::HasKey(Keycodes::Space));
-        REQUIRE(Devices::OpenRGB::HasKey("Space"));
+TEST_CASE("RGB Key Availability Queries", "[RGB]") {
+    if(auto kb = Devices::RGB::GetPrimaryKeyboard()) {
+        REQUIRE(Devices::RGB::HasKey(Keycodes::Space));
+        REQUIRE(Devices::RGB::HasKey("Space"));
         REQUIRE(kb->HasKey(Keycodes::Space));
         REQUIRE(kb->HasKey("Space"));
         REQUIRE_FALSE(kb->GetKeys().empty());
 
-        auto keys = Devices::OpenRGB::GetKeys();
+        auto keys = Devices::RGB::GetKeys();
         REQUIRE_FALSE(keys.empty());
 
         // Context methods
-        auto ctx = Devices::OpenRGB::GlobalContext();
+        auto ctx = Devices::RGB::GlobalContext();
         REQUIRE(ctx.HasKey(Keycodes::Space));
         REQUIRE(ctx.HasKey("Space"));
         REQUIRE_FALSE(ctx.GetKeys().empty());
 
         // Non-existent key
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey(0x7fffffff));
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey("NonExistentKey_XYZ_123"));
+        REQUIRE_FALSE(Devices::RGB::HasKey(0x7fffffff));
+        REQUIRE_FALSE(Devices::RGB::HasKey("NonExistentKey_XYZ_123"));
     } else {
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey(Keycodes::Space));
-        REQUIRE_FALSE(Devices::OpenRGB::HasKey("Space"));
-        REQUIRE(Devices::OpenRGB::GetKeys().empty());
+        REQUIRE_FALSE(Devices::RGB::HasKey(Keycodes::Space));
+        REQUIRE_FALSE(Devices::RGB::HasKey("Space"));
+        REQUIRE(Devices::RGB::GetKeys().empty());
 
-        auto ctx = Devices::OpenRGB::GlobalContext();
+        auto ctx = Devices::RGB::GlobalContext();
         REQUIRE_FALSE(ctx.HasKey(Keycodes::Space));
         REQUIRE_FALSE(ctx.HasKey("Space"));
         REQUIRE(ctx.GetKeys().empty());
     }
 }
 
-TEST_CASE("OpenRGB Multi-Zone and Mode Settings", "[OpenRGB]") {
-    if(Devices::OpenRGB::GetDevices().empty()) {
+TEST_CASE("RGB Multi-Zone and Mode Settings", "[RGB]") {
+    if(Devices::RGB::GetDevices().empty()) {
         SUCCEED("No OpenRGB server or physical devices available; skipping hardware checks.");
         return;
     }
 
-    auto all_zones = Devices::OpenRGB::GetAllZones();
-    auto strip_zones = Devices::OpenRGB::GetStripZones();
-    auto single_zones = Devices::OpenRGB::GetSingleLEDZones();
+    auto all_zones = Devices::RGB::GetAllZones();
+    auto strip_zones = Devices::RGB::GetStripZones();
+    auto single_zones = Devices::RGB::GetSingleLEDZones();
 
     for(const auto &z : strip_zones) {
-        REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Linear);
+        REQUIRE(z.GetType() == Devices::RGB::ZoneType::Linear);
     }
 
     for(const auto &z : single_zones) {
-        REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Single);
+        REQUIRE(z.GetType() == Devices::RGB::ZoneType::Single);
     }
 
-    for(auto dev : Devices::OpenRGB::GetDevices()) {
+    for(auto dev : Devices::RGB::GetDevices()) {
         auto dev_linear = dev.GetLinearZones();
         auto dev_single = dev.GetSingleZones();
         auto dev_matrix = dev.GetMatrixZones();
 
         for(const auto &z : dev_linear) {
-            REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Linear);
+            REQUIRE(z.GetType() == Devices::RGB::ZoneType::Linear);
         }
         for(const auto &z : dev_single) {
-            REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Single);
+            REQUIRE(z.GetType() == Devices::RGB::ZoneType::Single);
         }
         for(const auto &z : dev_matrix) {
-            REQUIRE(z.GetType() == Devices::OpenRGB::ZoneType::Matrix);
+            REQUIRE(z.GetType() == Devices::RGB::ZoneType::Matrix);
         }
 
-        REQUIRE(dev.HasZoneType(Devices::OpenRGB::ZoneType::Linear) == !dev_linear.empty());
-        REQUIRE(dev.HasZoneType(Devices::OpenRGB::ZoneType::Single) == !dev_single.empty());
-        REQUIRE(dev.HasZoneType(Devices::OpenRGB::ZoneType::Matrix) == !dev_matrix.empty());
+        REQUIRE(dev.HasZoneType(Devices::RGB::ZoneType::Linear) == !dev_linear.empty());
+        REQUIRE(dev.HasZoneType(Devices::RGB::ZoneType::Single) == !dev_single.empty());
+        REQUIRE(dev.HasZoneType(Devices::RGB::ZoneType::Matrix) == !dev_matrix.empty());
 
         // Mode speed tests
         if(dev.SupportsModeSpeed()) {
@@ -437,8 +461,8 @@ TEST_CASE("OpenRGB Multi-Zone and Mode Settings", "[OpenRGB]") {
         if(dev.SupportsModeDirection()) {
             auto orig_dir = dev.GetModeDirection();
             if(dev.SupportsModeDirectionLR()) {
-                dev.SetModeDirection(Devices::OpenRGB::ModeDirection::Right);
-                REQUIRE(dev.GetModeDirection() == Devices::OpenRGB::ModeDirection::Right);
+                dev.SetModeDirection(Devices::RGB::ModeDirection::Right);
+                REQUIRE(dev.GetModeDirection() == Devices::RGB::ModeDirection::Right);
             }
             dev.SetModeDirection(orig_dir);
             REQUIRE(dev.GetModeDirection() == orig_dir);
@@ -446,13 +470,494 @@ TEST_CASE("OpenRGB Multi-Zone and Mode Settings", "[OpenRGB]") {
     }
 
     // Full snapshot state capture and restore test
-    auto snap = Devices::OpenRGB::CaptureState();
+    auto snap = Devices::RGB::CaptureState();
     REQUIRE_FALSE(snap.devices.empty());
 
     // Restore snapshot
-    Devices::OpenRGB::RestoreState(snap);
-    Devices::OpenRGB::RestoreAll();
+    Devices::RGB::RestoreState(snap);
+    Devices::RGB::RestoreAll();
 }
+
+#ifdef GORGON_RGB_OPENRGB
+namespace {
+
+class MockOpenRGBServer {
+public:
+    MockOpenRGBServer() {
+#if defined(_WIN32) || defined(_WIN64)
+        WSADATA wsa;
+        wsa_ok = (WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+        if(!wsa_ok)
+            return;
+#endif
+        listen_sock = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if(listen_sock == kInvalidSocket)
+            return;
+
+        int opt = 1;
+        ::setsockopt(listen_sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&opt), sizeof(opt));
+
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = htons(0);
+
+        if(::bind(listen_sock, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
+            closeSocket(listen_sock);
+            return;
+        }
+
+        sockaddr_in bound{};
+#if defined(_WIN32) || defined(_WIN64)
+        int bound_len = sizeof(bound);
+#else
+        socklen_t bound_len = sizeof(bound);
+#endif
+        if(::getsockname(listen_sock, reinterpret_cast<sockaddr *>(&bound), &bound_len) != 0) {
+            closeSocket(listen_sock);
+            return;
+        }
+        bound_port = ntohs(bound.sin_port);
+
+        if(::listen(listen_sock, 4) != 0) {
+            bound_port = 0;
+            closeSocket(listen_sock);
+            return;
+        }
+
+        running.store(true);
+        server_thread = std::thread(&MockOpenRGBServer::run, this);
+    }
+
+    ~MockOpenRGBServer() {
+        running.store(false);
+        if(server_thread.joinable())
+            server_thread.join();
+        closeSocket(listen_sock);
+#if defined(_WIN32) || defined(_WIN64)
+        if(wsa_ok)
+            WSACleanup();
+#endif
+    }
+
+    MockOpenRGBServer(const MockOpenRGBServer &) = delete;
+    MockOpenRGBServer &operator=(const MockOpenRGBServer &) = delete;
+
+    uint16_t port() const { return bound_port; }
+    int connection_attempts() const { return attempts.load(); }
+    int disconnect_count() const { return disconnects.load(); }
+
+private:
+#if defined(_WIN32) || defined(_WIN64)
+    using sock_t = SOCKET;
+    static constexpr sock_t kInvalidSocket = INVALID_SOCKET;
+    bool wsa_ok = false;
+#else
+    using sock_t = int;
+    static constexpr sock_t kInvalidSocket = -1;
+#endif
+
+    sock_t listen_sock = kInvalidSocket;
+    uint16_t bound_port = 0;
+    std::atomic<bool> running{false};
+    std::atomic<int> attempts{0};
+    std::atomic<int> disconnects{0};
+    std::thread server_thread;
+
+    static void closeSocket(sock_t &s) {
+        if(s != kInvalidSocket) {
+#if defined(_WIN32) || defined(_WIN64)
+            ::closesocket(s);
+#else
+            ::close(s);
+#endif
+            s = kInvalidSocket;
+        }
+    }
+
+    static bool waitReadable(sock_t s, int timeout_ms) {
+#if defined(_WIN32) || defined(_WIN64)
+        fd_set rset;
+        FD_ZERO(&rset);
+        FD_SET(s, &rset);
+        timeval tv{};
+        tv.tv_sec = timeout_ms / 1000;
+        tv.tv_usec = (timeout_ms % 1000) * 1000;
+        return ::select(static_cast<int>(s + 1), &rset, nullptr, nullptr, &tv) > 0;
+#else
+        pollfd pfd{};
+        pfd.fd = s;
+        pfd.events = POLLIN;
+        int res = ::poll(&pfd, 1, timeout_ms);
+        return res > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+#endif
+    }
+
+    static void writeLE16(std::vector<uint8_t> &buf, uint16_t v) {
+        buf.push_back(static_cast<uint8_t>(v & 0xFF));
+        buf.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+    }
+
+    static void writeLE32(std::vector<uint8_t> &buf, uint32_t v) {
+        buf.push_back(static_cast<uint8_t>(v & 0xFF));
+        buf.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+        buf.push_back(static_cast<uint8_t>((v >> 16) & 0xFF));
+        buf.push_back(static_cast<uint8_t>((v >> 24) & 0xFF));
+    }
+
+    static void writeString(std::vector<uint8_t> &buf, const std::string &str) {
+        uint16_t len = static_cast<uint16_t>(str.size() + 1);
+        writeLE16(buf, len);
+        buf.insert(buf.end(), str.begin(), str.end());
+        buf.push_back(0);
+    }
+
+    static uint32_t readLE32(const uint8_t *p) {
+        return static_cast<uint32_t>(p[0]) |
+               (static_cast<uint32_t>(p[1]) << 8) |
+               (static_cast<uint32_t>(p[2]) << 16) |
+               (static_cast<uint32_t>(p[3]) << 24);
+    }
+
+    static bool sendAll(sock_t s, const uint8_t *data, size_t len) {
+        size_t sent_total = 0;
+        while(sent_total < len) {
+#if defined(_WIN32) || defined(_WIN64)
+            int n = ::send(s, reinterpret_cast<const char *>(data + sent_total), static_cast<int>(len - sent_total), 0);
+#else
+            ssize_t n = ::send(s, data + sent_total, len - sent_total, MSG_NOSIGNAL);
+#endif
+            if(n <= 0)
+                return false;
+            sent_total += static_cast<size_t>(n);
+        }
+        return true;
+    }
+
+    bool recvAll(sock_t s, uint8_t *data, size_t len) {
+        size_t recvd_total = 0;
+        while(recvd_total < len) {
+            if(!running.load())
+                return false;
+            if(!waitReadable(s, 50))
+                continue;
+#if defined(_WIN32) || defined(_WIN64)
+            int n = ::recv(s, reinterpret_cast<char *>(data + recvd_total), static_cast<int>(len - recvd_total), 0);
+#else
+            ssize_t n = ::recv(s, data + recvd_total, len - recvd_total, 0);
+#endif
+            if(n <= 0)
+                return false;
+            recvd_total += static_cast<size_t>(n);
+        }
+        return true;
+    }
+
+    static bool sendPacket(sock_t s, uint32_t dev_id, uint32_t pkt_id, const std::vector<uint8_t> &payload) {
+        std::vector<uint8_t> pkt;
+        pkt.reserve(16 + payload.size());
+        pkt.push_back('O');
+        pkt.push_back('R');
+        pkt.push_back('G');
+        pkt.push_back('B');
+        writeLE32(pkt, dev_id);
+        writeLE32(pkt, pkt_id);
+        writeLE32(pkt, static_cast<uint32_t>(payload.size()));
+        pkt.insert(pkt.end(), payload.begin(), payload.end());
+        return sendAll(s, pkt.data(), pkt.size());
+    }
+
+    static std::vector<uint8_t> buildMockControllerPayload(uint32_t proto_ver) {
+        std::vector<uint8_t> buf;
+        writeLE32(buf, 0); // data_size placeholder
+        writeLE32(buf, 5); // DeviceType::Keyboard = 5
+        writeString(buf, "Mock OpenRGB Keyboard");
+        if(proto_ver >= 1)
+            writeString(buf, "GorgonTestVendor");
+        writeString(buf, "Mock RGB Device");
+        writeString(buf, "1.0");
+        writeString(buf, "MOCK-SERIAL-001");
+        writeString(buf, "127.0.0.1");
+
+        writeLE16(buf, 1); // num_modes = 1
+        writeLE32(buf, 0); // active_mode = 0
+
+        // Mode 0: "Direct" with HasPerLedColor (1 << 5) and ModeColorMode::PerLed (1)
+        writeString(buf, "Direct");
+        writeLE32(buf, 0);        // mode.value
+        writeLE32(buf, 1u << 5);  // mode.flags = HasPerLedColor
+        writeLE32(buf, 0);        // speed_min
+        writeLE32(buf, 0);        // speed_max
+        if(proto_ver >= 3) {
+            writeLE32(buf, 0);    // brightness_min
+            writeLE32(buf, 100);  // brightness_max
+        }
+        writeLE32(buf, 0);        // colors_min
+        writeLE32(buf, 0);        // colors_max
+        writeLE32(buf, 0);        // speed
+        if(proto_ver >= 3) {
+            writeLE32(buf, 100);  // brightness
+        }
+        writeLE32(buf, 0);        // direction
+        writeLE32(buf, 1);        // color_mode = PerLed
+        writeLE16(buf, 0);        // num_colors = 0
+
+        // Zones: 1 Linear zone with 1 LED
+        writeLE16(buf, 1);        // num_zones = 1
+        writeString(buf, "Main");
+        writeLE32(buf, 1);        // ZoneType::Linear = 1
+        writeLE32(buf, 1);        // leds_min
+        writeLE32(buf, 1);        // leds_max
+        writeLE32(buf, 1);        // leds_count
+        writeLE16(buf, 0);        // zone_matrix_len = 0
+        if(proto_ver >= 4)
+            writeLE16(buf, 0);    // num_segments = 0
+        if(proto_ver >= 5)
+            writeLE32(buf, 0);    // zone_flags = 0
+
+        // LEDs: 1 LED ("Key: Space")
+        writeLE16(buf, 1);
+        writeString(buf, "Key: Space");
+        writeLE32(buf, 0);
+
+        // Colors: 1 Color (0x00FF8040)
+        writeLE16(buf, 1);
+        writeLE32(buf, 0x00FF8040u);
+
+        if(proto_ver >= 5) {
+            writeLE16(buf, 0);    // num_led_display_names = 0
+            writeLE32(buf, 0);    // controller flags = 0
+        }
+
+        uint32_t total_size = static_cast<uint32_t>(buf.size());
+        buf[0] = static_cast<uint8_t>(total_size & 0xFF);
+        buf[1] = static_cast<uint8_t>((total_size >> 8) & 0xFF);
+        buf[2] = static_cast<uint8_t>((total_size >> 16) & 0xFF);
+        buf[3] = static_cast<uint8_t>((total_size >> 24) & 0xFF);
+        return buf;
+    }
+
+    void handleClient(sock_t client_sock) {
+        uint32_t negotiated_version = 5;
+        while(running.load()) {
+            if(!waitReadable(client_sock, 25))
+                continue;
+
+            uint8_t hdr[16];
+            if(!recvAll(client_sock, hdr, sizeof(hdr)))
+                break;
+
+            if(hdr[0] != 'O' || hdr[1] != 'R' || hdr[2] != 'G' || hdr[3] != 'B')
+                break;
+
+            uint32_t dev_id = readLE32(hdr + 4);
+            uint32_t pkt_id = readLE32(hdr + 8);
+            uint32_t pkt_size = readLE32(hdr + 12);
+            if(pkt_size > 1024 * 1024)
+                break;
+
+            std::vector<uint8_t> payload(pkt_size);
+            if(pkt_size > 0 && !recvAll(client_sock, payload.data(), pkt_size))
+                break;
+
+            // Packet IDs per OpenRGB protocol:
+            // 0 = REQUEST_CONTROLLER_COUNT, 1 = REQUEST_CONTROLLER_DATA,
+            // 40 = REQUEST_PROTOCOL_VERSION, 50 = SET_CLIENT_NAME, 52 = SET_CLIENT_FLAGS
+            if(pkt_id == 40) {
+                uint32_t client_ver = (payload.size() >= 4) ? readLE32(payload.data()) : 5u;
+                negotiated_version = client_ver < 5u ? client_ver : 5u;
+                std::vector<uint8_t> resp;
+                writeLE32(resp, 5u);
+                if(!sendPacket(client_sock, dev_id, 40, resp))
+                    break;
+            }
+            else if(pkt_id == 50 || pkt_id == 52) {
+                // Fire-and-forget client name / client flags packets (no server response expected)
+            }
+            else if(pkt_id == 0) {
+                std::vector<uint8_t> resp;
+                writeLE32(resp, 1u); // 1 mock controller
+                if(!sendPacket(client_sock, 0, 0, resp))
+                    break;
+            }
+            else if(pkt_id == 1) {
+                uint32_t req_ver = (payload.size() >= 4) ? readLE32(payload.data()) : negotiated_version;
+                auto resp = buildMockControllerPayload(req_ver);
+                if(!sendPacket(client_sock, dev_id, 1, resp))
+                    break;
+            }
+        }
+    }
+
+    void run() {
+        while(running.load()) {
+            if(!waitReadable(listen_sock, 25))
+                continue;
+
+            sockaddr_in caddr{};
+#if defined(_WIN32) || defined(_WIN64)
+            int clen = sizeof(caddr);
+#else
+            socklen_t clen = sizeof(caddr);
+#endif
+            sock_t client_sock = ::accept(listen_sock, reinterpret_cast<sockaddr *>(&caddr), &clen);
+            if(client_sock == kInvalidSocket)
+                continue;
+
+            attempts.fetch_add(1);
+            handleClient(client_sock);
+            closeSocket(client_sock);
+            disconnects.fetch_add(1);
+        }
+    }
+};
+
+} // namespace
+#endif
+
+TEST_CASE("RGB Capabilities and Backend Configuration", "[RGB]") {
+    using Cap = Devices::RGB::Capability;
+    constexpr Cap unknown_bit = static_cast<Cap>(1u << 31);
+    const Cap partial_mismatch = Cap::PerLEDControl | unknown_bit;
+
+    // Default-constructed Device edge cases
+    Devices::RGB::Device default_dev;
+    REQUIRE(default_dev.GetBackendName().empty());
+    REQUIRE(default_dev.GetCapabilities() == Cap::None);
+    REQUIRE(default_dev.HasCapability(Cap::None));
+    REQUIRE_FALSE(default_dev.HasCapability(Cap::PerLEDControl));
+    REQUIRE_FALSE(default_dev.HasCapability(partial_mismatch));
+
+#ifdef GORGON_RGB_OPENRGB
+    Devices::RGB::OpenRGB::SetServerSettings("127.0.0.1", 6742);
+    Devices::RGB::OpenRGB::SetEnabled(true);
+    REQUIRE(Devices::RGB::OpenRGB::IsEnabled());
+
+    const Cap all_openrgb_caps[] = {
+        Cap::DeviceEnumeration,
+        Cap::DeviceRescan,
+        Cap::PerLEDControl,
+        Cap::PerKeyControl,
+        Cap::Zones,
+        Cap::Matrix2D,
+        Cap::HardwareModes,
+        Cap::ModeColor,
+        Cap::ModeSpeed,
+        Cap::ModeBrightness,
+        Cap::ModeDirection,
+        Cap::StateReadback,
+        Cap::HardwareRestore,
+        Cap::SuspendResume,
+        Cap::RemoteConnection
+    };
+
+    for(Cap c : all_openrgb_caps) {
+        REQUIRE(Devices::RGB::HasCapability(c));
+        REQUIRE(Devices::RGB::GlobalContext().HasCapability(c));
+        REQUIRE(Devices::RGB::OpenRGB::HasCapability(c));
+    }
+
+    Cap combined = Cap::PerLEDControl | Cap::Matrix2D | Cap::HardwareModes | Cap::RemoteConnection;
+    REQUIRE(Devices::RGB::HasCapability(combined));
+    REQUIRE(Devices::RGB::GlobalContext().HasCapability(combined));
+    REQUIRE(Devices::RGB::OpenRGB::HasCapability(combined));
+    REQUIRE(Devices::RGB::GetCapabilities() == Devices::RGB::OpenRGB::GetCapabilities());
+
+    // Partial-bitmask mismatch must return false (catches != Cap::None bugs)
+    REQUIRE_FALSE(Devices::RGB::HasCapability(partial_mismatch));
+    REQUIRE_FALSE(Devices::RGB::GlobalContext().HasCapability(partial_mismatch));
+    REQUIRE_FALSE(Devices::RGB::OpenRGB::HasCapability(partial_mismatch));
+
+    auto backends = Devices::RGB::GetActiveBackends();
+    REQUIRE(backends.size() == 1);
+    REQUIRE(backends[0] == "OpenRGB");
+    REQUIRE(Devices::RGB::GlobalContext().GetActiveBackends() == backends);
+
+    for(const auto &dev : Devices::RGB::GetDevices()) {
+        REQUIRE(dev.GetBackendName() == "OpenRGB");
+        REQUIRE(dev.HasCapability(Cap::PerLEDControl));
+        REQUIRE_FALSE(dev.HasCapability(partial_mismatch));
+        REQUIRE(dev.GetCapabilities() == Devices::RGB::OpenRGB::GetCapabilities());
+    }
+
+    // Disabling the OpenRGB backend clears active backends and global capabilities
+    Devices::RGB::OpenRGB::SetEnabled(false);
+    REQUIRE_FALSE(Devices::RGB::OpenRGB::IsEnabled());
+    REQUIRE(Devices::RGB::GetActiveBackends().empty());
+    REQUIRE(Devices::RGB::GetCapabilities() == Cap::None);
+    REQUIRE_FALSE(Devices::RGB::HasCapability(Cap::PerLEDControl));
+    REQUIRE(Devices::RGB::OpenRGB::HasCapability(Cap::PerLEDControl));
+
+    // Re-enable so subsequent tests are unaffected
+    Devices::RGB::OpenRGB::SetEnabled(true);
+    REQUIRE(Devices::RGB::OpenRGB::IsEnabled());
+    REQUIRE(Devices::RGB::HasCapability(Cap::PerLEDControl));
+#else
+    REQUIRE(Devices::RGB::GetActiveBackends().empty());
+    REQUIRE(Devices::RGB::GetCapabilities() == Cap::None);
+    REQUIRE_FALSE(Devices::RGB::HasCapability(Cap::PerLEDControl));
+    REQUIRE_FALSE(Devices::RGB::HasCapability(partial_mismatch));
+    REQUIRE_FALSE(Devices::RGB::GlobalContext().HasCapability(partial_mismatch));
+#endif
+}
+
+#ifdef GORGON_RGB_OPENRGB
+TEST_CASE("OpenRGB Loopback Mock Server Lifecycle, Enable Toggle, and Server Settings", "[RGB]") {
+    using Cap = Devices::RGB::Capability;
+    const Cap partial_mismatch = Cap::PerLEDControl | static_cast<Cap>(1u << 31);
+
+    MockOpenRGBServer mock;
+    REQUIRE(mock.port() > 0);
+
+    // a) Ensure clean starting state
+    Devices::RGB::Shutdown(true);
+
+    // b) Point OpenRGB client to deterministic loopback mock server
+    Devices::RGB::OpenRGB::SetServerSettings("127.0.0.1", mock.port());
+
+    // c) Disabling OpenRGB before Initialize() must prevent connection attempts
+    Devices::RGB::OpenRGB::SetEnabled(false);
+    REQUIRE_FALSE(Devices::RGB::Initialize());
+    REQUIRE_FALSE(Devices::RGB::IsAvailable());
+    REQUIRE_FALSE(Devices::RGB::OpenRGB::IsAvailable());
+    REQUIRE(mock.connection_attempts() == 0);
+
+    // d) Enabling OpenRGB connects to mock server and enumerates the mock "OpenRGB" device
+    Devices::RGB::OpenRGB::SetEnabled(true);
+    REQUIRE(Devices::RGB::Initialize());
+    REQUIRE(Devices::RGB::IsAvailable());
+    REQUIRE(Devices::RGB::OpenRGB::IsAvailable());
+    REQUIRE(mock.connection_attempts() == 1);
+
+    auto devices = Devices::RGB::GetDevices();
+    REQUIRE_FALSE(devices.empty());
+    for(const auto &dev : devices) {
+        REQUIRE(dev.GetBackendName() == "OpenRGB");
+        REQUIRE(dev.GetCapabilities() == Devices::RGB::OpenRGB::GetCapabilities());
+        REQUIRE(dev.HasCapability(Cap::PerLEDControl));
+        REQUIRE_FALSE(dev.HasCapability(partial_mismatch));
+    }
+
+    // e) Disabling OpenRGB while connected/initialized must cleanly disconnect and shut down
+    Devices::RGB::OpenRGB::SetEnabled(false);
+    REQUIRE_FALSE(Devices::RGB::IsAvailable());
+    REQUIRE_FALSE(Devices::RGB::OpenRGB::IsAvailable());
+    REQUIRE(Devices::RGB::GetActiveBackends().empty());
+    REQUIRE(Devices::RGB::GetCapabilities() == Cap::None);
+
+    // Re-enabling and calling Initialize() must establish a fresh 2nd TCP connection
+    // (proving SetEnabled(false) actually shut down and disconnected the active session)
+    Devices::RGB::OpenRGB::SetEnabled(true);
+    REQUIRE(Devices::RGB::Initialize());
+    REQUIRE(mock.connection_attempts() == 2);
+    REQUIRE(mock.disconnect_count() >= 1);
+
+    // f) Restore clean default state at test end
+    Devices::RGB::Shutdown(true);
+    Devices::RGB::OpenRGB::SetServerSettings("127.0.0.1", 6742);
+    Devices::RGB::OpenRGB::SetEnabled(true);
+}
+#endif
 #endif
 
 TEST_CASE("Keyboard LayoutChangedEvent", "[Keyboard][Shortcuts]") {
