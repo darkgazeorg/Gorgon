@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "GL.h"
+#include "Types.h"
 #include "Geometry/Point.h"
 #include "Geometry/Size.h"
 #include "Geometry/Rectangle.h"
@@ -526,6 +527,11 @@ namespace Gorgon {
             /// operations should be performed without texture repeating method.
             bool IsPartial() const {
                 return memcmp(GetCoordinates(), fullcoordinates, sizeof(fullcoordinates))!=0;
+            }
+
+            /// Returns whether this texture repeats when UVs extend beyond [0, 1]. Default is Auto.
+            virtual YesNoAuto GetRepeatingTexture() const {
+                return YesNoAuto::Auto;
             }
 
         protected:

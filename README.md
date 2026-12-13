@@ -109,6 +109,13 @@ On Linux, installation doesn't require an IDE. You can configure, build, and ins
    ```
    *(Note: This target automatically handles privilege elevation. A visual GUI prompt or terminal window will appear asking for your sudo password to copy files to `/usr/local`).*
 
+### Building the OpenGL Variant (`Gorgon_gl`)
+Vulkan is the default graphics backend (`Gorgon`). To build and install the OpenGL variant (`Gorgon_gl`) alongside it, pass `-DGraphicsLibrary=OpenGL` when configuring:
+```bash
+cmake --preset Default -DGraphicsLibrary=OpenGL
+cmake --build build/Default --target install_sdk
+```
+
 ### Documentation
 Generating documentation requires Doxygen. Upon installation, a shortcut is automatically generated:
 * **Windows:** Look for the "Gorgon Documentation" shortcut on your Desktop.
@@ -117,6 +124,22 @@ Generating documentation requires Doxygen. Upon installation, a shortcut is auto
 ---
 
 ## Getting Started
+
+### CMake Project Setup & Switching Backends
+In your application's `CMakeLists.txt`, choose the backend via the package and target name:
+```cmake
+# Vulkan (default)
+find_package(Gorgon REQUIRED)
+target_link_libraries(${PROJECT_NAME} Gorgon::Gorgon)
+
+# OpenGL
+# find_package(Gorgon_gl REQUIRED)
+# target_link_libraries(${PROJECT_NAME} Gorgon::Gorgon_gl)
+```
+If you want to link against a local, uninstalled Gorgon build tree (for example `build/Maintainer` configured with `EXPORT_BUILD_TREE=ON`) instead of the system-wide installation, pass its build directory when configuring your application:
+```bash
+cmake -B build -DGorgon_gl_DIR=/path/to/Gorgon/build/Maintainer
+```
 
 Gorgon completely abstracts platform-specific entry points (like `WinMain` vs `main`). Simply include the entry point header and implement your logic using standard C++ vectors:
 

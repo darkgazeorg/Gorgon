@@ -39,13 +39,13 @@ namespace Gorgon :: Graphics {
 		}
 
 		/// Copies a texture. This newly created texture will not assume ownership
-		Texture(Texture &other) : id(other.id), size(other.size), owner(false) {
+		Texture(Texture &other) : id(other.id), size(other.size), mode(other.mode), owner(false), repeating(other.repeating) {
 			memcpy(coordinates, other.coordinates, sizeof(coordinates));
 		}
 
 		/// Moves a texture. This newly created texture object will own the texture if the other object
 		/// owns it
-		Texture(Texture &&other) : id(other.id), size(other.size), mode(other.mode), owner(other.owner) {
+		Texture(Texture &&other) : id(other.id), size(other.size), mode(other.mode), owner(other.owner), repeating(other.repeating) {
 			memcpy(coordinates, other.coordinates, sizeof(coordinates));
 			other.owner=false;
 		}
@@ -59,6 +59,7 @@ namespace Gorgon :: Graphics {
 			swap(mode, other.mode);
 			swap(coordinates, other.coordinates);
 			swap(owner, other.owner);
+			swap(repeating, other.repeating);
 		}
 
 		virtual ~Texture() {
@@ -167,6 +168,18 @@ namespace Gorgon :: Graphics {
             return mode;
         }
 
+		/// Sets whether this texture should repeat (wrap) at its borders when drawn.
+		/// Yes always allows repeating (disables UV clamping), No always clamps to edges,
+		/// Auto (default) repeats on tiled draws and clamps on non-tiled draws.
+		void SetRepeatingTexture(YesNoAuto value) {
+			repeating = value;
+		}
+
+		/// Returns whether this texture repeats when drawn.
+		virtual YesNoAuto GetRepeatingTexture() const override {
+			return repeating;
+		}
+
 		/// Remove the texture from this object. If this object is the owner of the texture, then it is destroyed.
 		void Destroy() {
 			if(owner) {
@@ -201,6 +214,9 @@ namespace Gorgon :: Graphics {
 		/// Whether this object owns this texture
 		bool owner = false;
 
+		/// Whether this texture repeats at borders
+		YesNoAuto repeating = YesNoAuto::Auto;
+
 		/// Readily calculated texture coordinates of the image. Normally spans entire
 		/// GL texture, however, could be changed to create texture atlas. These coordinates
 		/// are kept in floating point u,v representation for quick consumption by the GL
@@ -224,6 +240,7 @@ namespace Gorgon :: Graphics {
 			size=other.size;
 			owner=other.owner;
             mode=other.mode;
+			repeating=other.repeating;
 			memcpy(coordinates, other.coordinates, sizeof(coordinates));
 			other.owner=false;
             other.id = 0;

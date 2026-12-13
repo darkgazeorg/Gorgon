@@ -48,8 +48,8 @@ namespace Gorgon :: Graphics {
 
             /// Sets the source to the given source. This variant uses texture coordinates given by the source.
             Surface(const TextureSource &source, const Geometry::Pointf &p1, const Geometry::Pointf &p2,
-                    const Geometry::Pointf &p3, const Geometry::Pointf &p4, RGBAf color, TextureTarget::DrawMode drawmode, bool clampuv = true) : 
-                source(&source), color(color), drawmode(drawmode), clampuv(clampuv) {
+                    const Geometry::Pointf &p3, const Geometry::Pointf &p4, RGBAf color, TextureTarget::DrawMode drawmode, bool autoclamp = true) : 
+                source(&source), color(color), drawmode(drawmode), clampuv(resolveclamp(source, autoclamp)) {
 
                 vertices[0]  = p1;
                 vertices[1]  = p2;
@@ -72,7 +72,7 @@ namespace Gorgon :: Graphics {
                 const Geometry::Pointf &p3, const Geometry::Pointf &p4,
                 const Geometry::Pointf &t1, const Geometry::Pointf &t2,
                 const Geometry::Pointf &t3, const Geometry::Pointf &t4, 
-                RGBAf color, TextureTarget::DrawMode drawmode, bool clampuv = true) : source(&source), color(color), drawmode(drawmode), clampuv(clampuv) {
+                RGBAf color, TextureTarget::DrawMode drawmode, bool autoclamp = true) : source(&source), color(color), drawmode(drawmode), clampuv(resolveclamp(source, autoclamp)) {
 
                 texture = new Geometry::Pointf[4];
 
@@ -144,6 +144,18 @@ namespace Gorgon :: Graphics {
             }
 
         private:
+
+            static bool resolveclamp(const TextureSource &source, bool autoclamp) {
+                switch(source.GetRepeatingTexture()) {
+                case YesNoAuto::Yes:
+                    return false;
+                case YesNoAuto::No:
+                    return true;
+                case YesNoAuto::Auto:
+                default:
+                    return autoclamp;
+                }
+            }
 
             GL::QuadVertices vertices;
             Geometry::Pointf *texture = nullptr;
