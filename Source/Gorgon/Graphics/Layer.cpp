@@ -24,10 +24,10 @@ namespace Graphics {
                 auto wr = location.Width / sz.Width;
                 auto hr = location.Height / sz.Height;
 
-                Draw(image,
+                surfaces.emplace_back(image,
                     location.TopLeft(), location.TopRight(), location.BottomRight(), location.BottomLeft(),
-                    r.TopLeft(), {r.X + r.Width*wr, r.Y}, {r.X + r.Width*wr, r.Y + r.Height*hr}, {r.X, r.Y + r.Height*hr},
-                    color);
+                    r.TopLeft(), Geometry::Pointf{r.X + r.Width*wr, r.Y}, Geometry::Pointf{r.X + r.Width*wr, r.Y + r.Height*hr}, Geometry::Pointf{r.X, r.Y + r.Height*hr},
+                    color*this->color, mode, false);
             }
             else if(tiling == Tiling::Horizontal) {
                 auto texc = image.GetCoordinates();
@@ -36,10 +36,10 @@ namespace Graphics {
                 Geometry::Rectanglef r ={texc[0], texc[2]};
                 auto wr = location.Width / sz.Width;
 
-                Draw(image,
+                surfaces.emplace_back(image,
                     location.TopLeft(), location.TopRight(), location.BottomRight(), location.BottomLeft(),
-                    r.TopLeft(), {r.X + r.Width*wr, r.Y}, {r.X + r.Width*wr, r.Bottom()}, r.BottomLeft(),
-                    color);
+                    r.TopLeft(), Geometry::Pointf{r.X + r.Width*wr, r.Y}, Geometry::Pointf{r.X + r.Width*wr, r.Bottom()}, r.BottomLeft(),
+                    color*this->color, mode, false);
             }
             else {
                 auto texc = image.GetCoordinates();
@@ -48,10 +48,10 @@ namespace Graphics {
                 Geometry::Rectanglef r ={texc[0], texc[2]};
                 auto hr = location.Height / sz.Height;
 
-                Draw(image,
+                surfaces.emplace_back(image,
                     location.TopLeft(), location.TopRight(), location.BottomRight(), location.BottomLeft(),
-                    r.TopLeft(), r.TopRight(), {r.Right(), r.Y + r.Height*hr}, {r.X, r.Y + r.Height*hr},
-                    color);
+                    r.TopLeft(), r.TopRight(), Geometry::Pointf{r.Right(), r.Y + r.Height*hr}, Geometry::Pointf{r.X, r.Y + r.Height*hr},
+                    color*this->color, mode, false);
             }
         }
         else {
@@ -134,6 +134,7 @@ namespace Graphics {
                         .SetTint(surface.GetColor()*LayerColor)
                         .SetVertexCoords(surface.GetVertices(Transform))
                         .SetMask(mask.GetTexture())
+                        .SetClampUV(surface.ClampUV())
                     ;
             }
                 else {
@@ -158,6 +159,7 @@ namespace Graphics {
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
                             .SetMask(mask.GetTexture())
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                     else {
@@ -166,6 +168,7 @@ namespace Graphics {
                             .SetAlpha(surface.TextureID())
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                 }
@@ -177,6 +180,7 @@ namespace Graphics {
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
                             .SetMask(mask.GetTexture())
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                     else {
@@ -185,6 +189,7 @@ namespace Graphics {
                             .SetDiffuse(surface.TextureID())
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                 }

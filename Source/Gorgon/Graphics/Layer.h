@@ -24,6 +24,7 @@ namespace Gorgon :: Graphics {
                 source   = s.source;
                 color    = s.color;
                 drawmode = s.drawmode;
+                clampuv  = s.clampuv;
 
                 s.texture = nullptr;
                 s.source  = nullptr;
@@ -37,6 +38,7 @@ namespace Gorgon :: Graphics {
                 source   = s.source;
                 color    = s.color;
                 drawmode = s.drawmode;
+                clampuv  = s.clampuv;
 
                 s.texture = nullptr;
                 s.source  = nullptr;
@@ -46,8 +48,8 @@ namespace Gorgon :: Graphics {
 
             /// Sets the source to the given source. This variant uses texture coordinates given by the source.
             Surface(const TextureSource &source, const Geometry::Pointf &p1, const Geometry::Pointf &p2,
-                    const Geometry::Pointf &p3, const Geometry::Pointf &p4, RGBAf color, TextureTarget::DrawMode drawmode) : 
-                source(&source), color(color), drawmode(drawmode) {
+                    const Geometry::Pointf &p3, const Geometry::Pointf &p4, RGBAf color, TextureTarget::DrawMode drawmode, bool clampuv = true) : 
+                source(&source), color(color), drawmode(drawmode), clampuv(clampuv) {
 
                 vertices[0]  = p1;
                 vertices[1]  = p2;
@@ -70,7 +72,7 @@ namespace Gorgon :: Graphics {
                 const Geometry::Pointf &p3, const Geometry::Pointf &p4,
                 const Geometry::Pointf &t1, const Geometry::Pointf &t2,
                 const Geometry::Pointf &t3, const Geometry::Pointf &t4, 
-                RGBAf color, TextureTarget::DrawMode drawmode) : source(&source), color(color), drawmode(drawmode) {
+                RGBAf color, TextureTarget::DrawMode drawmode, bool clampuv = true) : source(&source), color(color), drawmode(drawmode), clampuv(clampuv) {
 
                 texture = new Geometry::Pointf[4];
 
@@ -132,6 +134,10 @@ namespace Gorgon :: Graphics {
                 drawmode = value;
             }
 
+            bool ClampUV() const {
+                return clampuv;
+            }
+
             ~Surface() {
                 if(texture) delete[] texture;
                 texture      = nullptr;
@@ -146,6 +152,7 @@ namespace Gorgon :: Graphics {
             RGBAf color;
             
             TextureTarget::DrawMode drawmode = TextureTarget::Normal;
+            bool clampuv = true;
         };
     }
     /// @endcond
@@ -261,7 +268,12 @@ namespace Gorgon :: Graphics {
             const Geometry::Pointf &tex1, const Geometry::Pointf &tex2, 
             const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color = RGBAf(1.f)) override {
 
-            surfaces.emplace_back(image, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color*this->color, mode);
+            auto inunit = [](const Geometry::Pointf &t) {
+                return t.X >= 0.f && t.X <= 1.f && t.Y >= 0.f && t.Y <= 1.f;
+            };
+            bool clampuv = inunit(tex1) && inunit(tex2) && inunit(tex3) && inunit(tex4);
+
+            surfaces.emplace_back(image, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color*this->color, mode, clampuv);
         }
 
         /// Prefer using Draw functions of image or animations

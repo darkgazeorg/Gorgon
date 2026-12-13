@@ -85,6 +85,7 @@ namespace Gorgon{
                         .SetTint(surface.GetColor()*LayerColor)
                         .SetVertexCoords(surface.GetVertices(Transform))
                         .SetMask(mask.GetTexture())
+                        .SetClampUV(surface.ClampUV())
                         ;
                     }
                     else {
@@ -109,6 +110,7 @@ namespace Gorgon{
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
                             .SetMask(mask.GetTexture())
+                            .SetClampUV(surface.ClampUV())
                             ;
                         }
                         else {
@@ -117,6 +119,7 @@ namespace Gorgon{
                             .SetAlpha(surface.TextureID())
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
+                            .SetClampUV(surface.ClampUV())
                             ;
                         }
                     }
@@ -128,6 +131,7 @@ namespace Gorgon{
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
                             .SetMask(mask.GetTexture())
+                            .SetClampUV(surface.ClampUV())
                             ;
                         }
                         else {
@@ -136,6 +140,7 @@ namespace Gorgon{
                             .SetDiffuse(surface.TextureID())
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
+                            .SetClampUV(surface.ClampUV())
                             ;
                         }
                     }

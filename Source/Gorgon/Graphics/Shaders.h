@@ -68,9 +68,16 @@ namespace Gorgon :: Graphics {
 			
 			return *this;
 		}
+
+		SimpleShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
+
+			return *this;
+		}
 		
 	private:
 		SimpleShader(ShaderMode mode);
+		int clampuv_id = -1;
 	};
 
 	class MaskedShader : private GL::Shader
@@ -120,8 +127,15 @@ namespace Gorgon :: Graphics {
 			return *this;
 		}
 
+		MaskedShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
+
+			return *this;
+		}
+
 	private:
 		MaskedShader();
+		int clampuv_id = -1;
 	};
 
 	class AlphaShader : private GL::Shader
@@ -173,9 +187,16 @@ namespace Gorgon :: Graphics {
 			
 			return *this;
 		}
+
+		AlphaShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
+
+			return *this;
+		}
 		
 	private:
 		AlphaShader(ShaderMode mode);
+		int clampuv_id = -1;
 	};
 
 	class MaskedAlphaShader : private GL::Shader
@@ -227,8 +248,15 @@ namespace Gorgon :: Graphics {
 
 			return *this;
 		}
+
+		MaskedAlphaShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
+
+			return *this;
+		}
 	private:
 		MaskedAlphaShader();
+		int clampuv_id = -1;
 	};
 
 	class FillShader : private GL::Shader {
@@ -300,8 +328,15 @@ namespace Gorgon :: Graphics {
 			return *this;
 		}
 
+		MaskedFillShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
+
+			return *this;
+		}
+
 	private:
 		MaskedFillShader();
+		int clampuv_id = -1;
 	};
 
 

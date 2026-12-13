@@ -49,8 +49,9 @@ namespace Gorgon :: GL {
 		float vertex_coords[4][4];
 		float tex_coords[4][2];
 		float tint[4];
+		int clamp_uv;
 	};
-	static_assert(sizeof(Uniforms) == 112, "Uniforms does not match its shader counterpart");
+	static_assert(sizeof(Uniforms) == 116, "Uniforms does not match its shader counterpart");
 
 	struct DescriptorPool {
 		VkDescriptorPool pool;
@@ -1645,6 +1646,7 @@ namespace Gorgon :: GL {
 		if(name == "vertex_coords") return static_cast<int>(offsetof(Uniforms, vertex_coords));
 		if(name == "tex_coords") return static_cast<int>(offsetof(Uniforms, tex_coords));
 		if(name == "tint") return static_cast<int>(offsetof(Uniforms, tint));
+		if(name == "clamp_uv") return static_cast<int>(offsetof(Uniforms, clamp_uv));
 
 		return -1;
 	}

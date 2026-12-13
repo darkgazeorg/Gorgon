@@ -4,10 +4,19 @@ in vec2 texcoord;
 
 uniform sampler2D diffuse;
 uniform vec4      tint;
+uniform int       clamp_uv;
 
 out vec4 output_color;
 
 void main()
 {
-	output_color = texture(diffuse, texcoord) * tint;
+	vec2 uv = texcoord;
+	if(clamp_uv != 0) {
+		vec2 tex_size = vec2(textureSize(diffuse, 0));
+		if(tex_size.x > 0.0 && tex_size.y > 0.0) {
+			vec2 half_texel = 0.5 / tex_size;
+			uv = clamp(uv, half_texel, 1.0 - half_texel);
+		}
+	}
+	output_color = texture(diffuse, uv) * tint;
 }
