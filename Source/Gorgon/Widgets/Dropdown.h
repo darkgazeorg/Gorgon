@@ -231,6 +231,8 @@ namespace Gorgon :: Widgets {
                 else if(sel < List.GetCount()-1) {
                     List.SetSelectedIndex(sel+1);
                 }
+
+                dontclose = false;
             }
             else if(status && key == Key::Up) {
                 dontclose = true;
@@ -242,6 +244,8 @@ namespace Gorgon :: Widgets {
                 else if(sel > 0) {
                     List.SetSelectedIndex(sel-1);
                 }
+
+                dontclose = false;
             }
             
             return false;
