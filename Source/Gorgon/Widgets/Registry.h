@@ -39,8 +39,8 @@ namespace Gorgon :: Widgets {
             Inputbox_Regular,
             
             Panel_Regular,
-            Panel_Fullscreen,
             Panel_Blank,
+            Panel_Fullscreen,
             Panel_Top,
             Panel_Left,
             Panel_Bottom,

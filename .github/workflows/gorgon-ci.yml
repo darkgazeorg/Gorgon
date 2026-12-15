@@ -116,9 +116,10 @@ jobs:
             -DCMAKE_C_COMPILER=cl ^
             -DCMAKE_CXX_COMPILER=cl ^
             -DCMAKE_TOOLCHAIN_FILE="%CD%\.tools\vcpkg\scripts\buildsystems\vcpkg.cmake" ^
-            -DVCPKG_TARGET_TRIPLET=x64-windows ^
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
             -DVCPKG_MANIFEST_MODE=ON ^
-            -DVCPKG_MANIFEST_FEATURES="freetype;flac;ogg;vorbis;curl"
+            -DVCPKG_MANIFEST_FEATURES="freetype;flac;ogg;vorbis;curl" ^
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           
           :: Build the project
           cmake --build build --parallel

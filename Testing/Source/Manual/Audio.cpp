@@ -9,6 +9,7 @@
 #include <Gorgon/Multimedia/Wave.h>
 #include <Gorgon/Multimedia/AudioStream.h>
 #include <Gorgon/Audio/Controllers.h>
+#include <Gorgon/Audio/Synth.h>
 #include <Gorgon/Encoding/FLAC.h>
 #include <Gorgon/Geometry/Transform3D.h>
 #include <Gorgon/Audio/Environment.h>
@@ -35,25 +36,10 @@ void TestDevices() {
     std::cout<<"Audio available: "<<Audio::IsAvailable()<<std::endl;
 }
 
-auto MakeSine(int freq = 400) {
-    int rate = 12000;
-    float duration = 130;
-    float amp = 0.5;
-    float pi = 3.1415f;
-    
-    Containers::Wave wave(int(duration * rate), rate, {Audio::Channel::Mono});
-    
-    int ind = 0;
-    for(auto elm : wave) {
-        elm[0] = amp*sin(2*pi*ind/(rate/freq));
-        //elm[1] = amp*sin(4*pi*ind/(rate/freq));
-        ind++;
-        ind = ind % (rate/freq);
-        /*if(ind == 0)
-            freq++;*/
-    }
-    
-    return wave;
+auto MakeSine() {
+    Audio::Synth synth;
+    synth.Parse("T120 O4 C4 E4 G4 O5 C2 O4 G4 E4 C2");
+    return synth.Render(44100);
 }
 
 auto TestExportImport() {

@@ -5,6 +5,7 @@
 #include <Gorgon/Audio/Controllers.h>
 #include <Gorgon/Audio/PositionalControllers.h>
 #include <Gorgon/Audio/Environment.h>
+#include <Gorgon/Audio/Synth.h>
 #include <Gorgon/Containers/Wave.h>
 #include <Gorgon/Multimedia/Wave.h>
 #include <Gorgon/Multimedia/AudioStream.h>
@@ -78,8 +79,7 @@ DefineEnumStrings(EntityKind, {
 });
 
 enum ActionType {
-    ActPlaySine,
-    ActChangeFrequency,
+    ActPlayNotes,
     ActStopPlaying,
     ActStartMoving,
     ActStopMoving,
@@ -90,8 +90,7 @@ enum ActionType {
 };
 
 DefineEnumStrings(ActionType, {
-    {ActPlaySine,        "Play sine"},
-    {ActChangeFrequency, "Change frequency"},
+    {ActPlayNotes,       "Play notes"},
     {ActStopPlaying,     "Stop playing"},
     {ActStartMoving,     "Start moving"},
     {ActStopMoving,      "Stop moving"},
@@ -124,21 +123,20 @@ struct SettingsData {
 
 /// A single timed action. Only the fields relevant to the type are used. Angles are in degrees.
 struct ActionData {
-    float time      = 0.f;  //seconds, start time
-    int   type      = ActPlaySine;
-    float frequency = 440.f;
-    float volume    = 0.5f;
-    float duration  = 0.f;  //frequency slide duration in seconds
-    float x         = 0.f;
-    float y         = 0.f;
-    float z         = 0.f;
-    float speed     = 1.f;
-    float accel     = 5.f;
-    float angle     = 0.f;
-    float rotspeed  = 90.f;
-    float rotaccel  = 0.f;
+    float       time     = 0.f;  //seconds, start time
+    int         type     = ActPlayNotes;
+    std::string notes    = "T120 O4 C4 E4 G4 O5 C4";
+    float       volume   = 0.5f;
+    float       x        = 0.f;
+    float       y        = 0.f;
+    float       z        = 0.f;
+    float       speed    = 1.f;
+    float       accel    = 5.f;
+    float       angle    = 0.f;
+    float       rotspeed = 90.f;
+    float       rotaccel = 0.f;
 
-    DefineStructMembers(ActionData, time, type, frequency, volume, duration, x, y, z, speed, accel, angle, 
+    DefineStructMembers(ActionData, time, type, notes, volume, x, y, z, speed, accel, angle,
         rotspeed, rotaccel)
 };
 
@@ -156,8 +154,7 @@ struct EntityData {
 /// Returns whether the given action type makes sense for the given entity kind
 bool IsAllowed(int kind, int type) {
     switch(type) {
-    case ActPlaySine:
-    case ActChangeFrequency:
+    case ActPlayNotes:
     case ActStopPlaying:
         return kind != KindListener;
     case ActStartMoving:
@@ -472,12 +469,13 @@ Scenario NewScenario(const std::string &name) {
 // Audio rendering
 // ----------------------------------------------------------------------------------------------
 
-/// Renders the audio actions of an entity into a mono wave. Phase is continuous across frequency
-/// changes. Returns false if the entity has no audio actions.
+/// Renders the audio actions of an entity into a mono wave by synthesizing each Play notes
+/// action's GMM string and replicating it for the active duration of that action.
+/// Returns false if the entity has no audio actions.
 bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &target, float speedmult) {
     std::vector<ActionData> events;
     for(auto &a : e.sorted) {
-        if(a.type == ActPlaySine || a.type == ActChangeFrequency || a.type == ActStopPlaying)
+        if(a.type == ActPlayNotes || a.type == ActStopPlaying)
             events.push_back(a);
     }
     
@@ -493,52 +491,55 @@ bool RenderAudio(Entity &e, float timelimit, unsigned rate, Multimedia::Wave &ta
         std::cerr << "Cannot allocate wave buffer for " << size << " samples" << std::endl;
         return false;
     }
-    
-    double phase = 0, freq = 0, slidefrom = 0, slideto = 0, slidestart = 0, slidelength = 0;
-    float  volume = 0;
-    bool   on = false, sliding = false;
-    size_t ev = 0;
-    unsigned long ind = 0;
-    
-    for(auto elm : wave) {
-        double t = double(ind) / rate;
-        
-        while(ev < events.size() && (events[ev].time / speedmult) <= t) {
-            auto &a = events[ev++];
-            
-            switch(a.type) {
-            case ActPlaySine:
-                on = true; freq = a.frequency; volume = a.volume; sliding = false;
-                break;
-            case ActChangeFrequency:
-                if(a.duration <= 0) {
-                    freq = a.frequency; sliding = false;
-                }
-                else {
-                    sliding = true; slidefrom = freq; slideto = a.frequency; 
-                    slidestart = a.time / speedmult; slidelength = a.duration / speedmult;
-                }
-                break;
-            case ActStopPlaying:
-                on = false; sliding = false;
-                break;
+    wave.Clear();
+
+    auto time_to_sample = [&](float t) -> size_t {
+        double s = (double(t) / double(speedmult)) * double(rate);
+        if(s <= 0.0) return 0;
+        if(s >= double(size)) return size;
+        return static_cast<size_t>(s);
+    };
+
+    for(size_t i = 0; i < events.size(); i++) {
+        const auto &a = events[i];
+        if(a.type != ActPlayNotes)
+            continue;
+
+        size_t start_sample = time_to_sample(a.time);
+        size_t end_sample   = (i + 1 < events.size()) ? time_to_sample(events[i + 1].time) : size;
+        if(start_sample >= end_sample)
+            continue;
+
+        Audio::Synth synth;
+        try {
+            synth.Parse(a.notes);
+        }
+        catch(const std::exception &ex) {
+            std::cerr << "Cannot parse GMM notes \"" << a.notes << "\": " << ex.what() << std::endl;
+            continue;
+        }
+
+        auto phrase = synth.Render(rate);
+        if(phrase.GetSize() == 0 || phrase.GetChannelCount() == 0)
+            continue;
+
+        auto dur = synth.CalculateSamples(rate);
+        size_t loop_len = (dur.End > 0 && dur.End <= phrase.GetSize()) ? dur.End : phrase.GetSize();
+        if(loop_len == 0)
+            continue;
+
+        unsigned chcnt = phrase.GetChannelCount();
+        float chscale = a.volume / float(chcnt);
+
+        for(size_t rep = start_sample; rep < end_sample; rep += loop_len) {
+            size_t count = std::min(phrase.GetSize(), end_sample - rep);
+            for(size_t s = 0; s < count; s++) {
+                float sample = 0.f;
+                for(unsigned c = 0; c < chcnt; c++)
+                    sample += phrase(s, c);
+                wave(rep + s, 0) += sample * chscale;
             }
         }
-        
-        if(sliding) {
-            double s = (t - slidestart) / slidelength;
-            if(s >= 1) {
-                s = 1; sliding = false;
-            }
-            
-            freq = slidefrom + (slideto - slidefrom) * s;
-        }
-        
-        elm[0] = on ? volume * (float)std::sin(phase) : 0.f;
-        phase += 2 * PI * freq / rate;
-        phase = std::fmod(phase, 2 * PI);
-        
-        ind++;
     }
     
     target.Assume(std::move(wave));
@@ -694,15 +695,15 @@ int main() {
     };
     
     Widgets::DropdownList<ActionType> actiontype(begin(Enumerate<ActionType>()), end(Enumerate<ActionType>()));
+    Widgets::Textbox actionnotes;
     
     rightorg << 0.5_u << rightorg.Break
              << 16 << "Selected action (angles in degrees)"
-             << 10 << actiontype << rightorg.Break;
+             << 10 << actiontype << rightorg.Break
+             << 5 << "Notes (GMM)" << 11 << actionnotes << rightorg.Break;
     
     addfield("Start time (s)", [&] { return act().time; },      [&](float v) { act().time = v; });
-    addfield("Frequency",      [&] { return act().frequency; }, [&](float v) { act().frequency = v; });
     addfield("Volume",         [&] { return act().volume; },    [&](float v) { act().volume = v; });
-    addfield("Slide (s)",      [&] { return act().duration; },  [&](float v) { act().duration = v; });
     addfield("Target X",       [&] { return act().x; },         [&](float v) { act().x = v; });
     addfield("Target Y",       [&] { return act().y; },         [&](float v) { act().y = v; });
     addfield("Target Z",       [&] { return act().z; },         [&](float v) { act().z = v; });
@@ -894,8 +895,13 @@ int main() {
         }
         
         auto a = currentaction();
-        if(a)
-            actiontype = (ActionType)a->type;
+        if(a) {
+            actiontype  = (ActionType)a->type;
+            actionnotes = a->notes;
+        }
+        else {
+            actionnotes = "";
+        }
         
         showvectors = sc.settings.showvectors;
         streamaudio = sc.settings.streamaudio;
@@ -1422,7 +1428,7 @@ int main() {
         ActionData a;
         
         //first action type that is allowed for this entity
-        for(int t = ActPlaySine; t <= ActSnapRotation; t++) {
+        for(int t = ActPlayNotes; t <= ActSnapRotation; t++) {
             if(IsAllowed(e->data.kind, t)) {
                 a.type = t;
                 break;
@@ -1494,6 +1500,14 @@ int main() {
             a->type = (int)index;
             refreshlists();
         }
+    });
+
+    actionnotes.ChangedEvent.Register([&] {
+        if(updating) return;
+
+        auto a = currentaction();
+        if(a)
+            a->notes = actionnotes.Get();
     });
     
     showvectors.ChangedEvent.Register([&](bool value) {

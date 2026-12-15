@@ -455,7 +455,7 @@ namespace internal {
     BasicController &BasicController::Seek(float target) {
         const Source *src = nullptr;
         float clamped = std::max(0.f, target);
-        unsigned long target_sample = 0;
+        size_t target_sample = 0;
         internal::SourcePinGuard pin;
         {
             std::lock_guard syncguard(internal::audiosync);
@@ -469,7 +469,10 @@ namespace internal {
                 return *this;
             }
             clamped = std::min(clamped, d.wavedata->GetLength());
-            target_sample = static_cast<unsigned long>(clamped * d.wavedata->GetSampleRate());
+            target_sample = static_cast<size_t>(clamped * double(d.wavedata->GetSampleRate()));
+            if(target_sample > d.wavedata->GetSize()) {
+                target_sample = d.wavedata->GetSize();
+            }
             src = d.wavedata;
             pin.Pin(src);
         }

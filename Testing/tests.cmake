@@ -14,6 +14,7 @@ set(ManualTests
 	PDParser
 	RenderPaths
 	Scene
+	Synth
 	Window
 	Font
 	HTMLRenderer
@@ -43,6 +44,7 @@ set(UnitTests
 	URI
 	IO
 	LZMA
+	Synth
 	Shortcuts
 )
 

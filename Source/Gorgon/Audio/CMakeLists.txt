@@ -10,6 +10,7 @@ target_sources(Gorgon
 		Environment.h
         Listener.h
         Source.h
+        Synth.h
 )
 
 target_sources(Gorgon
@@ -17,6 +18,7 @@ target_sources(Gorgon
 		Audio.cpp
 		Controllers.cpp
 		Environment.cpp
+        Synth.cpp
 		Listener.cpp
 )
 
