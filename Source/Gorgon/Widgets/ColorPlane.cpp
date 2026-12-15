@@ -169,7 +169,7 @@ namespace Gorgon :: Widgets {
         Geometry::Pointf selectioncoords;
         bool selected = false;
 
-        auto spacing = this->spacing < 0 ? (HasParent() ? float(GetParent().GetSpacing()) : 2.f) : float(this->spacing);
+        auto spacing = this->spacing == AutomaticSpacing ? (HasParent() ? float(GetParent().GetSpacing()) : 2.f) : float(this->spacing);
         
         //setup values
         lctbl = lcmapping.at(lcdensity);

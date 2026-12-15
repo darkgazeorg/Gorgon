@@ -203,6 +203,7 @@ namespace Gorgon :: Widgets {
 
         void Resize(const UI::UnitSize &size, std::pair<bool, bool> interiorsized);
 
+        /// Returns the parent window of this panel, or nullptr if not attached to a window.
         virtual Gorgon::Window *ParentWindow() const override {
             if(HasParent())
                 return GetParent().ParentWindow();

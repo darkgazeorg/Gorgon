@@ -2,8 +2,8 @@
 
 #include "../UI/ComponentStackWidget.h"
 #include "Common.h"
-#include "Gorgon/Input/Mouse.h"
-#include "Gorgon/Input/Keyboard.h"
+#include "../Input/Mouse.h"
+#include "../Input/Keyboard.h"
 #include "Registry.h"
 #include "Listbox.h"
 
@@ -49,14 +49,8 @@ namespace Gorgon :: Widgets {
                  Registry::Active()[Registry::Listbox_Regular]
             ),
             backdrop([this]() {
-                if(passthrough) {
-                    closing = true;
-                    return false;
-                }
-
                 dontclose = false;
                 Close();
-                return true;
             }),
             List(list)
         { 
@@ -74,6 +68,7 @@ namespace Gorgon :: Widgets {
             List.Add(std::forward<A_>(elms)...);
         }
 
+        /// Destructor. Closes the dropdown list if open.
         virtual ~DropdownBase() {
             Close();
         }
@@ -82,10 +77,9 @@ namespace Gorgon :: Widgets {
         ListType list;
         internal::ClickAwayLayer backdrop;
         bool opened = false;
-        bool closing = false;
         bool refresh = false;
+        /// Suppresses Close() triggered by ChangedEvent during Up/Down keyboard navigation.
         bool dontclose = false;
-        bool passthrough = false;
         
     public:
         typename ListType::ListBase &List;
@@ -118,7 +112,6 @@ namespace Gorgon :: Widgets {
                 return;
             
             opened = true;
-            closing = false;
             
             int below = res.TotalSize.Height-res.CoordinatesInExtender.Y-GetCurrentHeight();
             int above = res.CoordinatesInExtender.Y;
@@ -147,7 +140,7 @@ namespace Gorgon :: Widgets {
             
             list.SetWidth(Pixels(GetCurrentWidth()));
             list.SetFloating(true);
-            res.Extender->GetLayer().Add(backdrop);
+            backdrop.Attach(res.Extender->GetLayer());
             res.Extender->Add(list);
             
             stack.AddCondition(UI::ComponentCondition::Opened);
@@ -169,12 +162,10 @@ namespace Gorgon :: Widgets {
                 return;
             
             opened = false;
-            closing = false;
             stack.RemoveCondition(UI::ComponentCondition::Opened);
             stack.RemoveFrameEvent();
             list.Remove();
-            if(backdrop.HasParent())
-                backdrop.GetParent().Remove(backdrop);
+            backdrop.Detach();
         }
         
         /// Toggles open/close state of the dropdown
@@ -193,12 +184,12 @@ namespace Gorgon :: Widgets {
         /// Sets whether click-away events pass through to underlying widgets.
         /// When false (default), clicking outside the dropdown consumes the mouse event.
         void SetPassThrough(bool value) {
-            passthrough = value;
+            backdrop.SetPassThrough(value);
         }
 
         /// Returns whether click-away events pass through to underlying widgets.
         bool GetPassThrough() const {
-            return passthrough;
+            return backdrop.GetPassThrough();
         }
         
         /// Retuns if the list will be opened above the dropdown instead of
@@ -272,6 +263,7 @@ namespace Gorgon :: Widgets {
             }
         }
 
+        /// Closes the dropdown list before the widget is removed from its parent.
         virtual bool removingfrom() override {
             Close();
             
@@ -279,7 +271,7 @@ namespace Gorgon :: Widgets {
         }
         
         void checkfocus() {
-            if(closing || !this->IsFocused()) {
+            if(backdrop.IsClosing() || !this->IsFocused()) {
                 dontclose = false;
                 Close();
             }

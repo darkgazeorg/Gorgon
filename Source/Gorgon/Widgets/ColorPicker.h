@@ -2,7 +2,7 @@
 
 #include "ColorPlane.h"
 #include "Common.h"
-#include "Gorgon/UI/WidgetContainer.h"
+#include "../UI/WidgetContainer.h"
 #include "Inputbox.h"
 
 namespace Gorgon :: Widgets {
@@ -24,6 +24,7 @@ namespace Gorgon :: Widgets {
 
         explicit ColorPicker(const UI::Template &temp);
 
+        /// Destructor. Closes the color plane if open.
         virtual ~ColorPicker() {
             Close();
         }
@@ -45,12 +46,12 @@ namespace Gorgon :: Widgets {
         /// Sets whether click-away events pass through to underlying widgets.
         /// When false (default), clicking outside the color plane consumes the mouse event.
         void SetPassThrough(bool value) {
-            passthrough = value;
+            backdrop.SetPassThrough(value);
         }
 
         /// Returns whether click-away events pass through to underlying widgets.
         bool GetPassThrough() const {
-            return passthrough;
+            return backdrop.GetPassThrough();
         }
 
         /// Handles keyboard input, forwarding arrow keys to the open color plane and closing it on
@@ -118,6 +119,7 @@ namespace Gorgon :: Widgets {
             }
         }
 
+        /// Closes the color plane before the widget is removed from its parent.
         virtual bool removingfrom() override {
             Close();
 
@@ -126,6 +128,8 @@ namespace Gorgon :: Widgets {
 
         void checkfocus();
         
+        ///@cond internal
+        /// Non-focusable ColorPlane specialization that forwards keyboard events back to ColorPicker.
         class PickerColorPlane : public ColorPlane {
         public:
             using ColorPlane::operator=;
@@ -147,11 +151,10 @@ namespace Gorgon :: Widgets {
         private:
             ColorPicker &picker;
         };
+        ///@endcond
 
         bool opened = false;
-        bool closing = false;
         bool reversed = false;
-        bool passthrough = false;
         Geometry::Size defaultsize = {0, 0};
         PickerColorPlane plane;
         internal::ClickAwayLayer backdrop;

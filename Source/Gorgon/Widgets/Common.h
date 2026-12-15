@@ -7,11 +7,45 @@
 
 namespace Gorgon :: Widgets {
 
+    ///@cond internal
     namespace internal {
+        /// A full-bounds overlay layer used by popups (e.g., Dropdown, ColorPicker) to intercept
+        /// clicks outside the popup widget and trigger dismissal.
         class ClickAwayLayer : public Gorgon::Layer {
         public:
-            explicit ClickAwayLayer(std::function<bool()> ondown) : ondown(std::move(ondown)) {}
+            /// Constructs a click-away layer with a callback invoked when the popup should close.
+            explicit ClickAwayLayer(std::function<void()> onclose) : onclose(std::move(onclose)) {}
 
+            /// Attaches this backdrop layer to the given parent layer and resets deferred close state.
+            void Attach(Gorgon::Layer &parent) {
+                closing = false;
+                parent.Add(*this);
+            }
+
+            /// Detaches this backdrop layer from its parent layer and resets deferred close state.
+            void Detach() {
+                closing = false;
+                if(HasParent())
+                    GetParent().Remove(*this);
+            }
+
+            /// Sets whether click-away events pass through to underlying layers.
+            void SetPassThrough(bool value) {
+                passthrough = value;
+            }
+
+            /// Returns whether click-away events pass through to underlying layers.
+            bool GetPassThrough() const {
+                return passthrough;
+            }
+
+            /// Returns whether a pass-through click-away occurred and the popup should close on the next frame.
+            bool IsClosing() const {
+                return closing;
+            }
+
+            /// Handles mouse events over the backdrop, either passing through with a deferred close
+            /// or invoking the close callback immediately and consuming the event.
             virtual bool propagate_mouseevent(Input::Mouse::EventType event, Geometry::Point location, Input::Mouse::Button, float, MouseHandler &handlers) override {
                 if(event == Input::Mouse::EventType::Down) {
                     dotransformandclip(true);
@@ -27,12 +61,16 @@ namespace Gorgon :: Widgets {
                     if(out)
                         return false;
 
-                    if(ondown && ondown()) {
-                        handlers.Add(this);
-                        return true;
+                    if(passthrough) {
+                        closing = true;
+                        return false;
                     }
 
-                    return false;
+                    if(onclose)
+                        onclose();
+
+                    handlers.Add(this);
+                    return true;
                 }
                 else if(
                     event == Input::Mouse::EventType::Up ||
@@ -48,11 +86,12 @@ namespace Gorgon :: Widgets {
             }
 
         private:
-            std::function<bool()> ondown;
+            std::function<void()> onclose;
+            /// Deferred close flag set during pass-through click-away so the popup closes on the next frame.
+            bool closing = false;
+            bool passthrough = false;
         };
     }
-
-    ///@cond internal
     
     template<class T_>
     float FloatDivider(T_ left, T_ min, T_ max) {

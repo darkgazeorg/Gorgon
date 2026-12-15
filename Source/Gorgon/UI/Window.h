@@ -233,6 +233,7 @@ namespace Gorgon :: UI {
             autobg = false;
         }
 
+        /// Returns this window as the parent window.
         virtual Gorgon::Window *ParentWindow() const override {
             return const_cast<Window *>(this);
         }

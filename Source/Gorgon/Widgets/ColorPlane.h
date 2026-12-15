@@ -94,7 +94,10 @@ namespace Gorgon :: Widgets {
         /// Controls whether alpha channel will be displayed
         PROPERTY_REFRESH_VN(ColorPlane, Boolean, bool, Alpha, alpha);
         
-        /// Controls the spacing between colors
+        /// Sentinel value indicating automatic spacing derived from the parent container.
+        static constexpr int AutomaticSpacing = -1;
+
+        /// Controls the spacing between colors in pixels. Set to AutomaticSpacing for automatic spacing.
         PROPERTY_REFRESH_VN(ColorPlane, , int, Spacing, spacing);
 
         /// Returns the (x, y) grid index of the currently selected color, where (0, 0) is the
@@ -134,11 +137,12 @@ namespace Gorgon :: Widgets {
         Graphics::Bitmap display;
         Graphics::Bitmap selection;
 
-        int spacing = -1; //-1 is automatic, otherwise it is the spacing between colors in pixels
+        int spacing = AutomaticSpacing; ///< Spacing between colors in pixels, or AutomaticSpacing.
         
         ColorType color = Graphics::Color::Black;
     
     protected:
+        /// Returns the (columns, rows) dimensions of the color grid.
         Geometry::Size getgridsize() const;
 
         virtual void resize(const Geometry::Size &size) override;
@@ -153,6 +157,7 @@ namespace Gorgon :: Widgets {
             return getlayer().GetSize();
         }
 
+        /// Refreshes the color plane layout after being added to a parent container.
         void addedto(UI::WidgetContainer &parent) override {
             ComponentStackWidget::addedto(parent);
             Refresh();

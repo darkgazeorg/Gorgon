@@ -499,6 +499,7 @@ namespace UI {
             return hovered;
         }
 
+        /// Returns the parent window of this container, or nullptr if not attached to a window.
         virtual Gorgon::Window *ParentWindow() const {
             return nullptr;
         }

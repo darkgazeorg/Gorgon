@@ -13,13 +13,7 @@ namespace Gorgon :: Widgets {
              Registry::Active()[Registry::ColorPlane_Regular]
         ),
         backdrop([this]() {
-            if(passthrough) {
-                closing = true;
-                return false;
-            }
-
             Close();
-            return true;
         })
     {
         stack.AddGenerator(UI::ComponentTemplate::ListTag, {}); 
@@ -107,7 +101,6 @@ namespace Gorgon :: Widgets {
             return;
         
         opened = true;
-        closing = false;
         
         int below = res.TotalSize.Height - res.CoordinatesInExtender.Y - GetCurrentHeight();
         int above = res.CoordinatesInExtender.Y;
@@ -152,7 +145,7 @@ namespace Gorgon :: Widgets {
         //plane.SetWidth(GetWidth());
         plane.SetFloating(true);
         plane = *this;
-        res.Extender->GetLayer().Add(backdrop);
+        backdrop.Attach(res.Extender->GetLayer());
         res.Extender->Add(plane);
         
         stack.AddCondition(UI::ComponentCondition::Opened);
@@ -164,16 +157,14 @@ namespace Gorgon :: Widgets {
             return;
         
         opened = false;
-        closing = false;
         stack.RemoveCondition(UI::ComponentCondition::Opened);
         stack.RemoveFrameEvent();
         plane.Remove();
-        if(backdrop.HasParent())
-            backdrop.GetParent().Remove(backdrop);
+        backdrop.Detach();
     }
     
     void ColorPicker::checkfocus() {
-        if(closing || !this->IsFocused())
+        if(backdrop.IsClosing() || !this->IsFocused())
             Close();
     }
 
