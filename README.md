@@ -1,4 +1,4 @@
-# Gorgon Library 4.2
+# Gorgon Library 4.3
 
 Gorgon is a cross-platform framework for games and visual applications. It provides a powerful, flexible, and easy to use set of tools for creating games, GUI, computer graphics and image processing applications. Gorgon abstracts OS, graphics, audio, and input handling natively on Windows and Linux. It has a built-in programming language called GScript which has a similar syntax to Basic/Fortran.
 
@@ -13,7 +13,7 @@ Gorgon is a cross-platform framework for games and visual applications. It provi
 * **Input & Shortcuts** (Keyboard & mouse event handling, modifier tracking, KeyRepeater, customizable Shortcut manager with multi-key chords and color bindings)
 * **RGB Hardware Lighting Support** (Backend-agnostic RGB integration for keyboards, LED strips, and single LEDs with capability queries and OpenRGB backend; custom effects [fade, pulse, blink, explosion, swipe, reactive], progressbars, shortcut action-key highlighting)
 * **Animation System** (Governors, Controllers, Timers, tweening, and timeline progress tracking)
-* **Audio & Sound** (Multi-channel sound playback, 3D spatial audio environment, streaming audio controllers, PulseAudio backend, format loaders for WAV, OGG Vorbis, FLAC)
+* **Audio & Sound** (Multi-channel sound playback, 3D spatial audio environment, streaming audio controllers, built-in Synthesizer with Gorgon Music Macro [GMM] language & tool, PulseAudio and WASAPI backends, format loaders for WAV, OGG Vorbis, FLAC)
 * **Scripting Engine (GScript)** (Embedded language compiler & virtual machine, AST & intermediate bytecode generation, runtime scopes, reflection & C++ binding)
 * **Containers & Math** (Geometry primitives [Points, Sizes, Rectangles, Bounds], Collection, Hashmap, basic_Image, math utilities)
 * **Filesystem & I/O** (Cross-platform file & directory abstraction, memory streams, URI parsing, JSON serialization with automatic resource loading)
