@@ -2,6 +2,7 @@
 
 #include "ColorPlane.h"
 #include "Common.h"
+#include "Gorgon/UI/WidgetContainer.h"
 #include "Inputbox.h"
 
 namespace Gorgon :: Widgets {
@@ -112,7 +113,6 @@ namespace Gorgon :: Widgets {
                 Open();
             }
         }
-        
 
         virtual bool removingfrom() override {
             Close();

@@ -124,7 +124,11 @@ namespace Gorgon :: Widgets {
             plane.SetHeight(Pixels(std::min(defaultsize.Height, below)));
         }
         
-        int targetx = res.CoordinatesInExtender.X - (defaultsize.Width - GetCurrentWidth());
+        int targetx = res.CoordinatesInExtender.X;
+
+        if(targetx + plane.GetCurrentWidth() > res.TotalSize.Width) {
+            targetx = res.TotalSize.Width - plane.GetCurrentWidth();
+        }
         
         if(targetx < 0) {
             plane.SetWidth(Pixels(std::min(defaultsize.Width, res.TotalSize.Width - res.CoordinatesInExtender.X)));

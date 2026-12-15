@@ -94,6 +94,11 @@ namespace Gorgon :: Widgets {
         /// Controls whether alpha channel will be displayed
         PROPERTY_REFRESH_VN(ColorPlane, Boolean, bool, Alpha, alpha);
         
+        /// Controls the spacing between colors
+        PROPERTY_REFRESH_VN(ColorPlane, , int, Spacing, spacing);
+
+        bool KeyPressed(Input::Key key, float status) override;
+        
     private:
         Density lcdensity  = Medium;
         Density huedensity = Medium;
@@ -112,6 +117,8 @@ namespace Gorgon :: Widgets {
         Input::Layer     inputlayer;
         Graphics::Bitmap display;
         Graphics::Bitmap selection;
+
+        int spacing = -1; //-1 is automatic, otherwise it is the spacing between colors in pixels
         
         ColorType color = Graphics::Color::Black;
     
@@ -126,6 +133,11 @@ namespace Gorgon :: Widgets {
         
         Geometry::Size getinteriorsize() const {
             return getlayer().GetSize();
+        }
+
+        void addedto(UI::WidgetContainer &parent) override {
+            ComponentStackWidget::addedto(parent);
+            Refresh();
         }
 
         
