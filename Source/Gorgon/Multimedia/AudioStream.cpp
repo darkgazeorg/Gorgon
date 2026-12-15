@@ -208,7 +208,7 @@ namespace internal {
     bool AudioStream::initstream(internal::AudioStreamer *new_streamer) {
         std::unique_ptr<internal::AudioStreamer> prepared_streamer(new_streamer);
         std::array<bufferdata, 3> prepared_buffers;
-        unsigned long prepared_totalsize = 0;
+        size_t prepared_totalsize = 0;
         bool ok = false;
 
         if(prepared_streamer) {
@@ -326,7 +326,7 @@ namespace internal {
         
         auto lastsample = this->lastsample.load(std::memory_order_relaxed);//local copy
         bool seeking = isseeking.load(std::memory_order_acquire);
-        unsigned long target = seektarget.load(std::memory_order_acquire);
+        size_t target = seektarget.load(std::memory_order_acquire);
         
         if(seeking && !seekcomplete.load(std::memory_order_acquire)) {
             Audio::Log << "Seek detected: " << target << " currently at " << lastsample;
