@@ -2,7 +2,7 @@
 #include "../Graphics/ColorSpaces.h"
 #include "../CGI/Polygon.h"
 #include "../CGI/Line.h"
-#include "Gorgon/Input/Keyboard.h"
+#include "../Input/Keyboard.h"
 
 #include <map>
 
@@ -40,6 +40,8 @@ namespace Gorgon :: Widgets {
         
         bool found = false;
         ColorType color;
+
+        Focus();
         
         if(alpha && (location.Y > alphaoffset.Y)) {
             location -= alphaoffset;
@@ -309,18 +311,129 @@ namespace Gorgon :: Widgets {
         display.Draw(displaylayer, 0, 0);
     }
 
+    Geometry::Size ColorPlane::getgridsize() const {
+        if(!htbl || !lctbl)
+            return {0, 0};
+
+        int cols = (int)htbl->size();
+        int rows = 1 + (int)lctbl->size() + 1 + (lctbl->size() > 8 ? 1 : 0);
+
+        return {cols, rows};
+    }
+
+    ColorPlane::ColorType ColorPlane::GetColorAt(Geometry::Point index) const {
+        if(!htbl || !lctbl || index.X < 0 || index.Y < 0)
+            return Graphics::Color::Transparent;
+
+        auto sz = getgridsize();
+        if(index.X >= sz.Width || index.Y >= sz.Height)
+            return Graphics::Color::Transparent;
+
+        auto &huetable = *htbl;
+        auto &lctable = *lctbl;
+        ColorType c = Graphics::Color::Transparent;
+
+        if(index.Y == 0) {
+            c = Graphics::LChAf(100.f / (huetable.size() - 1) * index.X, 0, 0);
+        }
+        else if(index.Y <= (int)lctable.size()) {
+            int row = index.Y - 1;
+            c = Graphics::LChAf(float(lctable[row].first), float(lctable[row].second), float(huetable[index.X]));
+        }
+        else {
+            int hy = index.Y - 1 - (int)lctable.size();
+            int half = (int)huetable.size() / 2;
+
+            if(lctable.size() > 8 && hy == 0) {
+                if(index.X < half)
+                    c = Graphics::LChAf(20, 10, float(huetable[index.X * 2]));
+                else
+                    c = Graphics::LChAf(80, 15, float(huetable[(index.X - half) * 2]));
+            }
+            else {
+                if(index.X < half)
+                    c = Graphics::LChAf(8.f, 25.f, float(huetable[index.X * 2]));
+                else
+                    c = Graphics::LChAf(5.f, 75.f, float(huetable[(index.X - half) * 2]));
+            }
+        }
+
+        if(alpha)
+            c.A = this->color.A;
+
+        c.R = std::round(c.R * 1000) / 1000;
+        c.G = std::round(c.G * 1000) / 1000;
+        c.B = std::round(c.B * 1000) / 1000;
+        c.A = std::round(c.A * 1000) / 1000;
+
+        return c;
+    }
+
+    Geometry::Point ColorPlane::GetSelectionIndex() const {
+        if(!htbl || !lctbl)
+            return {-1, -1};
+
+        auto sz = getgridsize();
+        auto basecolor = this->color;
+        basecolor.A = 1.f;
+
+        for(int y = 0; y < sz.Height; y++) {
+            for(int x = 0; x < sz.Width; x++) {
+                auto c = GetColorAt({x, y});
+                c.A = 1.f;
+                if(c == basecolor)
+                    return {x, y};
+            }
+        }
+
+        return {-1, -1};
+    }
+
     bool ColorPlane::KeyPressed(Input::Key key, float status) {
         namespace Key = Input::Keyboard::Keycodes;
 
         if(status && (key == Key::Space || key == Key::Numpad_Enter || key == Key::Enter)) {
             ClickedEvent(false);
-            
+
             return true;
         }
-        else if(status && key == Key::Up) {
-            
+        else if(status && (key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down)) {
+            auto sz = getgridsize();
+            if(sz.Width == 0 || sz.Height == 0)
+                return false;
+
+            auto idx = GetSelectionIndex();
+
+            if(key == Key::Right) {
+                if(idx.X == -1)
+                    idx = {0, 0};
+                else if(idx.X < sz.Width - 1)
+                    idx.X++;
+            }
+            else if(key == Key::Left) {
+                if(idx.X == -1)
+                    idx = {sz.Width - 1, 0};
+                else if(idx.X > 0)
+                    idx.X--;
+            }
+            else if(key == Key::Down) {
+                if(idx.Y == -1)
+                    idx = {0, 0};
+                else if(idx.Y < sz.Height - 1)
+                    idx.Y++;
+            }
+            else if(key == Key::Up) {
+                if(idx.Y == -1)
+                    idx = {0, sz.Height - 1};
+                else if(idx.Y > 0)
+                    idx.Y--;
+            }
+
+            SetValue(GetColorAt(idx));
+
+            return true;
         }
-        
+
         return false;
     }
     

@@ -97,8 +97,24 @@ namespace Gorgon :: Widgets {
         /// Controls the spacing between colors
         PROPERTY_REFRESH_VN(ColorPlane, , int, Spacing, spacing);
 
+        /// Returns the (x, y) grid index of the currently selected color, where (0, 0) is the
+        /// first color and (1, 0) is the next. Returns (-1, -1) if the current color is not in
+        /// the plane.
+        Geometry::Point GetSelectionIndex() const;
+
+        /// Returns the color at the given (x, y) grid index. Returns Transparent if the index is
+        /// out of range.
+        ColorType GetColorAt(Geometry::Point index) const;
+
+        /// Returns the color at the given (x, y) grid index. Returns Transparent if the index is
+        /// out of range.
+        ColorType GetColorAt(int x, int y) const {
+            return GetColorAt({x, y});
+        }
+
+        /// Handles keyboard input for color selection and arrow-key navigation.
         bool KeyPressed(Input::Key key, float status) override;
-        
+
     private:
         Density lcdensity  = Medium;
         Density huedensity = Medium;
@@ -123,6 +139,8 @@ namespace Gorgon :: Widgets {
         ColorType color = Graphics::Color::Black;
     
     protected:
+        Geometry::Size getgridsize() const;
+
         virtual void resize(const Geometry::Size &size) override;
 
         void click(Geometry::Point location);
@@ -138,6 +156,10 @@ namespace Gorgon :: Widgets {
         void addedto(UI::WidgetContainer &parent) override {
             ComponentStackWidget::addedto(parent);
             Refresh();
+        }
+        
+        bool allowfocus() const override {
+            return !HasParent() || GetParent().CurrentFocusStrategy() == UI::WidgetContainer::AllowAll;
         }
 
         

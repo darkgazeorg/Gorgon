@@ -52,6 +52,10 @@ namespace Gorgon :: Widgets {
         bool GetPassThrough() const {
             return passthrough;
         }
+
+        /// Handles keyboard input, forwarding arrow keys to the open color plane and closing it on
+        /// Enter, Space, or Escape.
+        bool KeyPressed(Input::Key key, float status) override;
         
         /// Refreshes the contents of the color plane
         void Refresh() {
@@ -122,12 +126,34 @@ namespace Gorgon :: Widgets {
 
         void checkfocus();
         
+        class PickerColorPlane : public ColorPlane {
+        public:
+            using ColorPlane::operator=;
+
+            PickerColorPlane(ColorPicker &picker, const UI::Template &temp) :
+                ColorPlane(temp),
+                picker(picker)
+            { }
+
+            bool KeyPressed(Input::Key key, float status) override {
+                return picker.KeyPressed(key, status);
+            }
+
+        protected:
+            bool allowfocus() const override {
+                return false;
+            }
+
+        private:
+            ColorPicker &picker;
+        };
+
         bool opened = false;
         bool closing = false;
         bool reversed = false;
         bool passthrough = false;
         Geometry::Size defaultsize = {0, 0};
-        ColorPlane plane;
+        PickerColorPlane plane;
         internal::ClickAwayLayer backdrop;
         
         ColorPlane::Density lcdensity  = Medium;
