@@ -485,6 +485,12 @@ namespace Gorgon {
         ConsumableEvent<Window, Input::Keyboard::Char> CharacterEvent{*this};
         ///@}
 
+        /// This event is called before the mouse event is sent to the input chain. This event
+        /// cannot be consumed and will not reserve mouse up event. Prefer using Input::Layer
+        /// for mouse events. This event is useful for closing dropdowns. Is not fired for
+        /// move/in/out events.
+        Event<Window, Input::Mouse::EventType, Input::Mouse::Button, Geometry::Point> MousePreviewEvent{*this};
+
         /// List of currently created windows
         static const Containers::Collection<Window> &Windows;
         
