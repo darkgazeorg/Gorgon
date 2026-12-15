@@ -188,7 +188,6 @@ namespace Encoding {
 
         if(output.current + bytes > output.vector->size())
             output.vector->resize(output.current + bytes);
-
         std::memcpy(&(*output.vector)[output.current], buffer, bytes);
         output.current += bytes;
 
@@ -228,10 +227,10 @@ namespace Encoding {
 
         *bytes = (size_t)input.gcount();
 
-        if(input.eof())
+        if(*bytes == 0 && input.eof())
             return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM;
 
-        return (input.good() ? FLAC__STREAM_DECODER_READ_STATUS_CONTINUE : FLAC__STREAM_DECODER_READ_STATUS_ABORT);
+        return (*bytes > 0 || input.good() ? FLAC__STREAM_DECODER_READ_STATUS_CONTINUE : FLAC__STREAM_DECODER_READ_STATUS_ABORT);
     }
 
     FLAC__StreamDecoderSeekStatus stream_decode_seek(
@@ -295,14 +294,18 @@ namespace Encoding {
         if(input.input.size()-input.readpos<bytestoread)
             bytestoread = input.input.size()-input.readpos;
 
-        if(bytestoread != 0)
-            memcpy(buffer, &input.input[input.readpos], bytestoread);
+        if(bytestoread == 0) {
+            *bytes = 0;
+            return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM;
+        }
+        
+        memcpy(buffer, &input.input[input.readpos], bytestoread);
         
         input.readpos += bytestoread;
 
         *bytes = bytestoread;
 
-        if(input.input.size() == input.readpos)
+        if(*bytes == 0)
             return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM;
 
         return FLAC__STREAM_DECODER_READ_STATUS_CONTINUE;
@@ -538,6 +541,9 @@ namespace Encoding {
 
         FLAC__stream_decoder_process_until_end_of_stream(dec);
 
+
+        if(stream.channels == 0)
+            throw std::runtime_error("Invalid FLAC file: no audio frames decoded");
 
         wave.Assume(stream.data, stream.currentpos / stream.channels, Audio::StandardChannels(stream.channels));
         wave.SetSampleRate(stream.rate);

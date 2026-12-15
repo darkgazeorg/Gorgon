@@ -1,3 +1,4 @@
+#include <atomic>
 #include <thread>
 
 #include "Main.h"
@@ -65,7 +66,9 @@ namespace Gorgon {
     std::map<size_t, std::pair<unsigned long, std::function<void()>>> timeouts;
     std::map<size_t, std::tuple<unsigned long, unsigned long, std::function<void()>>> intervals;
 
-	bool exiting = false;
+	std::atomic<bool> exiting{false};
+
+	unsigned long minframeduration = 16;
 
 	namespace internal {
 		std::string systemname;
@@ -111,11 +114,15 @@ namespace Gorgon {
 
 		Animation::Animate();
         
-        for(auto &fn : once) {
-            fn();
+        std::vector<std::function<void()>> current_once;
+        {
+            std::lock_guard<std::mutex> grd(once_mtx);
+            current_once = std::move(once);
         }
         
-        once.clear();
+        for(auto &fn : current_once) {
+            fn();
+        }
         
         for(auto &p : timeouts) {
             if(p.second.first <= Time::internal::deltatime) {
@@ -168,8 +175,8 @@ namespace Gorgon {
 		auto ctime=Time::GetTime();
 		auto currentdelta=ctime-Time::FrameStart();
         
-		if(currentdelta<16) {
-			std::this_thread::sleep_for(std::chrono::duration<unsigned long, std::milli>(15-currentdelta));
+		if(minframeduration > 0 && currentdelta < minframeduration) {
+			std::this_thread::sleep_for(std::chrono::duration<unsigned long, std::milli>(minframeduration - 1 - currentdelta));
 		}
 
 		Tick();
@@ -177,6 +184,30 @@ namespace Gorgon {
 		BeforeFrameEvent();
 
 		OS::processmessages();
+	}
+
+	void SetMinimumFrameDuration(unsigned long duration) {
+		minframeduration = duration;
+	}
+
+	unsigned long GetMinimumFrameDuration() {
+		return minframeduration;
+	}
+
+	void SetFrameRateLimit(unsigned int fps) {
+		if(fps == 0) {
+			minframeduration = 0;
+		}
+		else {
+			minframeduration = 1000UL / fps;
+		}
+	}
+
+	unsigned int GetFrameRateLimit() {
+		if(minframeduration == 0) {
+			return 0;
+		}
+		return static_cast<unsigned int>(1000UL / minframeduration);
 	}
 	
 	void UpdateFrame() {

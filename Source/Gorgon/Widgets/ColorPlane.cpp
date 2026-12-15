@@ -2,6 +2,7 @@
 #include "../Graphics/ColorSpaces.h"
 #include "../CGI/Polygon.h"
 #include "../CGI/Line.h"
+#include "../Input/Keyboard.h"
 
 #include <map>
 
@@ -39,6 +40,8 @@ namespace Gorgon :: Widgets {
         
         bool found = false;
         ColorType color;
+
+        Focus();
         
         if(alpha && (location.Y > alphaoffset.Y)) {
             location -= alphaoffset;
@@ -165,6 +168,8 @@ namespace Gorgon :: Widgets {
         
         Geometry::Pointf selectioncoords;
         bool selected = false;
+
+        auto spacing = this->spacing == AutomaticSpacing ? (HasParent() ? float(GetParent().GetSpacing()) : 2.f) : float(this->spacing);
         
         //setup values
         lctbl = lcmapping.at(lcdensity);
@@ -177,15 +182,15 @@ namespace Gorgon :: Widgets {
         display.Resize(sz);
         display.ForAllValues([](auto &c) { c = 255; });
         
-        sz.Width  -= int(huetable.size()*2 + 2);
-        sz.Height -= int(lctable.size()*2  + 8 + (lctable.size()>8)*2 + alpha*4); //extra space between grayscale and other colors
+        sz.Width  -= int(huetable.size()*spacing + spacing);
+        sz.Height -= int(lctable.size()*spacing  + 4 * spacing + (lctable.size()>8)*spacing + alpha*2*spacing); //extra space between grayscale and other colors
         
-        float w = (float)sz.Width / huetable.size();
-        float h = (float)sz.Height/ (lctable.size() + 2 + (lctable.size()>8) + alpha);
+        float w = (float)sz.Width  / huetable.size();
+        float h = (float)sz.Height / (lctable.size() + 2 + (lctable.size()>8) + alpha);
         
-        stride = {w + 2, h + 2};
+        stride = {w + spacing, h + spacing};
         
-        float x = 2, y = 2;
+        float x = spacing, y = spacing;
         
         auto basecolor = this->color;
         basecolor.A = 1.f;
@@ -223,7 +228,7 @@ namespace Gorgon :: Widgets {
                 selectioncoords = {x, y};
             }
             
-            x += w + 2;
+            x += w + spacing;
         };
         
         //grayscale
@@ -231,21 +236,21 @@ namespace Gorgon :: Widgets {
         for(std::size_t c=0; c<huetable.size(); c++) {
             drawrect(Graphics::LChAf(100.f/(huetable.size()-1)*c, 0, 0));
         }
-        y += h + 4;
+        y += h + spacing * 2;
         
         //color table
-        x = 2;
+        x = spacing;
         colortableoffset = {x, y};
         for(auto p : lctable) {
-            x = 2;
+            x = spacing;
             for(auto hue : huetable) {
                 drawrect(Graphics::LChAf(float(p.first), float(p.second), float(hue)));
             }
             
-            y += h + 2;
+            y += h + spacing;
         }
         
-        x = 2;
+        x = spacing;
         halftableoffset = {x, y};
         //additional low constrast colors
         if(lctable.size() > 8) {
@@ -255,31 +260,32 @@ namespace Gorgon :: Widgets {
             for(std::size_t hue=0; hue<huetable.size()/2; hue++) {
                 drawrect(Graphics::LChAf(80, 15, float(huetable[hue*2])));
             }
-            y += h + 2;
+            y += h + spacing;
         }
         
         //compress very dark colors
-        x = 2;
+        x = spacing;
         for(std::size_t hue=0; hue<huetable.size()/2; hue++) {
             drawrect(Graphics::LChAf(8.f, 25.f, float(huetable[hue*2])));
         }
         for(std::size_t hue=0; hue<huetable.size()/2; hue++) {
             drawrect(Graphics::LChAf(5.f, 75.f, float(huetable[hue*2])));
         }
-        y += h + 2;
+        y += h + spacing;
         
+        auto half = spacing / 2.f;
         Geometry::PointList<Geometry::Pointf> selectionlines = {
-            {  1.75f,   0.75f}, {w+2.25f,   0.75f},
-            {w+3.25f,   1.75f}, {w+3.25f, h+2.25f},
-            {w+2.25f, h+3.25f}, {  1.75f, h+3.25f},
-            {  0.75f, h+2.25f}, {  0.75f,   1.75f},
-            {  1.75f,   0.75f}
+            {spacing - 0.25f, half - 0.25f}, {w + spacing + 0.25f, half - 0.25f},
+            {w + spacing + half + 0.25f, spacing - 0.25f}, {w + spacing + half + 0.25f, h + spacing + 0.25f},
+            {w + spacing + 0.25f, h + spacing + half + 0.25f}, {spacing - 0.25f, h + spacing + half + 0.25f},
+            {half - 0.25f, h + spacing + 0.25f}, {half - 0.25f, spacing - 0.25f},
+            {spacing - 0.25f, half - 0.25f}
         };
         
         //alpha
         if(alpha) {
-            y += 2;
-            x = 2;
+            y += spacing;
+            x = spacing;
             alphaoffset = {x, y};
             for(std::size_t a=0; a<huetable.size(); a++) {
                 auto c = this->color;
@@ -287,22 +293,148 @@ namespace Gorgon :: Widgets {
                 CGI::Rectangle(display, {x, y, w, h}, CGI::SolidFill<>(c));
                 
                 if(this->color.A == c.A) {
-                    CGI::DrawLines(display, selectionlines + Geometry::Pointf(x, y) - Geometry::Pointf(2, 2), 1.5f, 
+                    CGI::DrawLines(display, selectionlines + Geometry::Pointf(x, y) - Geometry::Pointf(spacing, spacing), 1.5f, 
                                 CGI::SolidFill<>(Graphics::Color::Black));
                 }
                 
-                x += w + 2;
+                x += w + spacing;
             }
         }
         
         if(selected) {
-            CGI::DrawLines(display, selectionlines + selectioncoords - Geometry::Pointf(2, 2), 1.5f, 
+            CGI::DrawLines(display, selectionlines + selectioncoords - Geometry::Pointf(spacing, spacing), 1.5f, 
                            CGI::SolidFill<>(Graphics::Color::Black));
         }
         
         displaylayer.Clear();
         display.Prepare();
         display.Draw(displaylayer, 0, 0);
+    }
+
+    Geometry::Size ColorPlane::getgridsize() const {
+        if(!htbl || !lctbl)
+            return {0, 0};
+
+        int cols = (int)htbl->size();
+        int rows = 1 + (int)lctbl->size() + 1 + (lctbl->size() > 8 ? 1 : 0);
+
+        return {cols, rows};
+    }
+
+    ColorPlane::ColorType ColorPlane::GetColorAt(Geometry::Point index) const {
+        if(!htbl || !lctbl || index.X < 0 || index.Y < 0)
+            return Graphics::Color::Transparent;
+
+        auto sz = getgridsize();
+        if(index.X >= sz.Width || index.Y >= sz.Height)
+            return Graphics::Color::Transparent;
+
+        auto &huetable = *htbl;
+        auto &lctable = *lctbl;
+        ColorType c = Graphics::Color::Transparent;
+
+        if(index.Y == 0) {
+            c = Graphics::LChAf(100.f / (huetable.size() - 1) * index.X, 0, 0);
+        }
+        else if(index.Y <= (int)lctable.size()) {
+            int row = index.Y - 1;
+            c = Graphics::LChAf(float(lctable[row].first), float(lctable[row].second), float(huetable[index.X]));
+        }
+        else {
+            int hy = index.Y - 1 - (int)lctable.size();
+            int half = (int)huetable.size() / 2;
+
+            if(lctable.size() > 8 && hy == 0) {
+                if(index.X < half)
+                    c = Graphics::LChAf(20, 10, float(huetable[index.X * 2]));
+                else
+                    c = Graphics::LChAf(80, 15, float(huetable[(index.X - half) * 2]));
+            }
+            else {
+                if(index.X < half)
+                    c = Graphics::LChAf(8.f, 25.f, float(huetable[index.X * 2]));
+                else
+                    c = Graphics::LChAf(5.f, 75.f, float(huetable[(index.X - half) * 2]));
+            }
+        }
+
+        if(alpha)
+            c.A = this->color.A;
+
+        c.R = std::round(c.R * 1000) / 1000;
+        c.G = std::round(c.G * 1000) / 1000;
+        c.B = std::round(c.B * 1000) / 1000;
+        c.A = std::round(c.A * 1000) / 1000;
+
+        return c;
+    }
+
+    Geometry::Point ColorPlane::GetSelectionIndex() const {
+        if(!htbl || !lctbl)
+            return {-1, -1};
+
+        auto sz = getgridsize();
+        auto basecolor = this->color;
+        basecolor.A = 1.f;
+
+        for(int y = 0; y < sz.Height; y++) {
+            for(int x = 0; x < sz.Width; x++) {
+                auto c = GetColorAt({x, y});
+                c.A = 1.f;
+                if(c == basecolor)
+                    return {x, y};
+            }
+        }
+
+        return {-1, -1};
+    }
+
+    bool ColorPlane::KeyPressed(Input::Key key, float status) {
+        namespace Key = Input::Keyboard::Keycodes;
+
+        if(status && (key == Key::Space || key == Key::Numpad_Enter || key == Key::Enter)) {
+            ClickedEvent(false);
+
+            return true;
+        }
+        else if(status && (key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down)) {
+            auto sz = getgridsize();
+            if(sz.Width == 0 || sz.Height == 0)
+                return false;
+
+            auto idx = GetSelectionIndex();
+
+            if(key == Key::Right) {
+                if(idx.X == -1)
+                    idx = {0, 0};
+                else if(idx.X < sz.Width - 1)
+                    idx.X++;
+            }
+            else if(key == Key::Left) {
+                if(idx.X == -1)
+                    idx = {sz.Width - 1, 0};
+                else if(idx.X > 0)
+                    idx.X--;
+            }
+            else if(key == Key::Down) {
+                if(idx.Y == -1)
+                    idx = {0, 0};
+                else if(idx.Y < sz.Height - 1)
+                    idx.Y++;
+            }
+            else if(key == Key::Up) {
+                if(idx.Y == -1)
+                    idx = {0, sz.Height - 1};
+                else if(idx.Y > 0)
+                    idx.Y--;
+            }
+
+            SetValue(GetColorAt(idx));
+
+            return true;
+        }
+
+        return false;
     }
     
 

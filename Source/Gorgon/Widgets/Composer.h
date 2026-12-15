@@ -92,6 +92,14 @@ namespace Gorgon :: Widgets {
         /// operating system.
         virtual bool CharacterPressed(Char c) override { return distributecharevent(c); }
 
+        /// Returns the parent window of this composer, or nullptr if not attached to a window.
+        virtual Gorgon::Window *ParentWindow() const override {
+            if(HasParent())
+                return GetParent().ParentWindow();
+            else
+                return nullptr;
+        }
+
     protected:
         //ensure this object is derived
         Composer(const UI::UnitSize &size);

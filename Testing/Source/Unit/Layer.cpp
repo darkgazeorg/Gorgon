@@ -1,3 +1,4 @@
+#include <unistd.h>
 #define CATCH_CONFIG_MAIN
 
 #include <catch2/catch_test_macros.hpp>
@@ -5,6 +6,9 @@
 #undef TEST
 
 #include <Gorgon/Main.h>
+#ifdef GORGON_X11
+#include <unistd.h>
+#endif
 #include <Gorgon/Layer.h>
 #include <Gorgon/Window.h>
 #include <Gorgon/Graphics/Layer.h>
@@ -14,7 +18,7 @@
 using namespace Gorgon;
 using namespace Gorgon::Geometry;
 
-/*TEST_CASE("Layer base", "[Layer]") {
+TEST_CASE("Layer base", "[Layer]") {
 
 	//Initialize("Unittestlayer");
 
@@ -192,7 +196,7 @@ TEST_CASE("Window", "[Layer]") {
 
 	l1.Move(150, 100);
     
-#ifdef X11
+#ifdef GORGON_X11
     //wait a little
     for(auto i=0; i<10; i++) {
         NextFrame();
@@ -200,9 +204,7 @@ TEST_CASE("Window", "[Layer]") {
     }
 #endif
 
-    //Window manager might reposition the window as it wants,
-    //but should get it close to where we want.
-	REQUIRE(l1.GetPosition().Distance(Point(150, 100)) < 20);
+    REQUIRE(l1.GetPosition().Distance(Point(150, 100)) < 20);
 
 	//moving window should not move it as a layer, window (0,0) is always
 	//the start of the window layer.
@@ -357,4 +359,68 @@ TEST_CASE("Input", "[Layer]") {
     REQUIRE(a == 4);
     
 }
-*/
+
+TEST_CASE("Mouse event propagation handles child removal", "[Layer]") {
+    class RemovingLayer : public Layer {
+    public:
+        std::function<bool()> OnEvent;
+
+        bool propagate_mouseevent(Input::Mouse::EventType, Geometry::Point, Input::Mouse::Button, float, MouseHandler &) override {
+            return OnEvent ? OnEvent() : false;
+        }
+    };
+
+    MouseHandler m;
+
+    SECTION("Removing multiple children during pass-through does not go out of bounds") {
+        Layer parent;
+        parent.Resize(100, 100);
+
+        RemovingLayer bottom, middle, top;
+        int bottom_called = 0, middle_called = 0, top_called = 0;
+
+        bottom.OnEvent = [&]() { bottom_called++; return true; };
+        middle.OnEvent = [&]() { middle_called++; return false; };
+        top.OnEvent = [&]() {
+            top_called++;
+            parent.Remove(top);
+            parent.Remove(middle);
+            return false;
+        };
+
+        parent.Add(bottom);
+        parent.Add(middle);
+        parent.Add(top);
+
+        Clip = parent.GetBounds();
+        Transform = Geometry::Transform3D();
+
+        REQUIRE(parent.propagate_mouseevent(Input::Mouse::EventType::Down, {10, 10}, Input::Mouse::Button::Left, 1, m));
+        REQUIRE(top_called == 1);
+        REQUIRE(middle_called == 0);
+        REQUIRE(bottom_called == 1);
+        REQUIRE(parent.Children.GetCount() == 1);
+    }
+
+    SECTION("Removing the only child stops iteration cleanly") {
+        Layer parent;
+        parent.Resize(100, 100);
+
+        RemovingLayer only;
+        int called = 0;
+        only.OnEvent = [&]() {
+            called++;
+            parent.Remove(only);
+            return false;
+        };
+
+        parent.Add(only);
+
+        Clip = parent.GetBounds();
+        Transform = Geometry::Transform3D();
+
+        REQUIRE_FALSE(parent.propagate_mouseevent(Input::Mouse::EventType::Down, {10, 10}, Input::Mouse::Button::Left, 1, m));
+        REQUIRE(called == 1);
+        REQUIRE(parent.Children.GetCount() == 0);
+    }
+}

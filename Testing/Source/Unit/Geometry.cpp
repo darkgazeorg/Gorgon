@@ -1,5 +1,5 @@
 
-#include "catch2/catch_approx.hpp"
+#include "catch2/matchers/catch_matchers_floating_point.hpp"
 #define CATCH_CONFIG_MAIN
 
 #define WINDOWS_LEAN_AND_MEAN
@@ -20,7 +20,7 @@
 
 using namespace Gorgon::Geometry;
 
-using Catch::Approx;
+using Catch::Matchers::WithinAbs;
 
 TEST_CASE( "Point constructors", "[Point]" ) {
 
@@ -43,35 +43,35 @@ TEST_CASE( "Point constructors", "[Point]" ) {
 	REQUIRE( p1.X == 1);
 	REQUIRE( p1.Y == 2);
 
-	REQUIRE( p2.X == Approx(1.2f) );
-	REQUIRE( p2.Y == Approx(2.2f) );
+	REQUIRE_THAT( p2.X, WithinAbs(1.2f, 0.0001) );
+	REQUIRE_THAT( p2.Y, WithinAbs(2.2f, 0.0001) );
 
 	REQUIRE( p3.X == 1);
 	REQUIRE( p3.Y == 2);
 
-	REQUIRE( p4.X == Approx(1) );
-	REQUIRE( p4.Y == Approx(2) );
+	REQUIRE_THAT( p4.X, WithinAbs(1, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(2, 0.0001) );
 
 	REQUIRE( p5.X == 1);
 	REQUIRE( p5.Y == 2);
 
-	REQUIRE( p6.X == Approx(1.2f) );
-	REQUIRE( p6.Y == Approx(2.2f) );
+	REQUIRE_THAT( p6.X, WithinAbs(1.2f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(2.2f, 0.0001) );
 
-	REQUIRE( p7.X == Approx(1) );
-	REQUIRE( p7.Y == Approx(2) );
+	REQUIRE_THAT( p7.X, WithinAbs(1, 0.0001) );
+	REQUIRE_THAT( p7.Y, WithinAbs(2, 0.0001) );
 
 	REQUIRE( p8.X == 3);
 	REQUIRE( p8.Y == 4);
 
-	REQUIRE( p9.X == Approx(4.099138f) );
-	REQUIRE( p9.Y == Approx(5.099138f) );
+	REQUIRE_THAT( p9.X, WithinAbs(4.099138f, 0.0001) );
+	REQUIRE_THAT( p9.Y, WithinAbs(5.099138f, 0.0001) );
 
 	REQUIRE( p10.X == 1);
 	REQUIRE( p10.Y == 2);
 
-	REQUIRE( p11.X == Approx(1.2f) );
-	REQUIRE( p11.Y == Approx(2.2f) );
+	REQUIRE_THAT( p11.X, WithinAbs(1.2f, 0.0001) );
+	REQUIRE_THAT( p11.Y, WithinAbs(2.2f, 0.0001) );
 }
 
 TEST_CASE( "Point comparison", "[Point]" ) {
@@ -136,28 +136,28 @@ TEST_CASE( "Point arithmetic", "[Point]" ) {
 	REQUIRE( p5 == Point(2,4) );
 
 	p6=p2+p4;
-	REQUIRE( p6.X == Approx(6.7f) );
-	REQUIRE( p6.Y == Approx(9.0f) );
+	REQUIRE_THAT( p6.X, WithinAbs(6.7f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(9.0f, 0.0001) );
 
 	p6=p2-p4;
-	REQUIRE( p6.X == Approx(-4.3f) );
-	REQUIRE( p6.Y == Approx(-4.6f) );
+	REQUIRE_THAT( p6.X, WithinAbs(-4.3f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(-4.6f, 0.0001) );
 
 	p6=p2*2;
-	REQUIRE( p6.X == Approx(2.4f) );
-	REQUIRE( p6.Y == Approx(4.4f) );
+	REQUIRE_THAT( p6.X, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(4.4f, 0.0001) );
 
 	p6=p2/2;
-	REQUIRE( p6.X == Approx(0.6f) );
-	REQUIRE( p6.Y == Approx(1.1f) );
+	REQUIRE_THAT( p6.X, WithinAbs(0.6f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(1.1f, 0.0001) );
 
 	p6=p2*1.5;
-	REQUIRE( p6.X == Approx(1.8f) );
-	REQUIRE( p6.Y == Approx(3.3f) );
+	REQUIRE_THAT( p6.X, WithinAbs(1.8f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(3.3f, 0.0001) );
 
 	p6=p2/0.5;
-	REQUIRE( p6.X == Approx(2.4f) );
-	REQUIRE( p6.Y == Approx(4.4f) );
+	REQUIRE_THAT( p6.X, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(4.4f, 0.0001) );
 
 
 
@@ -189,41 +189,41 @@ TEST_CASE( "Point arithmetic", "[Point]" ) {
 	p6.Move(p2.X, p2.Y);
 	REQUIRE( p6 == p2 );
 	p6+=p4;
-	REQUIRE( p6.X == Approx(6.7f) );
-	REQUIRE( p6.Y == Approx(9.0f) );
+	REQUIRE_THAT( p6.X, WithinAbs(6.7f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(9.0f, 0.0001) );
 
 	p6=p2;
 	p6-=p4;
-	REQUIRE( p6.X == Approx(-4.3f) );
-	REQUIRE( p6.Y == Approx(-4.6f) );
+	REQUIRE_THAT( p6.X, WithinAbs(-4.3f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(-4.6f, 0.0001) );
 
 	p6=p2;
 	p6*=2;
-	REQUIRE( p6.X == Approx(2.4f) );
-	REQUIRE( p6.Y == Approx(4.4f) );
+	REQUIRE_THAT( p6.X, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(4.4f, 0.0001) );
 
 	p6=p2;
 	p6/=2;
-	REQUIRE( p6.X == Approx(0.6f) );
-	REQUIRE( p6.Y == Approx(1.1f) );
+	REQUIRE_THAT( p6.X, WithinAbs(0.6f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(1.1f, 0.0001) );
 
 	p6=p2;
 	p6*=1.5;
-	REQUIRE( p6.X == Approx(1.8f) );
-	REQUIRE( p6.Y == Approx(3.3f) );
+	REQUIRE_THAT( p6.X, WithinAbs(1.8f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(3.3f, 0.0001) );
 
 	p6=p2;
 	p6/=0.5;
-	REQUIRE( p6.X == Approx(2.4f) );
-	REQUIRE( p6.Y == Approx(4.4f) );
+	REQUIRE_THAT( p6.X, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(4.4f, 0.0001) );
 
 
 	p5=-p1;
 	REQUIRE( p5 == Point(-1,-2) );
 
 	p6=-p2;
-	REQUIRE( p6.X == Approx(-1.2f) );
-	REQUIRE( p6.Y == Approx(-2.2f) );
+	REQUIRE_THAT( p6.X, WithinAbs(-1.2f, 0.0001) );
+	REQUIRE_THAT( p6.Y, WithinAbs(-2.2f, 0.0001) );
 }
 
 TEST_CASE( "Point geometric info", "[Point]") {
@@ -236,23 +236,23 @@ TEST_CASE( "Point geometric info", "[Point]") {
 	Point  p5;
 	Pointf p6;
 
-	REQUIRE( p1.Distance() == Approx(2.236068f) );
-	REQUIRE( p2.Distance() == Approx(2.505992f) );
+	REQUIRE_THAT( p1.Distance(), WithinAbs(2.236068f, 0.0001) );
+	REQUIRE_THAT( p2.Distance(), WithinAbs(2.505992f, 0.0001) );
 
-	REQUIRE( p1.Distance(p3) == Approx(5.656854f) );
-	REQUIRE( p2.Distance(p4) == Approx(6.296824f) );
+	REQUIRE_THAT( p1.Distance(p3), WithinAbs(5.656854f, 0.0001) );
+	REQUIRE_THAT( p2.Distance(p4), WithinAbs(6.296824f, 0.0001) );
 
-	REQUIRE( p1.Angle() == Approx(1.107149f) );
-	REQUIRE( p2.Angle() == Approx(1.071450f) );
+	REQUIRE_THAT( p1.Angle(), WithinAbs(1.107149f, 0.0001) );
+	REQUIRE_THAT( p2.Angle(), WithinAbs(1.071450f, 0.0001) );
 
-	REQUIRE( p1.Angle(p3) == Approx(-2.356195f) );
-	REQUIRE( p2.Angle(p4) == Approx(-2.322499f) );
+	REQUIRE_THAT( p1.Angle(p3), WithinAbs(-2.356195f, 0.0001) );
+	REQUIRE_THAT( p2.Angle(p4), WithinAbs(-2.322499f, 0.0001) );
 
-	REQUIRE( p1.Slope() == Approx(2.000000f) );
-	REQUIRE( p2.Slope() == Approx(1.833333f) );
+	REQUIRE_THAT( p1.Slope(), WithinAbs(2.000000f, 0.0001) );
+	REQUIRE_THAT( p2.Slope(), WithinAbs(1.833333f, 0.0001) );
 
-	REQUIRE( p1.Slope(p3) == Approx(1.000000f) );
-	REQUIRE( p2.Slope(p4) == Approx(1.069767f) );
+	REQUIRE_THAT( p1.Slope(p3), WithinAbs(1.000000f, 0.0001) );
+	REQUIRE_THAT( p2.Slope(p4), WithinAbs(1.069767f, 0.0001) );
 }
 
 	/*TEST_CASE( "Point <-> string", "[Point]" ) {
@@ -424,18 +424,18 @@ TEST_CASE( "Point geometry functions", "[Point]" ) {
 
 	p4=p2;
 	Translate(p4, 1.2f, 2.4f);
-	REQUIRE(p4.X == Approx(2.4));
-	REQUIRE(p4.Y == Approx(4.6));
+	REQUIRE_THAT( p4.X, WithinAbs(2.4, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(4.6, 0.0001) );
 
 	Translate(p4, p6);
-	REQUIRE(p4.X == Approx(6.7));
-	REQUIRE(p4.Y == Approx(10.1));
+	REQUIRE_THAT( p4.X, WithinAbs(6.7, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(10.1, 0.0001) );
 
 
 	Translate(p4, -p6);
 	Translate(p4, -1.2, -2.4);
-	REQUIRE(p4.X == Approx(p2.X));
-	REQUIRE(p4.Y == Approx(p2.Y));
+	REQUIRE_THAT( p4.X, WithinAbs(p2.X, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(p2.Y, 0.0001) );
 
 	
 	p3=p1;
@@ -456,12 +456,12 @@ TEST_CASE( "Point geometry functions", "[Point]" ) {
 	
 	p4=p2;
 	Scale(p4, 2);
-	REQUIRE(p4.X == Approx(2.4));
-	REQUIRE(p4.Y == Approx(4.4));
+	REQUIRE_THAT( p4.X, WithinAbs(2.4, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(4.4, 0.0001) );
 	
 	Scale(p4, 2.5, Pointf{0.4f, 1.4f});
-	REQUIRE(p4.X == Approx(5.4));
-	REQUIRE(p4.Y == Approx(8.9));
+	REQUIRE_THAT( p4.X, WithinAbs(5.4, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(8.9, 0.0001) );
 	
 	p3=p1;
 	Scale(p3, 2.0, 0.5);
@@ -471,42 +471,42 @@ TEST_CASE( "Point geometry functions", "[Point]" ) {
 	
 	p4=p2;
 	Scale(p4, 2.0, 0.5);
-	REQUIRE(p4.X == Approx(2.4));
-	REQUIRE(p4.Y == Approx(1.1));
+	REQUIRE_THAT( p4.X, WithinAbs(2.4, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(1.1, 0.0001) );
 	
 	Scale(p4, 2.0, 0.5, Pointf{2.4f,3.1f});
-	REQUIRE(p4.X == Approx(2.4));
-	REQUIRE(p4.Y == Approx(2.1));
+	REQUIRE_THAT( p4.X, WithinAbs(2.4, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(2.1, 0.0001) );
 
 	p4=p1;
 	Rotate(p4, 3.14159265359/2);
-	REQUIRE(p4.X == Approx(-2));
-	REQUIRE(p4.Y == Approx(1));
+	REQUIRE_THAT( p4.X, WithinAbs(-2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(1, 0.0001) );
 	
 	p4={3, 4};
 	Rotate(p4, 3.14159265359/2, Pointf{2,2});
-	REQUIRE(p4.X == Approx(0));
-	REQUIRE(p4.Y == Approx(3));
+	REQUIRE_THAT( p4.X, WithinAbs(0, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(3, 0.0001) );
 	
 	p4=p2;
 	SkewX(p4, 0.2);
-	REQUIRE(p4.X == Approx(p2.X+2.2*0.2));
+	REQUIRE_THAT( p4.X, WithinAbs(p2.X+2.2*0.2, 0.0001) );
 	REQUIRE(p4.Y == p2.Y);
 	
 	p4=p2;
 	SkewY(p4, 0.2);
 	REQUIRE(p4.X == p2.X);
-	REQUIRE(p4.Y == Approx(p2.Y+1.2*0.2));
+	REQUIRE_THAT( p4.Y, WithinAbs(p2.Y+1.2*0.2, 0.0001) );
 	
 	p4=p2;
 	SkewX(p4, 0.2, Pointf{2,2});
-	REQUIRE(p4.X == Approx(p2.X+0.2*0.2));
+	REQUIRE_THAT( p4.X, WithinAbs(p2.X+0.2*0.2, 0.0001) );
 	REQUIRE(p4.Y == p2.Y);
 	
 	p4=p2;
 	SkewY(p4, 0.2, Pointf{2,2});
 	REQUIRE(p4.X == p2.X);
-	REQUIRE(p4.Y == Approx(p2.Y-0.8*0.2));
+	REQUIRE_THAT( p4.Y, WithinAbs(p2.Y-0.8*0.2, 0.0001) );
 
 	
 	p3=p1;
@@ -525,20 +525,20 @@ TEST_CASE( "Point geometry functions", "[Point]" ) {
 	
 	p4=p2;
 	ReflectY(p4);
-	REQUIRE(p4.X == Approx(-1.2));
-	REQUIRE(p4.Y == Approx(2.2));
+	REQUIRE_THAT( p4.X, WithinAbs(-1.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(2.2, 0.0001) );
 	
 	ReflectX(p4);
-	REQUIRE(p4.X == Approx(-1.2));
-	REQUIRE(p4.Y == Approx(-2.2));
+	REQUIRE_THAT( p4.X, WithinAbs(-1.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(-2.2, 0.0001) );
 	
 	ReflectY(p4, Pointf{2, 2});
-	REQUIRE(p4.X == Approx(5.2));
-	REQUIRE(p4.Y == Approx(-2.2));
+	REQUIRE_THAT( p4.X, WithinAbs(5.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(-2.2, 0.0001) );
 	
 	ReflectX(p4, Pointf{2, 2});
-	REQUIRE(p4.X == Approx(5.2));
-	REQUIRE(p4.Y == Approx(6.2));
+	REQUIRE_THAT( p4.X, WithinAbs(5.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(6.2, 0.0001) );
 
 	
 	p3=p1;
@@ -557,20 +557,20 @@ TEST_CASE( "Point geometry functions", "[Point]" ) {
 	
 	p4=p2;
 	VerticalMirror(p4);
-	REQUIRE(p4.X == Approx(-1.2));
-	REQUIRE(p4.Y == Approx(2.2));
+	REQUIRE_THAT( p4.X, WithinAbs(-1.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(2.2, 0.0001) );
 	
 	HorizontalMirror(p4);
-	REQUIRE(p4.X == Approx(-1.2));
-	REQUIRE(p4.Y == Approx(-2.2));
+	REQUIRE_THAT( p4.X, WithinAbs(-1.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(-2.2, 0.0001) );
 	
 	VerticalMirror(p4, Pointf{2, 2});
-	REQUIRE(p4.X == Approx(5.2));
-	REQUIRE(p4.Y == Approx(-2.2));
+	REQUIRE_THAT( p4.X, WithinAbs(5.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(-2.2, 0.0001) );
 	
 	HorizontalMirror(p4, Pointf{2, 2});
-	REQUIRE(p4.X == Approx(5.2));
-	REQUIRE(p4.Y == Approx(6.2));
+	REQUIRE_THAT( p4.X, WithinAbs(5.2, 0.0001) );
+	REQUIRE_THAT( p4.Y, WithinAbs(6.2, 0.0001) );
 	
 }
 
@@ -606,35 +606,35 @@ TEST_CASE( "Size constructors", "[Size]" ) {
 	REQUIRE(s3.Width == 2);
 	REQUIRE(s3.Height == 5);
 
-	REQUIRE(s4.Width == Approx(4.4));
-	REQUIRE(s4.Height == Approx(4.4));
+	REQUIRE_THAT( s4.Width, WithinAbs(4.4, 0.0001) );
+	REQUIRE_THAT( s4.Height, WithinAbs(4.4, 0.0001) );
 
-	REQUIRE(s5.Width == Approx(2.2));
-	REQUIRE(s5.Height == Approx(5.2));
+	REQUIRE_THAT( s5.Width, WithinAbs(2.2, 0.0001) );
+	REQUIRE_THAT( s5.Height, WithinAbs(5.2, 0.0001) );
 	
 	REQUIRE(s6.Width == 2);
 	REQUIRE(s6.Height == 5);
 
-	REQUIRE(s7.Width == Approx(2.2));
-	REQUIRE(s7.Height == Approx(5.2));
+	REQUIRE_THAT( s7.Width, WithinAbs(2.2, 0.0001) );
+	REQUIRE_THAT( s7.Height, WithinAbs(5.2, 0.0001) );
 	
 	REQUIRE(s8.Width == 2);
 	REQUIRE(s8.Height == 5);
 
-	REQUIRE(s9.Width == Approx(2.2));
-	REQUIRE(s9.Height == Approx(5.2));
+	REQUIRE_THAT( s9.Width, WithinAbs(2.2, 0.0001) );
+	REQUIRE_THAT( s9.Height, WithinAbs(5.2, 0.0001) );
 	
 	REQUIRE(s10.Width == 2);
 	REQUIRE(s10.Height == 5);
 
-	REQUIRE(s11.Width == Approx(2.2));
-	REQUIRE(s11.Height == Approx(5.2));
+	REQUIRE_THAT( s11.Width, WithinAbs(2.2, 0.0001) );
+	REQUIRE_THAT( s11.Height, WithinAbs(5.2, 0.0001) );
 
 	REQUIRE(s12.Width == 2);
 	REQUIRE(s12.Height == 5);
 
-	REQUIRE(s13.Width == Approx(2.2));
-	REQUIRE(s13.Height == Approx(5.2));
+	REQUIRE_THAT( s13.Width, WithinAbs(2.2, 0.0001) );
+	REQUIRE_THAT( s13.Height, WithinAbs(5.2, 0.0001) );
 	
 	//REQUIRE( ((basic_Point<int>)s1) == Point(2, 5) );
 	//REQUIRE( (Pointf)s2 == Pointf(4, 4) );
@@ -696,28 +696,28 @@ TEST_CASE( "Size arithmetic", "[Size]" ) {
 	REQUIRE( s5 == Size(2,4) );
 
 	s6=s2+s4;
-	REQUIRE( s6.Width == Approx(6.7f) );
-	REQUIRE( s6.Height == Approx(9.0f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(6.7f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(9.0f, 0.0001) );
 
 	s6=s2-s4;
-	REQUIRE( s6.Width == Approx(-4.3f) );
-	REQUIRE( s6.Height == Approx(-4.6f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(-4.3f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(-4.6f, 0.0001) );
 
 	s6=s2*2;
-	REQUIRE( s6.Width == Approx(2.4f) );
-	REQUIRE( s6.Height == Approx(4.4f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(4.4f, 0.0001) );
 
 	s6=s2/2;
-	REQUIRE( s6.Width == Approx(0.6f) );
-	REQUIRE( s6.Height == Approx(1.1f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(0.6f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(1.1f, 0.0001) );
 
 	s6=s2*1.5;
-	REQUIRE( s6.Width == Approx(1.8f) );
-	REQUIRE( s6.Height == Approx(3.3f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(1.8f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(3.3f, 0.0001) );
 
 	s6=s2/0.5;
-	REQUIRE( s6.Width == Approx(2.4f) );
-	REQUIRE( s6.Height == Approx(4.4f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(4.4f, 0.0001) );
 
 
 
@@ -746,28 +746,28 @@ TEST_CASE( "Size arithmetic", "[Size]" ) {
 	
 	s6=s2;
 	s6-=s4;
-	REQUIRE( s6.Width == Approx(-4.3f) );
-	REQUIRE( s6.Height == Approx(-4.6f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(-4.3f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(-4.6f, 0.0001) );
 
 	s6=s2;
 	s6*=2;
-	REQUIRE( s6.Width == Approx(2.4f) );
-	REQUIRE( s6.Height == Approx(4.4f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(4.4f, 0.0001) );
 
 	s6=s2;
 	s6/=2;
-	REQUIRE( s6.Width == Approx(0.6f) );
-	REQUIRE( s6.Height == Approx(1.1f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(0.6f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(1.1f, 0.0001) );
 
 	s6=s2;
 	s6*=1.5;
-	REQUIRE( s6.Width == Approx(1.8f) );
-	REQUIRE( s6.Height == Approx(3.3f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(1.8f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(3.3f, 0.0001) );
 
 	s6=s2;
 	s6/=0.5;
-	REQUIRE( s6.Width == Approx(2.4f) );
-	REQUIRE( s6.Height == Approx(4.4f) );
+	REQUIRE_THAT( s6.Width, WithinAbs(2.4f, 0.0001) );
+	REQUIRE_THAT( s6.Height, WithinAbs(4.4f, 0.0001) );
 
 }
 
@@ -778,7 +778,7 @@ TEST_CASE( "Size geometric info", "[Size]" ) {
 	Sizef s4(5.5f, 6.8f);
 
 	REQUIRE( s1.Area() == 2 );
-	REQUIRE( s2.Area() == Approx(2.64) );
+	REQUIRE_THAT( s2.Area(), WithinAbs(2.64, 0.0001) );
 	
 	REQUIRE( s3.Cells() == 30 );
 	REQUIRE( s4.Cells() == 30 );
@@ -911,24 +911,24 @@ TEST_CASE( "Size point interaction", "[Size][Point]" ) {
 	REQUIRE( (p1/s1) == Point(5, 4) );
 	REQUIRE( (p1*s2) == Pointf(22, 104) );
 	p3=(p1/s2);
-	REQUIRE( p3.X == Approx(4.5454) );
-	REQUIRE( p3.Y == Approx(3.8461) );
+	REQUIRE_THAT( p3.X, WithinAbs(4.5454, 0.0001) );
+	REQUIRE_THAT( p3.Y, WithinAbs(3.8461, 0.0001) );
 	
 	p3=(p2*s1);
-	REQUIRE(  p3.X == Approx(2.4) );
-	REQUIRE(  p3.Y == Approx(11) );
+	REQUIRE_THAT( p3.X, WithinAbs(2.4, 0.0001) );
+	REQUIRE_THAT( p3.Y, WithinAbs(11, 0.0001) );
 	
 	p3=(p2/s1);
-	REQUIRE(  p3.X == Approx(0.6) );
-	REQUIRE(  p3.Y == Approx(0.44) );
+	REQUIRE_THAT( p3.X, WithinAbs(0.6, 0.0001) );
+	REQUIRE_THAT( p3.Y, WithinAbs(0.44, 0.0001) );
 
 	p3=(p2*s2);
-	REQUIRE( p3.X == Approx(2.64) );
-	REQUIRE( p3.Y == Approx(11.44) );
+	REQUIRE_THAT( p3.X, WithinAbs(2.64, 0.0001) );
+	REQUIRE_THAT( p3.Y, WithinAbs(11.44, 0.0001) );
 
 	p3=(p2/s2);
-	REQUIRE( p3.X == Approx(0.54545) );
-	REQUIRE( p3.Y == Approx(0.42308) );
+	REQUIRE_THAT( p3.X, WithinAbs(0.54545, 0.0001) );
+	REQUIRE_THAT( p3.Y, WithinAbs(0.42308, 0.0001) );
 }
 	/*p4=p1;
 	Scale(p4, s1);
@@ -940,13 +940,13 @@ TEST_CASE( "Size point interaction", "[Size][Point]" ) {
 	
 	p3=p2;
 	Scale(p3, s1);
-	REQUIRE(  p3.X == Approx(2.4) );
-	REQUIRE(  p3.Y == Approx(11) );
+	REQUIRE_THAT( p3.X, WithinAbs(2.4, 0.0001) );
+	REQUIRE_THAT( p3.Y, WithinAbs(11, 0.0001) );
 	
 	p3=p2;
 	Scale(p3, s2);
-	REQUIRE( p3.X == Approx(2.64) );
-	REQUIRE( p3.Y == Approx(11.44) );
+	REQUIRE_THAT( p3.X, WithinAbs(2.64, 0.0001) );
+	REQUIRE_THAT( p3.Y, WithinAbs(11.44, 0.0001) );
 }
 TEST_CASE( "Size geometric functions", "[Size]" ) {
 	Size  s1(1, 2);
@@ -959,12 +959,12 @@ TEST_CASE( "Size geometric functions", "[Size]" ) {
 	REQUIRE( s1 == Size(0, 1) );
 	
 	Scale(s2, 2);
-	REQUIRE( s2.Width == Approx(2.4) );
-	REQUIRE( s2.Height == Approx(4.4) );
+	REQUIRE_THAT( s2.Width, WithinAbs(2.4, 0.0001) );
+	REQUIRE_THAT( s2.Height, WithinAbs(4.4, 0.0001) );
 	
 	Scale(s2, 0.25);
-	REQUIRE( s2.Width == Approx(0.6) );
-	REQUIRE( s2.Height == Approx(1.1) );
+	REQUIRE_THAT( s2.Width, WithinAbs(0.6, 0.0001) );
+	REQUIRE_THAT( s2.Height, WithinAbs(1.1, 0.0001) );
 }
 
 TEST_CASE( "Point3D") {
@@ -987,11 +987,11 @@ TEST_CASE( "Point3D") {
     REQUIRE(similar(p1 / 2, {.5f, 1.f, 1.5f}));
     REQUIRE(similar(p1 + p2, {5.f, 7.f, 9.f}));
     REQUIRE(similar(p1 - p2, {-3.f, -3.f, -3.f}));
-    REQUIRE(Approx(p1 * p2) == 32);
+    REQUIRE_THAT( p1 * p2, WithinAbs(32, 0.0001) );
     REQUIRE(similar(p1.CrossProduct(p2), {-3.f, 6.f, -3.f}));
     REQUIRE(similar(p1.Normalize(), p1 / 3.741657));    
-    REQUIRE(Approx(p1.Distance()) == 3.741657);
-    REQUIRE(Approx(p1.ManhattanDistance()) == 6);
+    REQUIRE_THAT( p1.Distance(), WithinAbs(3.741657, 0.0001) );
+    REQUIRE_THAT( p1.ManhattanDistance(), WithinAbs(6, 0.0001) );
 }
 
 TEST_CASE( "Transform3D") {

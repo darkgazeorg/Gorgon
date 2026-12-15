@@ -30,6 +30,10 @@ public:
 	std::string ToString() const {
 		return std::to_string(a);
 	}
+
+	static std::string ToStringElm(const A& a) {
+		return a.ToString();
+	}
 	
 	A& operator =(const A&)=delete;
 	
@@ -39,8 +43,8 @@ public:
 };
 
 int A::acnt=0;
-//...Iterator Delete, Remove
-//
+// ...Iterator Delete, Remove
+
 TEST_CASE("Hashmap", "[Hashmap]") {
 	Hashmap<string, A> amap;
 	
@@ -155,8 +159,37 @@ TEST_CASE("Hashmap constructors", "[Hashmap]") {
 		i++;
 	}
 	
+	Hashmap<string, A, &A::ToStringElm> amap3 = {
+		new A(1),
+		new A(2),
+		new A(3)
+	};
+	amap3.Add(new A(4));
+	i=0;
+	for(auto it : amap3) {
+		switch(i) {
+			case 0:
+				REQUIRE( it.first=="1" );
+				REQUIRE( it.second.a==1 );
+				break;
+			case 1:
+				REQUIRE( it.first=="2" );
+				REQUIRE( it.second.a==2 );
+				break;
+			case 2:
+				REQUIRE( it.first=="3" );
+				REQUIRE( it.second.a==3 );
+				break;
+			case 3:
+				REQUIRE( it.first=="4" );
+				REQUIRE( it.second.a==4 );
+		}
+		i++;
+	}
+	
 	amap.Destroy();
 	amap2.Destroy();
+	amap3.Destroy();
 	
 
 }

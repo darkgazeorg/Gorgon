@@ -1,8 +1,12 @@
 #include "Environment.h"
+#include "Gorgon/Audio.h"
 
  
 namespace Gorgon :: Audio {
-    void Environment::init() {
+
+    void Environment::update() {
+        std::lock_guard guard(internal::audiosync);
+
         float maxboost = 0;
         for(int i=0; i<4; i++) {
             speaker_boost  [i] = speaker_locations[i].Distance();
@@ -12,40 +16,14 @@ namespace Gorgon :: Audio {
 		for(int i=0; i<4; i++) {
 			speaker_boost[i] -= maxboost;
 		}
-		
-		updateorientation();
-    }
-    
-    void Environment::updateorientation() {
-        left  = listener.transform * Geometry::Point3D(std::cos(PI-auricleangle), -std::sin(PI-auricleangle), 0);
-        right = listener.transform * Geometry::Point3D( std::cos(   auricleangle), -std::sin(   auricleangle), 0);
         
-        //std::cout<<left<<" - "<<right<<std::endl;
-            
         for(int i=0; i<4; i++) {
-            speaker_vectors[i] = listener.transform * (speaker_locations[i].Normalize() * -1);
+            auto d = speaker_locations[i].Distance();
+            speaker_vectors[i] = d > 1e-6f ? speaker_locations[i] / d : Geometry::Point3D{0, 0, 0};
         }
+
+        left  = { std::cos(PI-auricleangle), std::sin(PI-auricleangle), 0};
+        right = { std::cos(   auricleangle), std::sin(   auricleangle), 0};
     }
     
-    void Listener::orientcalc() {
-        auto side = orientation.CrossProduct(up);
-        transform(0, 0) = side.X;
-        transform(1, 0) = side.Y;
-        transform(2, 0) = side.Z;
-        
-        transform(0, 1) = orientation.X;
-        transform(1, 1) = orientation.Y;
-        transform(2, 1) = orientation.Z;
-        
-        transform(0, 2) = up.X;
-        transform(1, 2) = up.Y;
-        transform(2, 2) = up.Z;
-        
-        //invtransform = transform.Transpose();
-        
-        poscalc();
-        
-        env->updateorientation();
-    }
-
 }

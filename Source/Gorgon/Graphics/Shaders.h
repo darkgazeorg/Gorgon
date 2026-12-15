@@ -8,7 +8,6 @@
 
 #include "../GL/Shader.h"
 
-#include "../GL/OpenGL.h"
 #include "Color.h"
 #include "../GL.h"
 
@@ -58,8 +57,7 @@ namespace Gorgon :: Graphics {
 		
 		/// Sets diffuse texture
 		SimpleShader &SetDiffuse(GL::Texture value) {
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, value);
+			GL::ActivateTexture(value, 0);
 			
 			return *this;
 		}
@@ -70,9 +68,16 @@ namespace Gorgon :: Graphics {
 			
 			return *this;
 		}
+
+		SimpleShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
+
+			return *this;
+		}
 		
 	private:
 		SimpleShader(ShaderMode mode);
+		int clampuv_id = -1;
 	};
 
 	class MaskedShader : private GL::Shader
@@ -102,8 +107,7 @@ namespace Gorgon :: Graphics {
 		
 		/// Sets diffuse texture
 		MaskedShader &SetDiffuse(GL::Texture value) {
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, value);
+			GL::ActivateTexture(value, 0);
 			
 			return *this;
 		}
@@ -118,14 +122,20 @@ namespace Gorgon :: Graphics {
 		MaskedShader &SetMask(GL::Texture value) {
 			BindTexture("mask", 1);
 
-			glActiveTexture(GL_TEXTURE1);
-			glBindTexture(GL_TEXTURE_2D, value);
+			GL::ActivateTexture(value, 1);
+
+			return *this;
+		}
+
+		MaskedShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
 
 			return *this;
 		}
 
 	private:
 		MaskedShader();
+		int clampuv_id = -1;
 	};
 
 	class AlphaShader : private GL::Shader
@@ -166,8 +176,7 @@ namespace Gorgon :: Graphics {
 
 		/// Sets alpha texture
 		AlphaShader &SetAlpha(GL::Texture value) {
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, value);
+			GL::ActivateTexture(value, 0);
 
 			return *this;
 		}
@@ -178,9 +187,16 @@ namespace Gorgon :: Graphics {
 			
 			return *this;
 		}
+
+		AlphaShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
+
+			return *this;
+		}
 		
 	private:
 		AlphaShader(ShaderMode mode);
+		int clampuv_id = -1;
 	};
 
 	class MaskedAlphaShader : private GL::Shader
@@ -213,8 +229,7 @@ namespace Gorgon :: Graphics {
 		MaskedAlphaShader &SetAlpha(GL::Texture value) {
 			BindTexture("diffuse", 0);
 
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, value);
+			GL::ActivateTexture(value, 0);
 
 			return *this;
 		}
@@ -229,13 +244,19 @@ namespace Gorgon :: Graphics {
 		MaskedAlphaShader &SetMask(GL::Texture value) {
 			BindTexture("mask", 1);
 
-			glActiveTexture(GL_TEXTURE1);
-			glBindTexture(GL_TEXTURE_2D, value);
+			GL::ActivateTexture(value, 1);
+
+			return *this;
+		}
+
+		MaskedAlphaShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
 
 			return *this;
 		}
 	private:
 		MaskedAlphaShader();
+		int clampuv_id = -1;
 	};
 
 	class FillShader : private GL::Shader {
@@ -302,14 +323,20 @@ namespace Gorgon :: Graphics {
 		MaskedFillShader &SetMask(GL::Texture value) {
 			BindTexture("mask", 1);
 
-			glActiveTexture(GL_TEXTURE1);
-			glBindTexture(GL_TEXTURE_2D, value);
+			GL::ActivateTexture(value, 1);
+
+			return *this;
+		}
+
+		MaskedFillShader &SetClampUV(bool value) {
+			UpdateUniform(clampuv_id, value ? 1 : 0);
 
 			return *this;
 		}
 
 	private:
 		MaskedFillShader();
+		int clampuv_id = -1;
 	};
 
 

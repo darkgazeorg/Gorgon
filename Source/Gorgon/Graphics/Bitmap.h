@@ -139,6 +139,8 @@ namespace Gorgon :: Graphics {
 		using Graphics::Texture::GetMode;
 		using Graphics::Texture::GetCoordinates;
 		using Graphics::Texture::GetImageSize;
+		using Graphics::Texture::SetRepeatingTexture;
+		using Graphics::Texture::GetRepeatingTexture;
 
 		Bitmap &CreateAnimation(Gorgon::Animation::ControllerBase &) const override { return const_cast<Bitmap &>(*this); }
 

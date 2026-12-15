@@ -91,6 +91,16 @@ namespace Gorgon {
 
         RestoredEvent.Swap(other.RestoredEvent);
         
+        bool this_shortcuts_attached = Shortcuts.IsAttached();
+        bool other_shortcuts_attached = other.Shortcuts.IsAttached();
+        Shortcuts.Detach();
+        other.Shortcuts.Detach();
+
+        KeyPreviewEvent.Swap(other.KeyPreviewEvent);
+        Shortcuts.Swap(other.Shortcuts);
+        if(other_shortcuts_attached) Shortcuts.AttachTo(*this);
+        if(this_shortcuts_attached) other.Shortcuts.AttachTo(other);
+
         KeyEvent.Swap(other.KeyEvent);
 
         CharacterEvent.Swap(other.CharacterEvent);
@@ -123,6 +133,8 @@ namespace Gorgon {
 
     void Window::mouse_down(Geometry::Point location, Input::Mouse::Button button) {
         pressed = pressed | button;
+
+        MousePreviewEvent(Input::Mouse::EventType::Down, button, location);
         
         Transform = {};
         Clip = bounds;
@@ -144,6 +156,8 @@ namespace Gorgon {
     
     void Window::mouse_up(Geometry::Point location, Input::Mouse::Button button) {
         pressed = pressed & ~button;
+
+        MousePreviewEvent(Input::Mouse::EventType::Up, button, location);
         
         Transform = {};
         Clip = bounds;
@@ -183,6 +197,8 @@ namespace Gorgon {
     void Window::mouse_event(Input::Mouse::EventType event, Geometry::Point location, Input::Mouse::Button button, float amount) {
         Transform = {};
         Clip = bounds;
+
+        MousePreviewEvent(event, button, location);
 
         MouseHandler handler;
         Layer::propagate_mouseevent(event, location, button, amount, handler);
@@ -284,6 +300,7 @@ namespace Gorgon {
         Layer::Add(*pointerlayer);
         
         Pointers.PointerChanged.Register(*this, &Window::UpdatePointer);
+        Shortcuts.AttachTo(*this);
     }
 
     void Window::SetBackground(const Graphics::Bitmap &value) {
@@ -365,4 +382,5 @@ namespace Gorgon {
     void Window::UpdatePointer() {
         WindowManager::SetPointer(*this, Pointers.GetCurrentType());
     }
+
 }

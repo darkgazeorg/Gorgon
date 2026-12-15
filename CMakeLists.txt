@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 project(Gorgon 
-    VERSION 4.1.0
+    VERSION 4.2.0
     DESCRIPTION "Gorgon is a cross-platform framework for games and visual applications. \
         It provides a powerful and flexible set of tools for creating high-performance graphics, \
         audio, and input handling. Gorgon is designed to be easy to use and highly customizable."
@@ -22,6 +22,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_library(Gorgon STATIC "")
 add_library(Gorgon::Gorgon ALIAS Gorgon)
+target_compile_features(Gorgon PUBLIC cxx_std_17)
 
 include(Options)
 include(Compiler)

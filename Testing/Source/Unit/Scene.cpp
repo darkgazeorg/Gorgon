@@ -1,3 +1,4 @@
+#include "Gorgon/UI.h"
 #define CATCH_CONFIG_MAIN
 
 #include <catch2/catch_test_macros.hpp>
@@ -59,6 +60,8 @@ TEST_CASE("All", "[Scene]") {
 	Initialize("Unittestscene");
 
 	SceneManager manager({200, 200}, "Manager");
+
+	UI::Initialize();
 
 	int mods1 = 5, mods2;
 

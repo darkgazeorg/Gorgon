@@ -6,9 +6,10 @@
 
 #include "Stream.h"
 
-#include <thread>
-#include <mutex>
 #include <array>
+#include <atomic>
+#include <mutex>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -67,10 +68,15 @@ namespace Multimedia {
     public:
         
         /// Constructor
-        explicit AudioStream(size_t buffersize = 8*1024) : buffersize(buffersize) 
-        { }
+        explicit AudioStream(size_t buffersize = 8*1024)
+            : Multimedia::Stream(false), buffersize(buffersize)
+        {
+            registerstream();
+        }
         
         AudioStream(AudioStream &&other);
+
+        ~AudioStream();
 
         AudioStream &operator=(AudioStream &&other);
         
@@ -188,7 +194,8 @@ namespace Multimedia {
         
         /// Returns the length of the wave data in seconds
         virtual float GetLength() const override final {
-            return float((double)totalsize/GetSampleRate());
+            auto rate = GetSampleRate();
+            return rate ? float((double)totalsize / rate) : 0.f;
         }
         
         /// Returns the number of channels that this wave data has.
@@ -198,6 +205,8 @@ namespace Multimedia {
         
         /// Returns the type of the channel at the given index
         virtual Audio::Channel GetChannelType(int channel) const override final {
+            if(channel < 0 || static_cast<unsigned>(channel) >= buffers[0].buffer.GetChannelCount())
+                return Audio::Channel::Unknown;
             return buffers[0].buffer.GetChannelType(channel);
         }
         
@@ -218,19 +227,19 @@ namespace Multimedia {
         virtual SeekResult StartSeeking(size_t) const override final;
 
         virtual bool IsSeeking() const override final {
-            return isseeking;
+            return isseeking.load(std::memory_order_acquire);
         }
         
         virtual bool IsSeekComplete() const override final {
-            return seekcomplete;
+            return seekcomplete.load(std::memory_order_acquire);
         }
         
         virtual size_t SeekTarget() const override final {
-            return seektarget;
+            return seektarget.load(std::memory_order_acquire);
         }
         
         virtual void SeekingDone() const override final {
-            isseeking = false;
+            isseeking.store(false, std::memory_order_release);
         }
         
         
@@ -242,6 +251,7 @@ namespace Multimedia {
             size_t end = 0; //+1 last item
         };
         
+        bool initstream(internal::AudioStreamer *new_streamer);
         void loadbuffer(bufferdata &buffer, size_t startoff);
         
         internal::AudioStreamer *streamer = nullptr;
@@ -251,12 +261,12 @@ namespace Multimedia {
         
         size_t totalsize  = 0;
         /// Last sample accessed by audio loop
-        mutable size_t lastsample = 0;
+        mutable std::atomic<size_t> lastsample{0};
         
         // Seek operation is not considered as modifying
-        mutable size_t seektarget = 0;
-        mutable bool          isseeking    = false;
-        mutable bool          seekcomplete = false;
+        mutable std::atomic<size_t> seektarget{0};
+        mutable std::atomic<bool>   isseeking{false};
+        mutable std::atomic<bool>   seekcomplete{false};
         
         size_t buffersize;
         

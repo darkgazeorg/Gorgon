@@ -9,7 +9,10 @@ set(ManualTests
 	Gscript
 	Generic
 	Audio
+	PositionalAudio
+	PlayOnce
 	PDParser
+	RenderPaths
 	Scene
 	Synth
 	Window
@@ -42,10 +45,29 @@ set(UnitTests
 	IO
 	LZMA
 	Synth
+	Shortcuts
 )
+
+if(AUDIO)
+	list(APPEND UnitTests
+		Audio
+	)
+endif()
 
 if(${SCRIPTING})
 	list(APPEND UnitTests
 		Scripting
 	)
+endif()
+
+if(RGB)
+	list(APPEND ManualTests
+		RGB
+		RGB_CLI
+	)
+	if(OPENRGB)
+		list(APPEND ManualTests
+			OpenRGB_Raw
+		)
+	endif()
 endif()

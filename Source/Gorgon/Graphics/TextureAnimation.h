@@ -124,6 +124,17 @@ namespace Gorgon :: Graphics {
             return nullptr;
         }
 
+        virtual YesNoAuto GetRepeatingTexture() const override {
+            if(current < (unsigned)parent->GetCount())
+                return (*parent)[current].GetRepeatingTexture();
+            else if(parent->GetCount())
+                return (*parent)[0].GetRepeatingTexture();
+
+            Utils::ASSERT_FALSE("Animation contains no frames.");
+
+            return YesNoAuto::Auto;
+        }
+
         unsigned CurrentFrame() const override {
             return current;
         }

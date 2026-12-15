@@ -43,6 +43,7 @@
         "SCRIPTING": "OFF",
         "UI": "OFF",
         "CGI": "OFF",
+        "RGB": "OFF",
         "HTTP": "OFF",
         "FLAC": "OFF",
         "FreeType": "OFF",
@@ -104,6 +105,7 @@
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/.tools/vcpkg/scripts/buildsystems/vcpkg.cmake",        
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
+        "GraphicsLibrary": "Vulkan",
         "CMAKE_CONFIGURATION_TYPES": "Debug;Release"
       },
       "condition": {
@@ -125,6 +127,14 @@
       }
     },
     {
+      "name": "WindowsVulkan",
+      "inherits": "WindowsDefault",
+      "displayName": "Windows Vulkan Build",
+      "cacheVariables": {
+        "GraphicsLibrary": "Vulkan"
+      }
+    },
+    {
       "name": "WindowsQuick",
       "inherits": "WindowsDefault",
       "displayName": "Windows Quick Build",
@@ -141,6 +151,7 @@
         "SCRIPTING": "OFF",
         "UI": "OFF",
         "CGI": "OFF",
+        "RGB": "OFF",
         "HTTP": "OFF",
         "FLAC": "OFF",
         "FreeType": "OFF",
@@ -190,6 +201,7 @@
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/.tools/vcpkg/scripts/buildsystems/vcpkg.cmake",        
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
+        "GraphicsLibrary": "Vulkan",
         "CMAKE_CONFIGURATION_TYPES": "Debug;Release"
       },
       "condition": {

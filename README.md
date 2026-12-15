@@ -1,6 +1,24 @@
-# Gorgon Library 4.1
+# Gorgon Library 4.2
 
 Gorgon is a cross-platform framework for games and visual applications. It provides a powerful, flexible, and easy to use set of tools for creating games, GUI, computer graphics and image processing applications. Gorgon abstracts OS, graphics, audio, and input handling natively on Windows and Linux. It has a built-in programming language called GScript which has a similar syntax to Basic/Fortran.
+
+## Modules
+
+* **Core & Application Lifecycle** (Main engine loop, Scene system & scene management, Event & ConsumableEvent dispatcher, high-resolution Time, Configuration, Logging)
+* **Window Management** (Cross-platform native windowing for Windows & Linux/X11, multi-monitor enumeration, clipboard management, native drag-and-drop)
+* **Graphics & Rendering** (Vulkan and OpenGL rendering abstractions, 2D layers & transformations, FrameBuffer & shaders, textures, bitmap blending)
+* **CGI & Vector Graphics** (Computer generated images, lines, circles, Bézier curves, polylines, polygons & path fills, color models & representations)
+* **Image Processing & Formats** (Software image transformations, scaling/interpolation, image encoding/decoding for PNG, JPEG, LZMA)
+* **UI & Widgets** (Retained-mode UI framework, layout organizers [Flow, List], template-driven styling with composer, STL-like typed widgets [e.g. `List<T>`, `Inputbox<T>`], core controls [Button, Checkbox, Textbox, MarkdownLabel, Panel, ColorPicker, Scrollbars], ready-to-use standard dialog boxes, custom DialogWindow, and built-in tooltip system)
+* **Input & Shortcuts** (Keyboard & mouse event handling, modifier tracking, KeyRepeater, customizable Shortcut manager with multi-key chords and color bindings)
+* **RGB Hardware Lighting Support** (Backend-agnostic RGB integration for keyboards, LED strips, and single LEDs with capability queries and OpenRGB backend; custom effects [fade, pulse, blink, explosion, swipe, reactive], progressbars, shortcut action-key highlighting)
+* **Animation System** (Governors, Controllers, Timers, tweening, and timeline progress tracking)
+* **Audio & Sound** (Multi-channel sound playback, 3D spatial audio environment, streaming audio controllers, PulseAudio backend, format loaders for WAV, OGG Vorbis, FLAC)
+* **Scripting Engine (GScript)** (Embedded language compiler & virtual machine, AST & intermediate bytecode generation, runtime scopes, reflection & C++ binding)
+* **Containers & Math** (Geometry primitives [Points, Sizes, Rectangles, Bounds], Collection, Hashmap, basic_Image, math utilities)
+* **Filesystem & I/O** (Cross-platform file & directory abstraction, memory streams, URI parsing, JSON serialization with automatic resource loading)
+* **Network** (HTTP client with CURL backend)
+* **Resource Management** (Packaged binary resource files, embedded fonts & FreeType text rendering, image assets, sound blobs, GID typing)
 
 ## Requirements
 
@@ -10,7 +28,9 @@ Gorgon is a cross-platform framework for games and visual applications. It provi
 
 ### Common Required Dependencies
 Gorgon uses **vcpkg** on Windows to build purely static libraries, ensuring zero-dependency standalone executables. On Linux, it leverages standard system packages.
-* **Graphics:** OpenGL 2.1+ (Core), GLEW (Static)
+* **Graphics:** Selected with the `GraphicsLibrary` CMake option.
+  * **Vulkan** (default): Vulkan 1.1+, Vulkan Memory Allocator, and glslc. On Windows, vcpkg installs the Vulkan headers, loader, and shaderc (which provides glslc). The default package and library are named `Gorgon`; consumers use `find_package(Gorgon)` and link `Gorgon::Gorgon`.
+  * **OpenGL** (optional): OpenGL 2.1+ (Core), GLEW (Static). Its package and library are named `Gorgon_gl`; consumers use `find_package(Gorgon_gl)` and link `Gorgon::Gorgon_gl`.
 * **Formats:** libpng, libjpeg-turbo, zlib, liblzma
 * **Utils:** cpptrace (Windows-only for stack traces)
 
@@ -29,6 +49,7 @@ libx11-dev libxinerama-dev libxrandr-dev libxext-dev \
 libpng-dev libjpeg-dev zlib1g-dev liblzma-dev \
 doxygen libfreetype-dev libpulse-dev libfontconfig1-dev \
 flac libflac-dev libogg-dev libvorbis-dev libcurl4-openssl-dev \
+libvulkan-dev libvulkan-memory-allocator-dev glslc \
 libgl1-mesa-dev libglew-dev
 ```
 
@@ -38,7 +59,8 @@ sudo dnf install gcc g++ cmake ninja-build pkgconf-pkg-config \
 libX11-devel libXinerama-devel libXrandr-devel libXext-devel \
 libpng-devel libjpeg-turbo-devel zlib-devel xz-devel \
 doxygen freetype-devel pulseaudio-libs-devel fontconfig-devel \
-flac flac-devel libogg-devel libvorbis-devel libcurl-devel glew-devel
+flac flac-devel libogg-devel libvorbis-devel libcurl-devel \
+vulkan-loader-devel vulkan-headers VulkanMemoryAllocator-devel glslc glew-devel
 ```
 
 Install the `flac` package in addition to the development package on Linux. Gorgon's installed CMake package uses `find_dependency(FLAC)`, and on Fedora and Debian-family systems the FLAC command-line tools may be split out of `flac-devel` or `libflac-dev`.
@@ -72,7 +94,7 @@ You do not need to install the heavy Visual Studio IDE to compile Gorgon on Wind
    ```cmd
    cmake --build build/WindowsDefault --target install_sdk
    ```
-   *(Note: This command will automatically trigger a Windows UAC prompt to safely elevate privileges for the installation).*
+   *(Note: This command will trigger a Windows UAC prompt. If elevation is cancelled or an install fails, the target reports a non-zero exit status.)*
 
 ---
 
@@ -90,6 +112,13 @@ On Linux, installation doesn't require an IDE. You can configure, build, and ins
    ```
    *(Note: This target automatically handles privilege elevation. Run it from a normal terminal so the password prompt can be displayed correctly while files are copied to `/usr/local`.)*
 
+### Building the OpenGL Variant (`Gorgon_gl`)
+Vulkan is the default graphics backend (`Gorgon`). To build and install the OpenGL variant (`Gorgon_gl`) alongside it, pass `-DGraphicsLibrary=OpenGL` when configuring:
+```bash
+cmake --preset Default -DGraphicsLibrary=OpenGL
+cmake --build build/Default --target install_sdk
+```
+
 ### Documentation
 Generating documentation requires Doxygen. Upon installation, a shortcut is automatically generated:
 * **Windows:** Look for the "Gorgon Documentation" shortcut on your Desktop.
@@ -98,6 +127,22 @@ Generating documentation requires Doxygen. Upon installation, a shortcut is auto
 ---
 
 ## Getting Started
+
+### CMake Project Setup & Switching Backends
+In your application's `CMakeLists.txt`, choose the backend via the package and target name:
+```cmake
+# Vulkan (default)
+find_package(Gorgon REQUIRED)
+target_link_libraries(${PROJECT_NAME} Gorgon::Gorgon)
+
+# OpenGL
+# find_package(Gorgon_gl REQUIRED)
+# target_link_libraries(${PROJECT_NAME} Gorgon::Gorgon_gl)
+```
+If you want to link against a local, uninstalled Gorgon build tree (for example `build/Maintainer` configured with `EXPORT_BUILD_TREE=ON`) instead of the system-wide installation, pass its build directory when configuring your application:
+```bash
+cmake -B build -DGorgon_gl_DIR=/path/to/Gorgon/build/Maintainer
+```
 
 Gorgon completely abstracts platform-specific entry points (like `WinMain` vs `main`). Simply include the entry point header and implement your logic using standard C++ vectors:
 

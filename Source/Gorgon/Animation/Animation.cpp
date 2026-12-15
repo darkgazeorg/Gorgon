@@ -1,5 +1,6 @@
 #include <stdexcept>
 #include <cmath>
+#include <limits>
 
 #include "../Animation.h"
 #include "../Time.h"
@@ -16,12 +17,65 @@ namespace Gorgon :: Animation {
 #	define LOG if(false) log
 #endif
 
+#ifdef GORGON_RGB_SUPPORT
+    namespace internal {
+        void (*rgb_governor_activated)(const Governor *) = nullptr;
+        void (*rgb_governor_destroyed)(const Governor *) = nullptr;
+    }
+#endif
+
     Governor *Governor::active = nullptr;
 
+    Governor::Governor(Governor &&other) : controllers(std::move(other.controllers)), timemultiplier(other.timemultiplier), timeaccumulator(other.timeaccumulator) {
+        other.timeaccumulator = 0.0;
+        for(auto &c : controllers)
+            c.governor = this;
+
+        if(active == &other) {
+            active = this;
+#ifdef GORGON_RGB_SUPPORT
+            if(internal::rgb_governor_activated)
+                internal::rgb_governor_activated(this);
+#endif
+        }
+    }
+
+    Governor &Governor::operator=(Governor &&other) {
+        if(this != &other) {
+            for(auto &c : controllers)
+                c.governor = nullptr;
+            controllers = std::move(other.controllers);
+            timemultiplier = other.timemultiplier;
+            timeaccumulator = other.timeaccumulator;
+            other.timeaccumulator = 0.0;
+            for(auto &c : controllers)
+                c.governor = this;
+
+            if(active == &other) {
+                active = this;
+#ifdef GORGON_RGB_SUPPORT
+                if(internal::rgb_governor_activated)
+                    internal::rgb_governor_activated(this);
+#endif
+            }
+        }
+        return *this;
+    }
+
     Governor::~Governor() {
-        if(active == this)
+        if(active == this) {
             active = nullptr;
+#ifdef GORGON_RGB_SUPPORT
+            if(internal::rgb_governor_activated)
+                internal::rgb_governor_activated(&Active());
+#endif
+        }
         
+#ifdef GORGON_RGB_SUPPORT
+        if(internal::rgb_governor_destroyed)
+            internal::rgb_governor_destroyed(this);
+#endif
+
 		for(auto &c : controllers)
             c.SetGovernor(Active());
         
@@ -33,9 +87,17 @@ namespace Gorgon :: Animation {
     }
     
 	void Governor::Animate() const {
-		if(Time::DeltaTime()==0) return;
+		if(Time::DeltaTime()==0 || !std::isfinite(timemultiplier) || timemultiplier<=0.f) return;
 
-		auto progress=Time::DeltaTime();
+		timeaccumulator += double(Time::DeltaTime()) * double(timemultiplier);
+		double whole = std::floor(timeaccumulator);
+		if(whole < 1.0)
+			return;
+
+		unsigned progress = whole >= double(std::numeric_limits<unsigned>::max())
+			? std::numeric_limits<unsigned>::max()
+			: static_cast<unsigned>(whole);
+		timeaccumulator -= double(progress);
 
 		for(auto &c : controllers)
 			c.Progress(progress);
@@ -157,10 +219,13 @@ namespace Gorgon :: Animation {
 					progress=leftover;
 					Progress(0);
 				}
-				else if(leftover) {
-					progress-=leftover;
-                    if(timepassed) // prevent recursion
-                        Progress(0);
+				else {
+					isfinished=true;
+					if(leftover) {
+						progress-=leftover;
+						if(timepassed) // prevent recursion
+							Progress(0);
+					}
 				}
 				callfinished=true;
 			}

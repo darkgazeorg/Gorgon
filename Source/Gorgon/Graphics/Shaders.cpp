@@ -31,10 +31,12 @@ namespace Gorgon :: Graphics {
 		default:
 			throw std::runtime_error("Unknown simple shader mode");
 		}
+		clampuv_id = LocateUniform("clamp_uv");
 	}
 
 	MaskedShader::MaskedShader() : Shader("Gorgon::Graphics::Masked") {
 		InitializeWithSource(Masked_V, Masked_F);
+		clampuv_id = LocateUniform("clamp_uv");
 	}
 
 	AlphaShader::AlphaShader(ShaderMode mode) : Shader("Gorgon::Graphics::Alpha-"+ModeName(mode)) {
@@ -48,10 +50,12 @@ namespace Gorgon :: Graphics {
 		default:
 			throw std::runtime_error("Unknown alpha shader mode");
 		}
+		clampuv_id = LocateUniform("clamp_uv");
 	}
 
 	MaskedAlphaShader::MaskedAlphaShader() : Shader("Gorgon::Graphics::Alpha-Masked") {
 		InitializeWithSource(Masked_V, MaskedAlpha_F);
+		clampuv_id = LocateUniform("clamp_uv");
 	}
 
 	FillShader::FillShader(ShaderMode mode) : Shader("Gorgon::Graphics::Fill-"+ModeName(mode)) {
@@ -69,6 +73,7 @@ namespace Gorgon :: Graphics {
 
 	MaskedFillShader::MaskedFillShader() : Shader("Gorgon::Graphics::Fill-Masked") {
 		InitializeWithSource(MaskedNoTex_V, MaskedFill_F);
+		clampuv_id = LocateUniform("clamp_uv");
 	}
 
 }

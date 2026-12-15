@@ -10,6 +10,7 @@
 #include "UI/Window.h"
 #include "Time.h"
 #include "Widgets/Panel.h"
+#include "Input/Shortcuts.h"
 
 
 
@@ -34,6 +35,7 @@ namespace Gorgon {
 
     class Scene : public Animation::Governor {
         friend class SceneManager;
+        friend class Input::Shortcuts;
     public:
 
         /// Empty constructor. After this constructor, the scene
@@ -57,6 +59,11 @@ namespace Gorgon {
         /// Called when the scene receives a key
         virtual void KeyEvent(Gorgon::Input::Key, float) { }
 
+        /// Returns the parent SceneManager if attached, or nullptr
+        SceneManager *GetManager() const {
+            return parent;
+        }
+
         /// Fires whenever activation of this layer is completed.
         /// Will not be fired if the layer is already active and
         /// Activate function is called.
@@ -66,6 +73,9 @@ namespace Gorgon {
         /// Will not be fired if the layer is already inactive and
         /// Deactivate function is called.
         Gorgon::Event<Scene> DeactivatedEvent{*this};
+
+        /// Keyboard shortcut and action key manager scoped to this scene
+        Input::Shortcuts Shortcuts;
 
     protected:
         /// Called only for the first time this scene is activated.
@@ -192,6 +202,18 @@ namespace Gorgon {
         /// function will throw runtime error.
         Scene &GetScene(SceneID scene) {
             return scenes[scene];
+        }
+
+        /// Returns if there is an active scene.
+        bool HasActiveScene() const {
+            return active != nullptr;
+        }
+
+        /// Returns the active scene. If there is no active scene, 
+        /// this function throws runtime error.
+        Scene &GetActiveScene() {
+            if(!active) throw std::runtime_error("No active scene");
+            return *active;
         }
 
         /// Deletes the given scene, nothing is done if the scene is

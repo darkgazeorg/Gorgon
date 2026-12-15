@@ -92,6 +92,11 @@ namespace Gorgon {
         }
         else {
             for(int i=children.GetSize()-1; i>=0; i--) {
+                if(i >= children.GetSize()) {
+                    i = children.GetSize() - 1;
+                    if(i < 0)
+                        break;
+                }
             //for(int i=0; i<children.GetSize(); i++) {
                 auto &l = children[i];
                 if(l.IsVisible()) {
@@ -119,7 +124,6 @@ namespace Gorgon {
             Transform.Translate(-(Gorgon::Float)bounds.Left, -(Gorgon::Float)bounds.Top, 0);
         else
             Transform.Translate((Gorgon::Float)bounds.Left, (Gorgon::Float)bounds.Top, 0);
-
 
         auto curbounds = Geometry::Bounds(Offset, bounds.GetSize());
 

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "../UI/ComponentStackWidget.h"
+#include "Common.h"
+#include "../Input/Mouse.h"
+#include "../Input/Keyboard.h"
 #include "Registry.h"
 #include "Listbox.h"
 
@@ -45,11 +48,15 @@ namespace Gorgon :: Widgets {
                  *this->stack.GetTemplate(UI::ComponentTemplate::ListTag) :
                  Registry::Active()[Registry::Listbox_Regular]
             ),
+            backdrop([this]() {
+                dontclose = false;
+                Close();
+            }),
             List(list)
         { 
-            stack.SetClickEvent([this](auto, auto, auto) {
+            stack.SetMouseDownEvent([this](auto, auto, auto button) {
                 Focus();
-                Toggle();
+                if(button == Input::Mouse::Button::Left) Toggle();
             });
             list.SetOverscroll(0.5);
             defaultheight = list.GetCurrentHeight();
@@ -60,11 +67,19 @@ namespace Gorgon :: Widgets {
         {
             List.Add(std::forward<A_>(elms)...);
         }
+
+        /// Destructor. Closes the dropdown list if open.
+        virtual ~DropdownBase() {
+            Close();
+        }
         
     protected:
         ListType list;
+        internal::ClickAwayLayer backdrop;
         bool opened = false;
         bool refresh = false;
+        /// Suppresses Close() triggered by ChangedEvent during Up/Down keyboard navigation.
+        bool dontclose = false;
         
     public:
         typename ListType::ListBase &List;
@@ -125,6 +140,7 @@ namespace Gorgon :: Widgets {
             
             list.SetWidth(Pixels(GetCurrentWidth()));
             list.SetFloating(true);
+            backdrop.Attach(res.Extender->GetLayer());
             res.Extender->Add(list);
             
             stack.AddCondition(UI::ComponentCondition::Opened);
@@ -138,6 +154,10 @@ namespace Gorgon :: Widgets {
         
         /// Closes the list
         void Close() {
+            if(dontclose) {
+                dontclose = false;
+                return;
+            }
             if(!opened)
                 return;
             
@@ -145,6 +165,7 @@ namespace Gorgon :: Widgets {
             stack.RemoveCondition(UI::ComponentCondition::Opened);
             stack.RemoveFrameEvent();
             list.Remove();
+            backdrop.Detach();
         }
         
         /// Toggles open/close state of the dropdown
@@ -159,6 +180,17 @@ namespace Gorgon :: Widgets {
         bool IsOpened() const {
             return opened;
         }
+
+        /// Sets whether click-away events pass through to underlying widgets.
+        /// When false (default), clicking outside the dropdown consumes the mouse event.
+        void SetPassThrough(bool value) {
+            backdrop.SetPassThrough(value);
+        }
+
+        /// Returns whether click-away events pass through to underlying widgets.
+        bool GetPassThrough() const {
+            return backdrop.GetPassThrough();
+        }
         
         /// Retuns if the list will be opened above the dropdown instead of
         /// below. This can happen if there is not enough space below. Currently
@@ -168,10 +200,43 @@ namespace Gorgon :: Widgets {
         }
         
         bool KeyPressed (Input::Key key, float status) override {
-            if(status && key == Input::Keyboard::Keycodes::Space) {
+            namespace Key = Input::Keyboard::Keycodes;
+
+            if(status && (key == Key::Space || key == Key::Numpad_Enter || key == Key::Enter)) {
                 Toggle();
                 
                 return true;
+            }
+            else if(status && opened && key == Key::Escape) {
+                Close();
+                
+                return true;
+            }
+            else if(status && key == Key::Down) {
+                dontclose = true;
+                auto sel = List.GetSelectedIndex();
+
+                if(sel == -1 && List.GetCount() > 0) {
+                    List.SetSelectedIndex(0);
+                }
+                else if(sel < List.GetCount()-1) {
+                    List.SetSelectedIndex(sel+1);
+                }
+
+                dontclose = false;
+            }
+            else if(status && key == Key::Up) {
+                dontclose = true;
+                auto sel = List.GetSelectedIndex();
+
+                if(sel == -1 && List.GetCount() > 0) {
+                    List.SetSelectedIndex(List.GetCount()-1);
+                }
+                else if(sel > 0) {
+                    List.SetSelectedIndex(sel-1);
+                }
+
+                dontclose = false;
             }
             
             return false;
@@ -197,10 +262,19 @@ namespace Gorgon :: Widgets {
                 Open();
             }
         }
+
+        /// Closes the dropdown list before the widget is removed from its parent.
+        virtual bool removingfrom() override {
+            Close();
+            
+            return ComponentStackWidget::removingfrom();
+        }
         
         void checkfocus() {
-            if(!this->IsFocused())
+            if(backdrop.IsClosing() || !this->IsFocused()) {
+                dontclose = false;
                 Close();
+            }
         }
         
         bool reversed = false;

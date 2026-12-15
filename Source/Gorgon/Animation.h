@@ -5,17 +5,36 @@
 
 #include <stdexcept>
 #include <iostream>
+#include <cmath>
 
 #include "Event.h"
 #include "Containers/Collection.h"
 
-namespace Gorgon { 
+#ifdef GORGON_RGB_SUPPORT
+#include "Devices/RGB/Context.h"
+#endif
+
+namespace Gorgon {
+
 	/// This namespace contains animation related functionality. 
 	namespace Animation {
 
 		class Base;
         class ControllerBase;
+        class Governor;
         
+#ifdef GORGON_RGB_SUPPORT
+        /// @cond INTERNAL
+        namespace internal {
+            extern void (*rgb_governor_activated)(const class Governor *);
+            extern void (*rgb_governor_destroyed)(const class Governor *);
+        }
+        /// @endcond
+#endif
+    }
+
+    namespace Animation {
+
         /**
          * This class governs the progress of animations. There might be multiple governors.
          * There is always an active governor. Unless overridden, active governor will progress
@@ -26,13 +45,33 @@ namespace Gorgon {
         class Governor {
             friend class ControllerBase;
         public:
-            
+            Governor() = default;
+            Governor(const Governor &other) : controllers(), timemultiplier(other.timemultiplier) { }
+            Governor(Governor &&other);
+            Governor &operator=(const Governor &other) { timemultiplier = other.timemultiplier; timeaccumulator = 0.0; return *this; }
+            Governor &operator=(Governor &&other);
+
             /// Destroys this governor. If it is the active governor, default governor will be activated.
             virtual ~Governor();
+
+            /// Sets the time multiplier for animations governed by this governor (default 1.0).
+            /// Values <= 0 pause animations governed by this governor.
+            void SetTimeMultiplier(float value) {
+                timemultiplier = (std::isfinite(value) && value > 0.f) ? value : 0.f;
+            }
+
+            /// Returns the time multiplier for animations governed by this governor.
+            float GetTimeMultiplier() const {
+                return timemultiplier;
+            }
             
             /// Activates this governor, replacing current one.
             virtual void Activate() {
                 active = this;
+#ifdef GORGON_RGB_SUPPORT
+                if(internal::rgb_governor_activated)
+                    internal::rgb_governor_activated(this);
+#endif
             }
             
             /// Animates the animations within this governor. This function for the animator is called
@@ -55,14 +94,23 @@ namespace Gorgon {
                 else
                     return Default();
             }
+
+#ifdef GORGON_RGB_SUPPORT
+            /// Governor-scoped RGB lighting interface (`scene.RGB` / `governor.RGB`).
+            /// Zero overhead unless methods on this member are called.
+            Devices::RGB::Context RGB{*this};
+#endif
             
         private:
             static Governor *active;
             Containers::Collection<ControllerBase> controllers;
+            float timemultiplier = 1.f;
+            mutable double timeaccumulator = 0.0;
         };
 
 		/// Controllers are required to progress animations
 		class ControllerBase {
+			friend class Governor;
 		public:
 			/// Default constructor
 			ControllerBase();

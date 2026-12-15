@@ -232,11 +232,18 @@ namespace Gorgon :: UI {
             Gorgon::Window::SetBackground(bg);
             autobg = false;
         }
+
+        /// Returns this window as the parent window.
+        virtual Gorgon::Window *ParentWindow() const override {
+            return const_cast<Window *>(this);
+        }
         
         TooltipManager Tooltips = TooltipManager{*this};
         
         using WidgetContainer::Add;
         using Gorgon::Window::Add;
+        using Gorgon::Window::KeyPreviewEvent;
+        using Gorgon::Window::Shortcuts;
         using Gorgon::Window::KeyEvent;
         using Gorgon::Window::CharacterEvent;
 

@@ -1,0 +1,74 @@
+{
+  "entities": [
+    {
+      "actions": [],
+      "b": 1.0,
+      "g": 1.0,
+      "kind": 0,
+      "name": "Listener",
+      "r": 1.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "actions": [
+        {
+          "accel": 5.0,
+          "angle": 0.0,
+          "duration": 0.0,
+          "frequency": 440.0,
+          "rotaccel": 0.0,
+          "rotspeed": 90.0,
+          "speed": 1.0,
+          "time": 0.0,
+          "type": 0,
+          "volume": 0.5,
+          "x": -10.0,
+          "y": 1.0,
+          "z": 0.0
+        },
+        {
+          "accel": 25.0,
+          "angle": 0.0,
+          "duration": 0.0,
+          "frequency": 440.0,
+          "rotaccel": 0.0,
+          "rotspeed": 90.0,
+          "speed": 25.0,
+          "time": 0.0,
+          "type": 3,
+          "volume": 0.75,
+          "x": 15.0,
+          "y": 4.0,
+          "z": 0.0
+        }
+      ],
+      "b": 0.5,
+      "g": 1.0,
+      "kind": 2,
+      "name": "Positional 1",
+      "r": 0.40000000596046448,
+      "rotation": 0.0,
+      "x": -20.0,
+      "y": -2.0,
+      "z": 0.0
+    }
+  ],
+  "settings": {
+    "attenuation": 0.10000000149011612,
+    "auricleangle": 0.0,
+    "headradius": 0.15000000596046448,
+    "mapzoom": 20.0,
+    "maxdistance": 200.0,
+    "microstep": 0.0020000000949949026,
+    "nonblocked": 0.20000000298023224,
+    "recordingdistance": 1.0,
+    "showvectors": true,
+    "simspeed": 1.0,
+    "speedofsound": 340.29000854492188,
+    "timelimit": 4.0,
+    "unitspermeter": 1.0
+  }
+}

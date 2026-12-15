@@ -1,4 +1,9 @@
-set(_GRAPHICS_LIBRARY_CHOICES OpenGL)
+include(CMakeDependentOption)
+
+set(_GRAPHICS_LIBRARY_CHOICES OpenGL Vulkan)
+
+# Vulkan is the default graphics library on all platforms.
+set(_GRAPHICS_LIBRARY_DEFAULT Vulkan)
 
 # Options
 option(USE_DOUBLE "Use double precision for geometry calculations." OFF)
@@ -6,12 +11,14 @@ option(FAST_ANY "Enable fast any type. This will disable type safety for any and
 
 # Modules
 # Possibly only scripting module can be disabled without breaking the entire build.
-set   (GraphicsLibrary "OpenGL" CACHE STRING "Select the graphics library to use")
+set   (GraphicsLibrary "${_GRAPHICS_LIBRARY_DEFAULT}" CACHE STRING "Select the graphics library to use")
 set_property(CACHE GraphicsLibrary PROPERTY STRINGS ${_GRAPHICS_LIBRARY_CHOICES})
 option(AUDIO "Enable audio. Disabling audio might break the entire build." ON)
 option(SCRIPTING "Enable scripting module." ON)
 option(UI "Enable UI module. Disabling might break the entire build." ON)
 option(CGI "Enable CGI module. UI depends on CGI module." ON)
+option(RGB "Enable RGB hardware lighting support." ON)
+cmake_dependent_option(OPENRGB "Enable OpenRGB backend for RGB hardware lighting." ON "RGB" OFF)
 
 # Optional Features
 option(MAINTAINER "Enable maintainer mode. Currently enables installation of RelWithDebInfo configuration." OFF)
@@ -21,7 +28,7 @@ if(TESTS)
     option(MANUAL_TESTS "Compiles manual test applications." ON)
 endif()
 
-option(GORGON_EXPORT_BUILD_TREE "Export the build tree for local examples" OFF)
+option(EXPORT_BUILD_TREE "Export the build tree for local examples" OFF)
 option(BUILD_EXAMPLES "Enable compiling example applications." OFF)
 option(COVERAGE "Enable code coverage instrumentation (only valid in Debug builds)." OFF)
 option(DOCUMENTATION "Enable generation of documentation." ON)
@@ -79,9 +86,28 @@ if(FAST_ANY)
     target_compile_definitions(Gorgon PUBLIC GORGON_FAST_ANY)
 endif()
 
+unset(GORGON_GL_OPENGL CACHE)
+unset(GORGON_GL_VULKAN CACHE)
+unset(GORGON_PACKAGE_SUFFIX CACHE)
+
 if(GraphicsLibrary STREQUAL "OpenGL")
-    set(GORGON_GL_OPENGL ON CACHE INTERNAL "Enable OpenGL support")
+    set(GORGON_GL_OPENGL ON)
+    set(GORGON_GL_VULKAN OFF)
+    set(GORGON_PACKAGE_SUFFIX "_gl")
     target_compile_definitions(Gorgon PUBLIC GORGON_GL_OPENGL)
+    set_target_properties(Gorgon PROPERTIES
+        OUTPUT_NAME "Gorgon_gl"
+        EXPORT_NAME "Gorgon_gl"
+    )
+elseif(GraphicsLibrary STREQUAL "Vulkan")
+    set(GORGON_GL_OPENGL OFF)
+    set(GORGON_GL_VULKAN ON)
+    set(GORGON_PACKAGE_SUFFIX "")
+    target_compile_definitions(Gorgon PUBLIC GORGON_GL_VULKAN)
+    set_target_properties(Gorgon PROPERTIES
+        OUTPUT_NAME "Gorgon"
+        EXPORT_NAME "Gorgon"
+    )
 endif()
 
 if(AUDIO)
@@ -101,6 +127,13 @@ endif()
 
 if(UI)
     target_compile_definitions(Gorgon PUBLIC GORGON_UI_SUPPORT)
+endif()
+
+if(RGB)
+    target_compile_definitions(Gorgon PUBLIC GORGON_RGB_SUPPORT)
+    if(OPENRGB)
+        target_compile_definitions(Gorgon PUBLIC GORGON_RGB_OPENRGB)
+    endif()
 endif()
 
 if(FLAC)

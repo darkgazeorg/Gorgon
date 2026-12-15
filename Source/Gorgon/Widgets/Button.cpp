@@ -61,6 +61,11 @@ namespace Gorgon :: Widgets {
     void Button::SetText(const std::string &value) {
         text = value;
         stack.SetData(UI::ComponentTemplate::Text, text);
+        
+        if(GetHorizontalAutosize() != UI::Autosize::None || GetVerticalAutosize() != UI::Autosize::None) {
+            stack.Refresh();
+            boundschanged();
+        }
     }
 
 

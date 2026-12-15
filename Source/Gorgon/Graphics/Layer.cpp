@@ -24,10 +24,10 @@ namespace Graphics {
                 auto wr = location.Width / sz.Width;
                 auto hr = location.Height / sz.Height;
 
-                Draw(image,
+                surfaces.emplace_back(image,
                     location.TopLeft(), location.TopRight(), location.BottomRight(), location.BottomLeft(),
-                    r.TopLeft(), {r.X + r.Width*wr, r.Y}, {r.X + r.Width*wr, r.Y + r.Height*hr}, {r.X, r.Y + r.Height*hr},
-                    color);
+                    r.TopLeft(), Geometry::Pointf{r.X + r.Width*wr, r.Y}, Geometry::Pointf{r.X + r.Width*wr, r.Y + r.Height*hr}, Geometry::Pointf{r.X, r.Y + r.Height*hr},
+                    color*this->color, mode, false);
             }
             else if(tiling == Tiling::Horizontal) {
                 auto texc = image.GetCoordinates();
@@ -36,10 +36,10 @@ namespace Graphics {
                 Geometry::Rectanglef r ={texc[0], texc[2]};
                 auto wr = location.Width / sz.Width;
 
-                Draw(image,
+                surfaces.emplace_back(image,
                     location.TopLeft(), location.TopRight(), location.BottomRight(), location.BottomLeft(),
-                    r.TopLeft(), {r.X + r.Width*wr, r.Y}, {r.X + r.Width*wr, r.Bottom()}, r.BottomLeft(),
-                    color);
+                    r.TopLeft(), Geometry::Pointf{r.X + r.Width*wr, r.Y}, Geometry::Pointf{r.X + r.Width*wr, r.Bottom()}, r.BottomLeft(),
+                    color*this->color, mode, false);
             }
             else {
                 auto texc = image.GetCoordinates();
@@ -48,10 +48,10 @@ namespace Graphics {
                 Geometry::Rectanglef r ={texc[0], texc[2]};
                 auto hr = location.Height / sz.Height;
 
-                Draw(image,
+                surfaces.emplace_back(image,
                     location.TopLeft(), location.TopRight(), location.BottomRight(), location.BottomLeft(),
-                    r.TopLeft(), r.TopRight(), {r.Right(), r.Y + r.Height*hr}, {r.X, r.Y + r.Height*hr},
-                    color);
+                    r.TopLeft(), r.TopRight(), Geometry::Pointf{r.Right(), r.Y + r.Height*hr}, Geometry::Pointf{r.X, r.Y + r.Height*hr},
+                    color*this->color, mode, false);
             }
         }
         else {
@@ -69,18 +69,20 @@ namespace Graphics {
 
         dotransformandclip();
 
+        
+
         bool isclipset = false;
         
         Geometry::Rectangle prevclip;
 
         if(clippingenabled) {
-            isclipset = glIsEnabled(GL_SCISSOR_TEST);
-            glEnable(GL_SCISSOR_TEST);
+            isclipset = GL::IsClipEnabled();
+            GL::SetClipEnabled(true);
             
             prevclip = cliprectangle;
             
             cliprectangle = {Clip.Left, (ScreenSize.Height-Clip.Top)-Clip.Height(), Clip.Width(), Clip.Height()};
-            glScissor(cliprectangle.X, cliprectangle.Y, cliprectangle.Width, cliprectangle.Height);
+            GL::SetClipRectangle(cliprectangle);
         }
 
         ActivateQuadVertices();
@@ -98,7 +100,7 @@ namespace Graphics {
                 switch(nextop->type) {
                 case Operation::NewMask:
                     mask.Use();
-                    glClearColor(1.0f, 0, 0, 0);
+                    GL::SetClearColor(1.0f, 0, 0, 0);
                     GL::Clear();
                     GL::SetDefaultClear();
                     mask.RenderToScreen();
@@ -115,7 +117,7 @@ namespace Graphics {
             }
 
             if(surface.GetDrawMode() == ToMask && current != ToMask) {
-                glBlendFuncSeparate(GL_DST_COLOR, GL_ZERO, GL_ONE, GL_ZERO);
+                GL::SetMaskBlending();
                 mask.Use();
             }
 
@@ -132,6 +134,7 @@ namespace Graphics {
                         .SetTint(surface.GetColor()*LayerColor)
                         .SetVertexCoords(surface.GetVertices(Transform))
                         .SetMask(mask.GetTexture())
+                        .SetClampUV(surface.ClampUV())
                     ;
             }
                 else {
@@ -156,6 +159,7 @@ namespace Graphics {
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
                             .SetMask(mask.GetTexture())
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                     else {
@@ -164,6 +168,7 @@ namespace Graphics {
                             .SetAlpha(surface.TextureID())
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                 }
@@ -175,6 +180,7 @@ namespace Graphics {
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
                             .SetMask(mask.GetTexture())
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                     else {
@@ -183,6 +189,7 @@ namespace Graphics {
                             .SetDiffuse(surface.TextureID())
                             .SetVertexCoords(surface.GetVertices(Transform))
                             .SetTextureCoords(tex)
+                            .SetClampUV(surface.ClampUV())
                         ;
                     }
                 }
@@ -196,6 +203,7 @@ namespace Graphics {
             GL::SetDefaultBlending();
             mask.RenderToScreen();
         }
+        
 
         for(auto &l : children) {
             l.Render();
@@ -203,10 +211,10 @@ namespace Graphics {
 
         if(clippingenabled) {
             if(!isclipset)
-                glDisable(GL_SCISSOR_TEST);
+                GL::SetClipEnabled(false);
             else {
                 cliprectangle = prevclip;
-                glScissor(cliprectangle.X, cliprectangle.Y, cliprectangle.Width, cliprectangle.Height);
+                GL::SetClipRectangle(cliprectangle);
             }
         }
 

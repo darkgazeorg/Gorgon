@@ -284,7 +284,7 @@ namespace Gorgon :: Audio {
 		
 		Log << "Starting audio loop";
 		
-		internal::audiothread = std::thread(&AudioLoop);
+		internal::StartAudioThread();
 		
 		struct sched_param sp = { 0 };
 		sp.sched_priority = 1;
