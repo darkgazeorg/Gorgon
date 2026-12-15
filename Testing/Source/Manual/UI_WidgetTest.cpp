@@ -1,4 +1,5 @@
-#include "Gorgon/Widgets/Dropdown.h"
+#include <Gorgon/Widgets/ColorPicker.h>
+#include <Gorgon/Widgets/Dropdown.h>
 #include "GraphicsHelper.h"
 
 #include <Gorgon/Widgets/Generator.h>
@@ -24,13 +25,23 @@ int main() {
 
     //auto &org = app.wind.CreateOrganizer<UI::Organizers::Flow>();
     Widgets::DropdownList<std::string> w;
+    Widgets::ColorPicker cp;
+    Widgets::ColorPicker cp2;
+    cp2.Alpha = true;
+    Widgets::ColorPlane pl;
 
     app.wind.Add(w);
-    w.Location.X = 50_perc;
+    app.wind.Add(cp);
+    app.wind.Add(cp2);
+    app.wind.Add(pl);
     
     w.List.Add("Hello");
     w.List.Add("World");
+
     w.Move(1, 1);
+    cp.Move(80_perc, 2);
+    cp2.Move(1, 3);
+    pl.Move(1, 4);
 
     app.wind.Run();
 

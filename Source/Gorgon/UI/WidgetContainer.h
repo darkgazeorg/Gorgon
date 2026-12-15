@@ -8,6 +8,8 @@
 
 namespace Gorgon {
 
+    class Window;
+
 namespace Widgets {
 
     class Label;
@@ -495,6 +497,11 @@ namespace UI {
         /// Returns the currently hovered widget. Returns nullptr if no widget is hovered.
         virtual Widget *GetHoveredWidget() const {
             return hovered;
+        }
+
+        /// Returns the parent window of this container, or nullptr if not attached to a window.
+        virtual Gorgon::Window *ParentWindow() const {
+            return nullptr;
         }
         
         /// Set the currently hovered widget. Setting it to nullptr is supported. A widget that is

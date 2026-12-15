@@ -1,4 +1,5 @@
 #include "ColorPicker.h"
+#include "../Input/Keyboard.h"
 
 
 namespace Gorgon :: Widgets {
@@ -6,10 +7,14 @@ namespace Gorgon :: Widgets {
     ColorPicker::ColorPicker(const UI::Template &temp) :
         Inputbox<Graphics::RGBAf>(temp, Graphics::Color::Black),
         plane(
+            *this,
              this->stack.GetTemplate(UI::ComponentTemplate::ListTag)  ? 
             *this->stack.GetTemplate(UI::ComponentTemplate::ListTag) :
              Registry::Active()[Registry::ColorPlane_Regular]
-        )
+        ),
+        backdrop([this]() {
+            Close();
+        })
     {
         stack.AddGenerator(UI::ComponentTemplate::ListTag, {}); 
         
@@ -26,8 +31,6 @@ namespace Gorgon :: Widgets {
             }
             
             if(tag == UI::ComponentTemplate::ButtonTag) {
-                Toggle();
-                
                 return;
             }
             
@@ -45,6 +48,9 @@ namespace Gorgon :: Widgets {
             if(tag == UI::ComponentTemplate::ButtonTag) {
                 if(AllowFocus())
                     Focus();
+
+                if(btn == Input::Mouse::Button::Left)
+                    Toggle();
                 
                 return;
             }
@@ -113,7 +119,11 @@ namespace Gorgon :: Widgets {
             plane.SetHeight(Pixels(std::min(defaultsize.Height, below)));
         }
         
-        int targetx = res.CoordinatesInExtender.X - (defaultsize.Width - GetCurrentWidth());
+        int targetx = res.CoordinatesInExtender.X;
+
+        if(targetx + plane.GetCurrentWidth() > res.TotalSize.Width) {
+            targetx = res.TotalSize.Width - plane.GetCurrentWidth();
+        }
         
         if(targetx < 0) {
             plane.SetWidth(Pixels(std::min(defaultsize.Width, res.TotalSize.Width - res.CoordinatesInExtender.X)));
@@ -135,6 +145,7 @@ namespace Gorgon :: Widgets {
         //plane.SetWidth(GetWidth());
         plane.SetFloating(true);
         plane = *this;
+        backdrop.Attach(res.Extender->GetLayer());
         res.Extender->Add(plane);
         
         stack.AddCondition(UI::ComponentCondition::Opened);
@@ -149,11 +160,39 @@ namespace Gorgon :: Widgets {
         stack.RemoveCondition(UI::ComponentCondition::Opened);
         stack.RemoveFrameEvent();
         plane.Remove();
+        backdrop.Detach();
     }
     
     void ColorPicker::checkfocus() {
-        if(!this->IsFocused())
+        if(backdrop.IsClosing() || !this->IsFocused())
             Close();
+    }
+
+    bool ColorPicker::KeyPressed(Input::Key key, float status) {
+        namespace Key = Input::Keyboard::Keycodes;
+
+        if(opened) {
+            if(key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down) {
+                if(status) {
+                    plane.ColorPlane::KeyPressed(key, status);
+                    if(*this != plane) {
+                        *this = plane;
+                        ChangedEvent(*this);
+                        if(autoselectall)
+                            SelectAll();
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            if(status && (key == Key::Enter || key == Key::Numpad_Enter || key == Key::Space || key == Key::Escape)) {
+                Close();
+                return true;
+            }
+        }
+
+        return Inputbox<Graphics::RGBAf>::KeyPressed(key, status);
     }
     
     constexpr ColorPicker::Density ColorPicker::Low;

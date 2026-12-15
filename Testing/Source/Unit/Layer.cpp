@@ -359,3 +359,68 @@ TEST_CASE("Input", "[Layer]") {
     REQUIRE(a == 4);
     
 }
+
+TEST_CASE("Mouse event propagation handles child removal", "[Layer]") {
+    class RemovingLayer : public Layer {
+    public:
+        std::function<bool()> OnEvent;
+
+        bool propagate_mouseevent(Input::Mouse::EventType, Geometry::Point, Input::Mouse::Button, float, MouseHandler &) override {
+            return OnEvent ? OnEvent() : false;
+        }
+    };
+
+    MouseHandler m;
+
+    SECTION("Removing multiple children during pass-through does not go out of bounds") {
+        Layer parent;
+        parent.Resize(100, 100);
+
+        RemovingLayer bottom, middle, top;
+        int bottom_called = 0, middle_called = 0, top_called = 0;
+
+        bottom.OnEvent = [&]() { bottom_called++; return true; };
+        middle.OnEvent = [&]() { middle_called++; return false; };
+        top.OnEvent = [&]() {
+            top_called++;
+            parent.Remove(top);
+            parent.Remove(middle);
+            return false;
+        };
+
+        parent.Add(bottom);
+        parent.Add(middle);
+        parent.Add(top);
+
+        Clip = parent.GetBounds();
+        Transform = Geometry::Transform3D();
+
+        REQUIRE(parent.propagate_mouseevent(Input::Mouse::EventType::Down, {10, 10}, Input::Mouse::Button::Left, 1, m));
+        REQUIRE(top_called == 1);
+        REQUIRE(middle_called == 0);
+        REQUIRE(bottom_called == 1);
+        REQUIRE(parent.Children.GetCount() == 1);
+    }
+
+    SECTION("Removing the only child stops iteration cleanly") {
+        Layer parent;
+        parent.Resize(100, 100);
+
+        RemovingLayer only;
+        int called = 0;
+        only.OnEvent = [&]() {
+            called++;
+            parent.Remove(only);
+            return false;
+        };
+
+        parent.Add(only);
+
+        Clip = parent.GetBounds();
+        Transform = Geometry::Transform3D();
+
+        REQUIRE_FALSE(parent.propagate_mouseevent(Input::Mouse::EventType::Down, {10, 10}, Input::Mouse::Button::Left, 1, m));
+        REQUIRE(called == 1);
+        REQUIRE(parent.Children.GetCount() == 0);
+    }
+}

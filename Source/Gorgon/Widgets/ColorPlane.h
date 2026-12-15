@@ -94,6 +94,30 @@ namespace Gorgon :: Widgets {
         /// Controls whether alpha channel will be displayed
         PROPERTY_REFRESH_VN(ColorPlane, Boolean, bool, Alpha, alpha);
         
+        /// Sentinel value indicating automatic spacing derived from the parent container.
+        static constexpr int AutomaticSpacing = -1;
+
+        /// Controls the spacing between colors in pixels. Set to AutomaticSpacing for automatic spacing.
+        PROPERTY_REFRESH_VN(ColorPlane, , int, Spacing, spacing);
+
+        /// Returns the (x, y) grid index of the currently selected color, where (0, 0) is the
+        /// first color and (1, 0) is the next. Returns (-1, -1) if the current color is not in
+        /// the plane.
+        Geometry::Point GetSelectionIndex() const;
+
+        /// Returns the color at the given (x, y) grid index. Returns Transparent if the index is
+        /// out of range.
+        ColorType GetColorAt(Geometry::Point index) const;
+
+        /// Returns the color at the given (x, y) grid index. Returns Transparent if the index is
+        /// out of range.
+        ColorType GetColorAt(int x, int y) const {
+            return GetColorAt({x, y});
+        }
+
+        /// Handles keyboard input for color selection and arrow-key navigation.
+        bool KeyPressed(Input::Key key, float status) override;
+
     private:
         Density lcdensity  = Medium;
         Density huedensity = Medium;
@@ -112,10 +136,15 @@ namespace Gorgon :: Widgets {
         Input::Layer     inputlayer;
         Graphics::Bitmap display;
         Graphics::Bitmap selection;
+
+        int spacing = AutomaticSpacing; ///< Spacing between colors in pixels, or AutomaticSpacing.
         
         ColorType color = Graphics::Color::Black;
     
     protected:
+        /// Returns the (columns, rows) dimensions of the color grid.
+        Geometry::Size getgridsize() const;
+
         virtual void resize(const Geometry::Size &size) override;
 
         void click(Geometry::Point location);
@@ -126,6 +155,16 @@ namespace Gorgon :: Widgets {
         
         Geometry::Size getinteriorsize() const {
             return getlayer().GetSize();
+        }
+
+        /// Refreshes the color plane layout after being added to a parent container.
+        void addedto(UI::WidgetContainer &parent) override {
+            ComponentStackWidget::addedto(parent);
+            Refresh();
+        }
+        
+        bool allowfocus() const override {
+            return !HasParent() || GetParent().CurrentFocusStrategy() == UI::WidgetContainer::AllowAll;
         }
 
         
