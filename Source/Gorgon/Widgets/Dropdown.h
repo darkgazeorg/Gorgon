@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../UI/ComponentStackWidget.h"
+#include "Gorgon/Input/Keyboard.h"
 #include "Registry.h"
 #include "Listbox.h"
 
@@ -65,6 +66,7 @@ namespace Gorgon :: Widgets {
         ListType list;
         bool opened = false;
         bool refresh = false;
+        bool dontclose = false;
         
     public:
         typename ListType::ListBase &List;
@@ -138,6 +140,10 @@ namespace Gorgon :: Widgets {
         
         /// Closes the list
         void Close() {
+            if(dontclose) {
+                dontclose = false;
+                return;
+            }
             if(!opened)
                 return;
             
@@ -168,10 +174,39 @@ namespace Gorgon :: Widgets {
         }
         
         bool KeyPressed (Input::Key key, float status) override {
-            if(status && key == Input::Keyboard::Keycodes::Space) {
+            namespace Key = Input::Keyboard::Keycodes;
+
+            if(status && (key == Key::Space || key == Key::Numpad_Enter || key == Key::Enter)) {
                 Toggle();
                 
                 return true;
+            }
+            else if(status && opened && key == Key::Escape) {
+                Close();
+                
+                return true;
+            }
+            else if(status && key == Key::Down) {
+                dontclose = true;
+                auto sel = List.GetSelectedIndex();
+
+                if(sel == -1 && List.GetCount() > 0) {
+                    List.SetSelectedIndex(0);
+                }
+                else if(sel < List.GetCount()-1) {
+                    List.SetSelectedIndex(sel+1);
+                }
+            }
+            else if(status && key == Key::Up) {
+                dontclose = true;
+                auto sel = List.GetSelectedIndex();
+
+                if(sel == -1 && List.GetCount() > 0) {
+                    List.SetSelectedIndex(List.GetCount()-1);
+                }
+                else if(sel > 0) {
+                    List.SetSelectedIndex(sel-1);
+                }
             }
             
             return false;
