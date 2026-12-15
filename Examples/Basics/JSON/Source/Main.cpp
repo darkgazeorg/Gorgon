@@ -42,6 +42,7 @@
 #include "Gorgon/Types.h"
 #ifdef GORGON_AUDIO_SUPPORT
 #include "Gorgon/Audio/Controllers.h"
+#include "Gorgon/Audio/Synth.h"
 #endif
 #include "Gorgon/Graphics/Animations.h"
 #include <Gorgon/EntryPoint.h>   // provides the int Main() entry point
@@ -634,16 +635,21 @@ int Main(const std::vector<std::string> &) {
     //  17. Generating a Sample WAV Audio File
     // =====================================================================
     // Just like we generated PNG files for the bitmap demos, we create a
-    // short WAV file containing a pure 440 Hz (A4) sine wave.  This is
-    // built from scratch using the Containers::Wave class.
+    // short WAV file containing a 440 Hz (A4) tone using Audio::Synth.
     std::cout << "\n=== 17. Generating sample WAV file ===" << std::endl;
     {
+#ifdef GORGON_AUDIO_SUPPORT
+        Gorgon::Audio::Synth synth;
+        synth.Parse("O4 A(1.0)");
+        auto sineWave = synth.Render(44100);
+#else
         const unsigned sampleRate = 44100;
         const unsigned numSamples = 44100; // 1 second
         Gorgon::Containers::Wave sineWave(numSamples, sampleRate, {Gorgon::Audio::Channel::Mono});
         for(unsigned i = 0; i < numSamples; i++) {
             sineWave(i, 0) = std::sin(2.0f * Gorgon::PI * 440.0f * i / sampleRate);
         }
+#endif
         sineWave.ExportWav("sine_440.wav");
         std::cout << "Exported sine_440.wav (" << sineWave.GetSize()
                   << " samples, " << sineWave.GetSampleRate() << " Hz)" << std::endl;

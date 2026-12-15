@@ -3,6 +3,7 @@
 #include <Gorgon/Audio/Controllers.h>
 #include <Gorgon/Audio/PositionalControllers.h>
 #include <Gorgon/Audio/Environment.h>
+#include <Gorgon/Audio/Synth.h>
 #include <Gorgon/Containers/Wave.h>
 #include <Gorgon/Multimedia/Wave.h>
 #include <Gorgon/CGI.h>
@@ -22,6 +23,7 @@
 #include <Gorgon/Widgets/Numberbox.h>
 #include <Gorgon/Widgets/Panel.h>
 #include <Gorgon/Widgets/Registry.h>
+#include <Gorgon/Widgets/Textbox.h>
 
 #include <algorithm>
 #include <cmath>
@@ -41,24 +43,23 @@ namespace {
         float duration = 2.f;
     };
 
-    void BuildSineWave(Multimedia::Wave &target, float frequency, unsigned rate) {
-        constexpr float duration = 2.0f;
-        constexpr float fade_sec = 0.01f;
-        unsigned long samples = static_cast<unsigned long>(duration * rate);
-        unsigned long fade_samples = static_cast<unsigned long>(fade_sec * rate);
-
-        Containers::Wave cw(samples, rate, {Audio::Channel::Mono});
-        for(unsigned long i = 0; i < samples; i++) {
-            float env = 1.f;
-            if(i < fade_samples)
-                env = float(i) / float(fade_samples);
-            else if(i + fade_samples > samples)
-                env = float(samples - i) / float(fade_samples);
-
-            double phase = 2.0 * PI * double(frequency) * double(i) / double(rate);
-            cw(i, 0) = env * float(std::sin(phase));
+    bool BuildSynthWave(Multimedia::Wave &target, const std::string &notes, unsigned rate, std::string &err) {
+        try {
+            Audio::Synth synth;
+            synth.Parse(notes);
+            auto cw = synth.Render(rate);
+            if(cw.GetSize() == 0) {
+                err = "GMM produced no audio.";
+                return false;
+            }
+            target.Assume(std::move(cw));
+            err.clear();
+            return true;
         }
-        target.Assume(std::move(cw));
+        catch(const std::exception &ex) {
+            err = ex.what();
+            return false;
+        }
     }
 
 }
@@ -76,13 +77,13 @@ int main() {
     mainPanel.AttachOrganizer(org);
     mainPanel.EnableScroll(false, false);
 
-    Widgets::Numberbox freqbox;
+    Widgets::Textbox   notesbox;
     Widgets::Numberbox volbox;
     Widgets::Button    playnonpos("Play Without Position");
-    Widgets::Label     statuslabel("Click anywhere on the map to play a 2s positional sine wave.");
+    Widgets::Label     statuslabel("Click anywhere on the map to play a positional synthesized sound.");
 
-    freqbox = 440.f;
-    volbox  = 0.5f;
+    notesbox = "T140 O4 C8 E8 G8 O5 C4";
+    volbox   = 0.5f;
 
     Widgets::Layerbox maplayerbox{Widgets::Registry::Layerbox_Regular};
     Graphics::Layer   mapgfx;
@@ -91,10 +92,10 @@ int main() {
     maplayerbox.GetLayer().Add(mapinput);
     maplayerbox.SetHeight(16_u);
 
-    org << 2.5_u << "Freq (Hz)" << 3.5_u << freqbox
-        << 2.5_u << "Volume"    << 3.0_u << volbox
-        << 7.5_u << playnonpos
-        << 9.0_u << "Click map for positional PlayOnce"
+    org << 2.5_u << "Notes"  << 8.0_u << notesbox
+        << 2.5_u << "Volume" << 3.0_u << volbox
+        << 6.0_u << playnonpos
+        << 6.0_u << "Click map for positional PlayOnce"
         << org.Break
         << 28 << maplayerbox
         << org.Break
@@ -108,15 +109,21 @@ int main() {
         ? Audio::Current.GetSampleRate()
         : 44100;
 
-    Multimedia::Wave sineWave;
-    float currentFreq = 440.f;
-    BuildSineWave(sineWave, currentFreq, rate);
+    Multimedia::Wave synthWave;
+    std::string currentNotes = notesbox.Get();
+    std::string synthErr;
+    BuildSynthWave(synthWave, currentNotes, rate, synthErr);
 
-    freqbox.ChangedEvent.Register([&] {
-        float f = std::clamp((float)freqbox, 50.f, 4000.f);
-        if(std::abs(f - currentFreq) > 0.5f) {
-            currentFreq = f;
-            BuildSineWave(sineWave, currentFreq, rate);
+    notesbox.ChangedEvent.Register([&] {
+        auto text = notesbox.Get();
+        if(text != currentNotes) {
+            if(BuildSynthWave(synthWave, text, rate, synthErr)) {
+                currentNotes = text;
+                statuslabel.Text = "Updated GMM notes (" + std::to_string(synthWave.GetLength()) + " s).";
+            }
+            else {
+                statuslabel.Text = "GMM parse error: " + synthErr;
+            }
         }
     });
 
@@ -136,12 +143,13 @@ int main() {
 
     playnonpos.ClickEvent.Register([&] {
         float vol = std::clamp((float)volbox, 0.f, 2.f);
-        Audio::PlayOnce(sineWave, vol);
-        pulses.push_back({{0.f, 0.f, 0.f}, false, 0.f, 2.f});
+        Audio::PlayOnce(synthWave, vol);
+        float dur = std::max(0.5f, synthWave.GetLength());
+        pulses.push_back({{0.f, 0.f, 0.f}, false, 0.f, dur});
 
         std::ostringstream ss;
         ss << std::fixed << std::setprecision(2)
-           << "Triggered non-positional PlayOnce (" << currentFreq << " Hz, vol " << vol << ")";
+           << "Triggered non-positional PlayOnce (\"" << currentNotes << "\", vol " << vol << ")";
         statuslabel.Text = ss.str();
     });
 
@@ -152,13 +160,14 @@ int main() {
         float vol = std::clamp((float)volbox, 0.f, 2.f);
 
         Geometry::Point3D loc{wx, wy, 0.f};
-        Audio::PlayOnce(sineWave, loc, vol);
-        pulses.push_back({loc, true, 0.f, 2.f});
+        Audio::PlayOnce(synthWave, loc, vol);
+        float dur = std::max(0.5f, synthWave.GetLength());
+        pulses.push_back({loc, true, 0.f, dur});
 
         std::ostringstream ss;
         ss << std::fixed << std::setprecision(2)
-           << "Triggered positional PlayOnce at (" << wx << ", " << wy << ", 0.00) m ("
-           << currentFreq << " Hz, vol " << vol << ")";
+           << "Triggered positional PlayOnce at (" << wx << ", " << wy << ", 0.00) m (\""
+           << currentNotes << "\", vol " << vol << ")";
         statuslabel.Text = ss.str();
     }));
 
