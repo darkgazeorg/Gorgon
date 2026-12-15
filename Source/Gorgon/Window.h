@@ -524,6 +524,8 @@ namespace Gorgon {
         virtual void resized() {}
 
         bool quiting = false;
+
+
     private:
         void createglcontext();
 
@@ -563,4 +565,5 @@ namespace Gorgon {
         const Graphics::RectangularAnimation *bganim = nullptr;
         bool ownbg = false;
     };
+    
 }

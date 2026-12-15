@@ -157,7 +157,7 @@ namespace Gorgon {
     void Window::mouse_up(Geometry::Point location, Input::Mouse::Button button) {
         pressed = pressed & ~button;
 
-        MousePreviewEvent(Input::Mouse::EventType::Down, button, location);
+        MousePreviewEvent(Input::Mouse::EventType::Up, button, location);
         
         Transform = {};
         Clip = bounds;
@@ -198,7 +198,7 @@ namespace Gorgon {
         Transform = {};
         Clip = bounds;
 
-        MousePreviewEvent(Input::Mouse::EventType::Down, button, location);
+        MousePreviewEvent(event, button, location);
 
         MouseHandler handler;
         Layer::propagate_mouseevent(event, location, button, amount, handler);
@@ -382,4 +382,5 @@ namespace Gorgon {
     void Window::UpdatePointer() {
         WindowManager::SetPointer(*this, Pointers.GetCurrentType());
     }
+
 }

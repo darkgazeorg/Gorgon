@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ColorPlane.h"
+#include "Common.h"
 #include "Inputbox.h"
 
 namespace Gorgon :: Widgets {
@@ -21,6 +22,10 @@ namespace Gorgon :: Widgets {
         { }
 
         explicit ColorPicker(const UI::Template &temp);
+
+        virtual ~ColorPicker() {
+            Close();
+        }
         
         /// Opens the color panel
         void Open();
@@ -34,6 +39,17 @@ namespace Gorgon :: Widgets {
         /// Returns whether the color plane is open
         bool IsOpened() const {
             return opened;
+        }
+
+        /// Sets whether click-away events pass through to underlying widgets.
+        /// When false (default), clicking outside the color plane consumes the mouse event.
+        void SetPassThrough(bool value) {
+            passthrough = value;
+        }
+
+        /// Returns whether click-away events pass through to underlying widgets.
+        bool GetPassThrough() const {
+            return passthrough;
         }
         
         /// Refreshes the contents of the color plane
@@ -98,12 +114,21 @@ namespace Gorgon :: Widgets {
         }
         
 
+        virtual bool removingfrom() override {
+            Close();
+
+            return Inputbox<Graphics::RGBAf>::removingfrom();
+        }
+
         void checkfocus();
         
         bool opened = false;
+        bool closing = false;
         bool reversed = false;
+        bool passthrough = false;
         Geometry::Size defaultsize = {0, 0};
         ColorPlane plane;
+        internal::ClickAwayLayer backdrop;
         
         ColorPlane::Density lcdensity  = Medium;
         ColorPlane::Density huedensity = Medium;

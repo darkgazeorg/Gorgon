@@ -9,7 +9,16 @@ namespace Gorgon :: Widgets {
              this->stack.GetTemplate(UI::ComponentTemplate::ListTag)  ? 
             *this->stack.GetTemplate(UI::ComponentTemplate::ListTag) :
              Registry::Active()[Registry::ColorPlane_Regular]
-        )
+        ),
+        backdrop([this]() {
+            if(passthrough) {
+                closing = true;
+                return false;
+            }
+
+            Close();
+            return true;
+        })
     {
         stack.AddGenerator(UI::ComponentTemplate::ListTag, {}); 
         
@@ -26,8 +35,6 @@ namespace Gorgon :: Widgets {
             }
             
             if(tag == UI::ComponentTemplate::ButtonTag) {
-                Toggle();
-                
                 return;
             }
             
@@ -45,6 +52,9 @@ namespace Gorgon :: Widgets {
             if(tag == UI::ComponentTemplate::ButtonTag) {
                 if(AllowFocus())
                     Focus();
+
+                if(btn == Input::Mouse::Button::Left)
+                    Toggle();
                 
                 return;
             }
@@ -95,6 +105,7 @@ namespace Gorgon :: Widgets {
             return;
         
         opened = true;
+        closing = false;
         
         int below = res.TotalSize.Height - res.CoordinatesInExtender.Y - GetCurrentHeight();
         int above = res.CoordinatesInExtender.Y;
@@ -135,6 +146,7 @@ namespace Gorgon :: Widgets {
         //plane.SetWidth(GetWidth());
         plane.SetFloating(true);
         plane = *this;
+        res.Extender->GetLayer().Add(backdrop);
         res.Extender->Add(plane);
         
         stack.AddCondition(UI::ComponentCondition::Opened);
@@ -146,13 +158,16 @@ namespace Gorgon :: Widgets {
             return;
         
         opened = false;
+        closing = false;
         stack.RemoveCondition(UI::ComponentCondition::Opened);
         stack.RemoveFrameEvent();
         plane.Remove();
+        if(backdrop.HasParent())
+            backdrop.GetParent().Remove(backdrop);
     }
     
     void ColorPicker::checkfocus() {
-        if(!this->IsFocused())
+        if(closing || !this->IsFocused())
             Close();
     }
     

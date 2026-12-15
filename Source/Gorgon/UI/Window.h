@@ -232,6 +232,10 @@ namespace Gorgon :: UI {
             Gorgon::Window::SetBackground(bg);
             autobg = false;
         }
+
+        virtual Gorgon::Window *ParentWindow() const override {
+            return const_cast<Window *>(this);
+        }
         
         TooltipManager Tooltips = TooltipManager{*this};
         

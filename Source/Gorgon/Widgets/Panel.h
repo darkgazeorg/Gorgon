@@ -203,6 +203,13 @@ namespace Gorgon :: Widgets {
 
         void Resize(const UI::UnitSize &size, std::pair<bool, bool> interiorsized);
 
+        virtual Gorgon::Window *ParentWindow() const override {
+            if(HasParent())
+                return GetParent().ParentWindow();
+            else
+                return nullptr;
+        }
+
         
     protected:
         virtual bool allowfocus() const override;
