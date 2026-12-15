@@ -1,11 +1,60 @@
 #pragma once
 
 #include "../UI/ComponentStackWidget.h"
+#include "../Layer.h"
+#include "Gorgon/Input/Mouse.h"
 #include "Gorgon/Input/Keyboard.h"
 #include "Registry.h"
 #include "Listbox.h"
 
+#include <functional>
+
 namespace Gorgon :: Widgets {
+
+    namespace internal {
+        class ClickAwayLayer : public Gorgon::Layer {
+        public:
+            explicit ClickAwayLayer(std::function<bool()> ondown) : ondown(std::move(ondown)) {}
+
+            virtual bool propagate_mouseevent(Input::Mouse::EventType event, Geometry::Point location, Input::Mouse::Button, float, MouseHandler &handlers) override {
+                if(event == Input::Mouse::EventType::Down) {
+                    dotransformandclip(true);
+                    auto curlocation = Transform * location;
+                    auto size = GetCalculatedSize();
+                    bool out =
+                        curlocation.X < 0 ||
+                        curlocation.Y < 0 ||
+                        curlocation.X >= size.Width ||
+                        curlocation.Y >= size.Height;
+                    reverttransformandclip();
+
+                    if(out)
+                        return false;
+
+                    if(ondown && ondown()) {
+                        handlers.Add(this);
+                        return true;
+                    }
+
+                    return false;
+                }
+                else if(
+                    event == Input::Mouse::EventType::Up ||
+                    event == Input::Mouse::EventType::MovePressed ||
+                    event == Input::Mouse::EventType::DownPressed ||
+                    event == Input::Mouse::EventType::Over ||
+                    event == Input::Mouse::EventType::Out
+                ) {
+                    return true;
+                }
+
+                return false;
+            }
+
+        private:
+            std::function<bool()> ondown;
+        };
+    }
     
     /**
      * This is the dropdown base for all dropdown lists, including ones that are
@@ -46,11 +95,21 @@ namespace Gorgon :: Widgets {
                  *this->stack.GetTemplate(UI::ComponentTemplate::ListTag) :
                  Registry::Active()[Registry::Listbox_Regular]
             ),
+            backdrop([this]() {
+                if(passthrough) {
+                    closing = true;
+                    return false;
+                }
+
+                dontclose = false;
+                Close();
+                return true;
+            }),
             List(list)
         { 
-            stack.SetClickEvent([this](auto, auto, auto) {
+            stack.SetMouseDownEvent([this](auto, auto, auto button) {
                 Focus();
-                Toggle();
+                if(button == Input::Mouse::Button::Left) Toggle();
             });
             list.SetOverscroll(0.5);
             defaultheight = list.GetCurrentHeight();
@@ -61,12 +120,19 @@ namespace Gorgon :: Widgets {
         {
             List.Add(std::forward<A_>(elms)...);
         }
+
+        virtual ~DropdownBase() {
+            Close();
+        }
         
     protected:
         ListType list;
+        internal::ClickAwayLayer backdrop;
         bool opened = false;
+        bool closing = false;
         bool refresh = false;
         bool dontclose = false;
+        bool passthrough = false;
         
     public:
         typename ListType::ListBase &List;
@@ -99,6 +165,7 @@ namespace Gorgon :: Widgets {
                 return;
             
             opened = true;
+            closing = false;
             
             int below = res.TotalSize.Height-res.CoordinatesInExtender.Y-GetCurrentHeight();
             int above = res.CoordinatesInExtender.Y;
@@ -127,6 +194,7 @@ namespace Gorgon :: Widgets {
             
             list.SetWidth(Pixels(GetCurrentWidth()));
             list.SetFloating(true);
+            res.Extender->GetLayer().Add(backdrop);
             res.Extender->Add(list);
             
             stack.AddCondition(UI::ComponentCondition::Opened);
@@ -148,9 +216,12 @@ namespace Gorgon :: Widgets {
                 return;
             
             opened = false;
+            closing = false;
             stack.RemoveCondition(UI::ComponentCondition::Opened);
             stack.RemoveFrameEvent();
             list.Remove();
+            if(backdrop.HasParent())
+                backdrop.GetParent().Remove(backdrop);
         }
         
         /// Toggles open/close state of the dropdown
@@ -164,6 +235,17 @@ namespace Gorgon :: Widgets {
         /// Returns whether the dropdown is opened
         bool IsOpened() const {
             return opened;
+        }
+
+        /// Sets whether click-away events pass through to underlying widgets.
+        /// When false (default), clicking outside the dropdown consumes the mouse event.
+        void SetPassThrough(bool value) {
+            passthrough = value;
+        }
+
+        /// Returns whether click-away events pass through to underlying widgets.
+        bool GetPassThrough() const {
+            return passthrough;
         }
         
         /// Retuns if the list will be opened above the dropdown instead of
@@ -232,10 +314,18 @@ namespace Gorgon :: Widgets {
                 Open();
             }
         }
+
+        virtual bool removingfrom() override {
+            Close();
+            
+            return ComponentStackWidget::removingfrom();
+        }
         
         void checkfocus() {
-            if(!this->IsFocused())
+            if(closing || !this->IsFocused()) {
+                dontclose = false;
                 Close();
+            }
         }
         
         bool reversed = false;
