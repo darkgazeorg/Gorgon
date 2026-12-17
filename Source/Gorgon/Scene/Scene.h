@@ -1,11 +1,12 @@
 #pragma once
 
+#include "Gorgon/UI/LayerAdapter.h"
 #include "SceneBase.h"
 #include "../Input/Shortcuts.h"
 
 #include "../Input/Layer.h"
 #include "../Graphics/Layer.h"
-#include "../Widgets/Panel.h"
+#include "../UI/LayerAdapter.h"
 
 namespace Gorgon {
 
@@ -19,6 +20,7 @@ namespace Gorgon {
 
         Scene(SceneManager &manager, SceneID id = NoSceneID);
 
+        virtual bool RequiresKeyInput() const override { return true; }
 
         /// Keyboard shortcut and action key manager scoped to this scene
         Input::Shortcuts Shortcuts;
@@ -29,6 +31,8 @@ namespace Gorgon {
         virtual void on_activate() override;
 
         virtual void on_deactivate() override;
+
+        virtual bool key_preview(Gorgon::Input::Key, float) override;
 
         /// Graphics layer that can be drawn on
         Gorgon::Graphics::Layer graphics;
@@ -42,7 +46,10 @@ namespace Gorgon {
         /// This panel covers the entire area of the window. You may place 
         /// your widgets on top of this panel. They will be displayed above
         /// drawing layer
-        Widgets::Panel ui;
+        UI::LayerAdapter ui;
+
+    private:
+        Layer uilayer;
     };
 
 

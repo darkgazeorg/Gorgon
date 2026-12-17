@@ -68,10 +68,17 @@ namespace Gorgon {
     
     EventToken SceneManager::init() {
         inputtoken = KeyEvent.Register([this](Input::Key key, float amount) {
-            if(active && active->RequiresKeyInput())
-                active->KeyEvent(key, amount);
+            if(active) {
+                if(active->key_preview(key, amount)) return true;
 
-            return true;
+                if(active->RequiresKeyInput()) {
+                    active->KeyEvent(key, amount);
+                    
+                    return true;
+                }
+            }
+
+            return false;
         });
         
         //run after ui events

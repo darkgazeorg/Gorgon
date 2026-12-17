@@ -54,7 +54,9 @@ namespace Gorgon {
             return id;
         }
 
-        /// Called when the scene receives a key
+        /// Called when the scene receives a key. Can be called from outside
+        /// however, when called from outside, the key will not be forwarded
+        /// to internal layer system.
         virtual void KeyEvent(Gorgon::Input::Key, float) { }
 
         /// Returns the parent SceneManager if attached, or nullptr
@@ -124,19 +126,27 @@ namespace Gorgon {
 
 
         /// This is intended to be used by different Scene types to manage their own
-        /// activation. To get informed about getting activated, use override activate
+        /// activation. To get informed about getting activated, override activate
         /// function instead.
         virtual void on_activate() { }
 
         /// This is intended to be used by different Scene types to manage their own
-        /// activation. To get informed about getting activated, use override deactivate
+        /// activation. To get informed about getting activated, override deactivate
         /// function instead.
         virtual void on_deactivate() { }
 
         /// This is intended to be used by different Scene types to manage their own
-        /// sizing. To get informed about getting activated, use override resize
+        /// sizing. To get informed about getting resized, override resize
         /// function instead.
         virtual void on_resize(const Geometry::Size &newsize) { }
+
+
+        /// This is intended to be used by different Scene types to manage their 
+        /// keyboard handling. To get informed about getting key events, override
+        /// KeyEvent instead. This will be called before regular KeyEvent is called
+        /// and if returns true, key will not be forwarded to KeyEvent.
+        virtual bool key_preview(Gorgon::Input::Key, float) { return false; }
+
 
     private:
 
