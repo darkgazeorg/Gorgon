@@ -38,18 +38,17 @@ namespace Gorgon {
         Gorgon::Graphics::Layer graphics;
 
         /// Mouse layer that can be used to receive mouse events.
-        /// If the mouseinput parameter of the constructor is
-        /// set to true, this layer will be attached, otherwise
-        /// it will not be functional.
         Gorgon::Input::Layer    mouse;
 
+    private:
+        Layer uilayer;
+
+    protected:
         /// This container covers the entire area of the window. You may place 
         /// your widgets on top of this container. They will be displayed above
         /// drawing layer
         UI::LayerAdapter ui;
 
-    private:
-        Layer uilayer;
     };
 
 

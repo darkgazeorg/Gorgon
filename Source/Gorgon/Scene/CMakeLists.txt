@@ -6,6 +6,7 @@ target_sources(Gorgon
         ../Scene.h
         SceneBase.h
         Scene.h
+        SimpleScene.h
         SceneManager.h
 )
 

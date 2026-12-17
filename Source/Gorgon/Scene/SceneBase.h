@@ -124,12 +124,12 @@ namespace Gorgon {
 
 
         /// This is intended to be used by different Scene types to manage their own
-        /// activation. To get informed about getting activated, override activate
+        /// activation mechanism. To get informed about getting activated, override activate
         /// function instead.
         virtual void on_activate() { }
 
         /// This is intended to be used by different Scene types to manage their own
-        /// activation. To get informed about getting activated, override deactivate
+        /// activation mechanism. To get informed about getting deactivated, override deactivate
         /// function instead.
         virtual void on_deactivate() { }
 

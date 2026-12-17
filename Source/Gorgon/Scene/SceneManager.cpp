@@ -18,10 +18,8 @@ namespace Gorgon {
         active = &scenes[scene];
         active->activate_scene();
 
-        if(active->RequiresKeyInput()) {
-            KeyEvent.Enable(inputtoken);
-            KeyEvent.MoveToTop(inputtoken);
-        }
+        KeyEvent.Enable(inputtoken);
+        KeyEvent.MoveToTop(inputtoken);
 
         ActivatedEvent(*active);
     }
@@ -38,7 +36,7 @@ namespace Gorgon {
 
 
     void SceneManager::ActivateKeyboard() {
-        if(active && active->RequiresKeyInput()) {
+        if(active) {
             KeyEvent.Enable(inputtoken);
             KeyEvent.MoveToTop(inputtoken);
         }
