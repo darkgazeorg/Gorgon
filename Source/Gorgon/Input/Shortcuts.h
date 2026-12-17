@@ -5,10 +5,11 @@
 #include "../Input.h"
 #include "../Input/Keyboard.h"
 #include "../Graphics/Color.h"
+#include "Gorgon/Scene/SceneBase.h"
 
 namespace Gorgon {
     class Window;
-    class Scene;
+    class SceneBase;
     namespace Devices :: RGB {
         class Context;
     }
@@ -64,7 +65,7 @@ namespace Gorgon :: Input {
         explicit Shortcuts(Window &window);
 
         /// Automatically attaches to the specified scene, registering for ActivatedEvent and DeactivatedEvent.
-        explicit Shortcuts(Scene &scene);
+        explicit Shortcuts(SceneBase &scene);
         ~Shortcuts();
 
         Shortcuts(const Shortcuts &) = delete;
@@ -78,7 +79,7 @@ namespace Gorgon :: Input {
         void AttachTo(Window &window);
 
         /// Attaches this shortcuts manager to the specified scene
-        void AttachTo(Scene &scene);
+        void AttachTo(SceneBase &scene);
 
         /// Detaches from any attached window or scene
         void Detach();

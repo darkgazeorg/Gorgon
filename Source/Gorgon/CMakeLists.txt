@@ -14,7 +14,6 @@ target_sources(Gorgon
         Main.h
         Progress.h
         Property.h
-        Scene.h
         SGuid.h
         Struct.h
         Threading.h
@@ -29,7 +28,6 @@ target_sources(Gorgon
         Layer.cpp
         Main.cpp
         SGuid.cpp
-        Scene.cpp
         String.cpp
         Window.cpp
 )
@@ -54,6 +52,7 @@ add_subdirectory(Multimedia)
 add_subdirectory(Network)
 add_subdirectory(OS)
 add_subdirectory(Resource)
+add_subdirectory(Scene)
 add_subdirectory(String)
 add_subdirectory(Time)
 add_subdirectory(Utils)

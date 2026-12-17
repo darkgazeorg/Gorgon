@@ -1,6 +1,7 @@
 #include "Shortcuts.h"
 #include "../Window.h"
-#include "../Scene.h"
+#include "../Scene/SceneBase.h"
+#include "../Scene/SceneManager.h"
 
 #ifdef GORGON_RGB_SUPPORT
 #include "../Devices/RGB.h"
@@ -35,7 +36,7 @@ namespace Gorgon :: Input {
         Window *attached_window = nullptr;
         EventToken window_token;
 
-        Scene *attached_scene = nullptr;
+        SceneBase *attached_scene = nullptr;
         EventToken scene_activate_token;
         EventToken scene_deactivate_token;
         Window *scene_window = nullptr;
@@ -140,7 +141,7 @@ namespace Gorgon :: Input {
         AttachTo(window);
     }
 
-    Shortcuts::Shortcuts(Scene &scene) : Shortcuts() {
+    Shortcuts::Shortcuts(SceneBase &scene) : Shortcuts() {
         AttachTo(scene);
     }
 
@@ -191,7 +192,7 @@ namespace Gorgon :: Input {
         });
     }
 
-    void Shortcuts::AttachTo(Scene &scene) {
+    void Shortcuts::AttachTo(SceneBase &scene) {
         Detach();
         impl->attached_scene = &scene;
 
@@ -200,7 +201,7 @@ namespace Gorgon :: Input {
         impl->syncRGB();
 #endif
 
-        auto onActivate = [p = impl.get()](Scene &s) {
+        auto onActivate = [p = impl.get()](SceneBase &s) {
             if(p->scene_window && p->scene_key_token != 0) {
                 p->scene_window->KeyPreviewEvent.Unregister(p->scene_key_token);
                 p->scene_key_token = 0;
@@ -217,7 +218,7 @@ namespace Gorgon :: Input {
 #endif
         };
 
-        auto onDeactivate = [p = impl.get()](Scene &) {
+        auto onDeactivate = [p = impl.get()](SceneBase &) {
             if(p->scene_window && p->scene_key_token != 0) {
                 p->scene_window->KeyPreviewEvent.Unregister(p->scene_key_token);
                 p->scene_key_token = 0;
