@@ -94,13 +94,17 @@ namespace Gorgon {
         /// Scene should perform its frame based operations in this
         /// function
         virtual void doframe(unsigned int delta) = 0;
+
+        /// Called after the window is resized.
+        virtual void resized(const Geometry::Size &newsize) { }
         
         /// This is called after doframe to perform rendering operation.
         /// It is possible to receive render without receiving doframe,
         /// thus they should not be co-dependent.
         virtual void render() = 0;
         
-        /// Changes the boundaries of the main layer
+        /// Changes the boundaries of the main layer. You do not need to
+        /// call this function directly. Layers are autosized by default.
         void setlayerbounds(const Geometry::Bounds &bounds) {
             main.SetBounds(bounds);
         }
@@ -125,9 +129,14 @@ namespace Gorgon {
         virtual void on_activate() { }
 
         /// This is intended to be used by different Scene types to manage their own
-        /// activation. To get informed about getting activated, use override activate
+        /// activation. To get informed about getting activated, use override deactivate
         /// function instead.
         virtual void on_deactivate() { }
+
+        /// This is intended to be used by different Scene types to manage their own
+        /// sizing. To get informed about getting activated, use override resize
+        /// function instead.
+        virtual void on_resize(const Geometry::Size &newsize) { }
 
     private:
 

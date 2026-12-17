@@ -179,6 +179,8 @@ namespace Gorgon {
     protected:
         EventToken init();
 
+        virtual void resized() override { if(active) active->resized(GetInteriorSize());  }
+
         Gorgon::Containers::Hashmap<SceneID, SceneBase> scenes;
         SceneBase *active = nullptr;
         EventToken inputtoken = init(); //to initialize token after window got constructed

@@ -1,24 +1,24 @@
 #include "Scene.h"
+#include "Gorgon/UI/Dimension.h"
 #include "SceneManager.h"
 
 namespace Gorgon {
 
-    Scene::Scene(SceneID id, bool mouseinput) : 
+    Scene::Scene(SceneID id) : 
         SceneBase(id), 
-        ui(Widgets::Registry::Panel_Blank), 
-        mouseinput(mouseinput) 
+        ui(Widgets::Registry::Panel_Blank)
     {
         main.Add(graphics);
 
         ui.EnableScroll(false, false);
-
-        if(mouseinput) {
+        ui.Resize(UI::Percent(100, 100));
+{
             main.Add(mouse);
         }
     }
 
-    Scene::Scene(SceneManager &manager, SceneID id, bool mouseinput) : 
-        Scene(id, mouseinput)
+    Scene::Scene(SceneManager &manager, SceneID id) : 
+        Scene(id)
     {
         this->parent = &manager;
     }
@@ -28,13 +28,8 @@ namespace Gorgon {
         SceneBase::on_activate();
 
         assert(parent != nullptr);
-        
-        parent->Add(ui);
-        ui.Resize(UI::Pixels(parent->GetInteriorSize()));
 
-        if(mouseinput) {
-            main.Add(mouse);
-        }
+        parent->Add(ui);
     }
 
     void Scene::on_deactivate() {

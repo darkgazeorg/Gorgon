@@ -9,12 +9,15 @@
 
 namespace Gorgon {
 
+    class SceneManager;
+
     class Scene : public SceneBase {
     public:
 
-        Scene(SceneID id = NoSceneID, bool mouseinput = true);
+        /// 
+        Scene(SceneID id = NoSceneID);
 
-        Scene(SceneManager &manager, SceneID id = NoSceneID, bool mouseinput = true);
+        Scene(SceneManager &manager, SceneID id = NoSceneID);
 
 
         /// Keyboard shortcut and action key manager scoped to this scene
@@ -40,9 +43,6 @@ namespace Gorgon {
         /// your widgets on top of this panel. They will be displayed above
         /// drawing layer
         Widgets::Panel ui;
-
-    private:
-        bool mouseinput = false;
     };
 
 
