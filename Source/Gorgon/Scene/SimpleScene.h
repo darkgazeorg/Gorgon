@@ -1,3 +1,5 @@
+#pragma once
+
 #include "SceneBase.h"
 #include "../Input/Layer.h"
 #include "../Graphics/Layer.h"
@@ -13,7 +15,7 @@ namespace Gorgon {
     class SimpleScene : public SceneBase {
     public:
         /// Constructor to setup a simple scene with no manager
-        SimpleScene(SceneID id = NoSceneID, bool mouseinput = true) : SceneBase(id) { 
+        explicit SimpleScene(SceneID id = NoSceneID, bool mouseinput = true) : SceneBase(id) { 
             main.Add(graphics);
 
             if(mouseinput) {
@@ -22,7 +24,7 @@ namespace Gorgon {
         }
 
         /// Construct the scene while assigning the manager.
-        SimpleScene(SceneManager &manager, SceneID id = NoSceneID, bool mouseinput = true) : SimpleScene(id, mouseinput) {
+        explicit SimpleScene(SceneManager &manager, SceneID id = NoSceneID, bool mouseinput = true) : SimpleScene(id, mouseinput) {
             this->parent = &manager;
         }
 

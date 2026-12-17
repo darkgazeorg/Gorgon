@@ -85,12 +85,10 @@ namespace Gorgon {
         virtual void first_activation() { }
         
         /// Called after every activation. first_activation will be called
-        /// before activate. **Always call the base class implementation at 
-        /// the start of your override.**
+        /// before activate.
         virtual void activate() { }
 
-        /// Called *before* deactivation. **Always call the base class implementation at 
-        /// the end of your override**.
+        /// Called *before* deactivation.
         virtual void deactivate() { }
 
         /// Scene should perform its frame based operations in this
@@ -136,9 +134,9 @@ namespace Gorgon {
         virtual void on_deactivate() { }
 
         /// This is intended to be used by different Scene types to manage their own
-        /// sizing. To get informed about getting resized, override resize
+        /// sizing. To get informed about getting resized, override resized
         /// function instead.
-        virtual void on_resize(const Geometry::Size &newsize) { }
+        virtual void on_resized(const Geometry::Size &newsize) { }
 
 
         /// This is intended to be used by different Scene types to manage their 

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Gorgon/UI/LayerAdapter.h"
 #include "SceneBase.h"
 #include "../Input/Shortcuts.h"
 
@@ -15,10 +14,11 @@ namespace Gorgon {
     class Scene : public SceneBase {
     public:
 
-        /// 
-        Scene(SceneID id = NoSceneID);
+        /// Constructor to setup a scene with no manager. The scene will not be able to be activated until it is assigned a manager.
+        explicit Scene(SceneID id = NoSceneID);
 
-        Scene(SceneManager &manager, SceneID id = NoSceneID);
+        /// Construct the scene while assigning the manager.
+        explicit Scene(SceneManager &manager, SceneID id = NoSceneID);
 
         virtual bool RequiresKeyInput() const override { return true; }
 
@@ -43,8 +43,8 @@ namespace Gorgon {
         /// it will not be functional.
         Gorgon::Input::Layer    mouse;
 
-        /// This panel covers the entire area of the window. You may place 
-        /// your widgets on top of this panel. They will be displayed above
+        /// This container covers the entire area of the window. You may place 
+        /// your widgets on top of this container. They will be displayed above
         /// drawing layer
         UI::LayerAdapter ui;
 

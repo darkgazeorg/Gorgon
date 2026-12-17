@@ -73,7 +73,7 @@ namespace Gorgon {
 
                 if(active->RequiresKeyInput()) {
                     active->KeyEvent(key, amount);
-                    
+
                     return true;
                 }
             }
@@ -91,5 +91,13 @@ namespace Gorgon {
 
         return inputtoken;
     }
-    
+
+    void SceneManager::resized() {
+        Window::resized();
+        if (active) {
+            auto size = GetInteriorSize();
+            active->on_resized(size);
+            active->resized(size);
+        }
+    }
 }

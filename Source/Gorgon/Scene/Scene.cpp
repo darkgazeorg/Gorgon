@@ -1,15 +1,18 @@
 #include "Scene.h"
+#include "Gorgon/Input/Shortcuts.h"
 #include "SceneManager.h"
+#include <cassert>
 
 namespace Gorgon {
 
     Scene::Scene(SceneID id) : 
-        SceneBase(id)
+        SceneBase(id),
+        Shortcuts(*this),
+        ui(uilayer)
     {
         main.Add(graphics);
         main.Add(mouse);
         main.Add(uilayer);
-        ui.SetLayer(uilayer);
     }
 
     Scene::Scene(SceneManager &manager, SceneID id) : 

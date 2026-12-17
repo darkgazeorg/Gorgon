@@ -5,7 +5,7 @@
 #include "../Input.h"
 #include "../Input/Keyboard.h"
 #include "../Graphics/Color.h"
-#include "Gorgon/Scene/SceneBase.h"
+#include "../Scene/SceneBase.h"
 
 namespace Gorgon {
     class Window;

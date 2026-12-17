@@ -129,9 +129,6 @@ namespace Gorgon {
             return scenes.end();
         }
 
-        
-        //TODO overload resize to resize panels of all scenes
-
         /// Creates a new scene using the given type and parameters.
         /// Scene class should always take parent layer first, then
         /// id and then the other parameters if they exists. When
@@ -179,7 +176,7 @@ namespace Gorgon {
     protected:
         EventToken init();
 
-        virtual void resized() override { if(active) active->resized(GetInteriorSize());  }
+        virtual void resized() override;
 
         Gorgon::Containers::Hashmap<SceneID, SceneBase> scenes;
         SceneBase *active = nullptr;
