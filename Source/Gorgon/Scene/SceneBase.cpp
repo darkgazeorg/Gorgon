@@ -1,7 +1,6 @@
 #include "SceneBase.h"
 #include "SceneManager.h"
 #include <algorithm>
-#include <cassert>
 
 namespace Gorgon {
     /**
@@ -51,8 +50,9 @@ namespace Gorgon {
     */
 
     void SceneBase::RegisterUnderlyingScene(SceneID id, bool render, bool resize) {
+        ASSERT(id != this->id, "Cannot register self as underlying scene");
         if(id == this->id)
-            throw std::runtime_error("Cannot register self as underlying scene");
+            return;
 
         if(HasUnderlyingScene(id)) {
             auto &us = GetUnderlyingScene(id);
@@ -154,7 +154,7 @@ namespace Gorgon {
                 }
 
                 bool duplicate = std::find(seen.begin(), seen.end(), it->id) != seen.end();
-                assert(!duplicate && "Recursive or duplicate underlying scene detected.");
+                ASSERT(!duplicate, "Recursive or duplicate underlying scene detected.");
                 if(duplicate) {
                     ++collector.back().cur;
                     continue;
