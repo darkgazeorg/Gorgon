@@ -483,7 +483,8 @@ namespace Gorgon :: UI {
         if(focused && focused->KeyPressed(key, state))
             return true;
 
-        if(CurrentFocusStrategy() == Strict)
+        auto strat = CurrentFocusStrategy();
+        if(strat == Strict || strat == SemiStrict)
             return false;
         
         if(handlestandard && state)

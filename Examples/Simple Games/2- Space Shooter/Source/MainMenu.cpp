@@ -1,9 +1,17 @@
 #include "MainMenu.h"
+#include "Gorgon/UI/WidgetContainer.h"
 #include "Scenes.h"          // For the GAME_SCENE constant
 #include "Game.h"
-
+#include "Assets/UI.h"
 
 void MainMenu::first_activation() {
+    // Load and prepare the background image for the main menu.
+    Assets::UI::Get().Load();
+    Assets::UI::Get().Prepare();
+
+    // Draw the background image into the scene's background.
+    Assets::UI::Get().GetBackground().DrawIn(background);
+
     // Set keyboard colors for W and S keys to indicate their function in the main menu.
 #ifdef GORGON_RGB_SUPPORT
     RGB.SetKeyColor(Gorgon::Input::Keyboard::Keycodes::W, Gorgon::Graphics::Color::Green);
@@ -12,7 +20,8 @@ void MainMenu::first_activation() {
 }
 
 MainMenu::MainMenu(Gorgon::SceneManager &parent, Gorgon::SceneID id) : 
-    Gorgon::Scene(parent, id),
+    // Create the scene with a transparent panel with no border or scrollbars.
+    Gorgon::UIScene(parent, id, Gorgon::Widgets::Registry::Panel_Blank),
     quit("Quit (S)"),  // Create a button with the label "Quit"
     start("Start (W)") // Create a button with the label "Start"
 {

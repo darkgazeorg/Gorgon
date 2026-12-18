@@ -64,7 +64,12 @@ namespace UI {
 
             /// Only the widget that will not work without input will receive
             /// focus. This includes input boxes. This will also disable tab
-            /// switching.
+            /// switching on regular containers, except child Widgets::Window
+            /// instances still allow AllowAll focus inside them.
+            SemiStrict,
+
+            /// Same as SemiStrict, but also blocks non-input focus inside
+            /// child Widgets::Window instances.
             Strict,
 
             /// No widget is allowed focus and this container will not handle

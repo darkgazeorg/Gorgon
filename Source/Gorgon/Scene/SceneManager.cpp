@@ -21,9 +21,7 @@ namespace Gorgon {
         active->activate_scene();
 
         KeyEvent.Enable(inputtoken);
-        KeyEvent.MoveToTop(inputtoken);
         CharacterEvent.Enable(chartoken);
-        CharacterEvent.MoveToTop(chartoken);
 
         ActivatedEvent(*active);
     }
@@ -35,6 +33,7 @@ namespace Gorgon {
 
         active = nullptr;
 
+        SetFocusStrategy(Strict);
         KeyEvent.Disable(inputtoken);
         CharacterEvent.Disable(chartoken);
     }

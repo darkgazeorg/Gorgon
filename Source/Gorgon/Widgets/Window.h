@@ -246,6 +246,13 @@ namespace Gorgon :: Widgets {
         
         virtual bool allowfocus() const override;
 
+        virtual FocusStrategy getparentfocusstrategy() const override {
+            auto s = Panel::getparentfocusstrategy();
+            if(s == SemiStrict)
+                return AllowAll;
+            return s;
+        }
+
         void updatescrollvisibility();
         
         void mouse_down(UI::ComponentTemplate::Tag tag, Geometry::Point location, Input::Mouse::Button button);

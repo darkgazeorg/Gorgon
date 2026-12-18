@@ -47,9 +47,6 @@ void Game::first_activation() {
     playerAssets.Load();
     playerAssets.Prepare();
 
-    Assets::UI::Get().Load();
-    Assets::UI::Get().Prepare();
-
     // Asteroids are shared across the whole game (hence the static helpers).
     Assets::Astroid::LoadAll();
     Assets::Astroid::PrepareAll();

@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "Gorgon/Scene/UIScene.h"
 #include <Gorgon/Scene.h>           // The base class for all scenes
 #include <Gorgon/Widgets/Button.h>  // The button widget we use for Start / Quit
 #include <Gorgon/Widgets/Window.h>
@@ -25,7 +26,7 @@ using namespace Gorgon::UI::literals;
 
 // MainMenu is a Scene - one of the "screens" the game can show.
 // The engine knows how to manage scenes (show, hide, switch between them).
-class MainMenu : public Gorgon::Scene {
+class MainMenu : public Gorgon::UIScene {
 public:
     // Constructor: sets up the buttons and wires them to their actions.
     // The parent SceneManager is needed so we can ask it to switch scenes,

@@ -223,8 +223,11 @@ namespace Gorgon { namespace Widgets { namespace internal {
                         Done();
                     }
 
-                    if(HasParent() && GetParent().CurrentFocusStrategy() == UI::WidgetContainer::Strict) {
-                        GetParent().RemoveFocus();
+                    if(HasParent()) {
+                        auto strat = GetParent().CurrentFocusStrategy();
+                        if(strat == UI::WidgetContainer::Strict || strat == UI::WidgetContainer::SemiStrict) {
+                            GetParent().RemoveFocus();
+                        }
                     }
                     
                     return blockenter;

@@ -48,7 +48,14 @@ namespace Gorgon {
 
         assert(parent != nullptr);
 
+        parent->SetFocusStrategy(ui.GetFocusStrategy());
         adapter.BoundsChanged();
+    }
+
+    void UIScene::SetFocusStrategy(UI::WidgetContainer::FocusStrategy strategy) {
+        ui.SetFocusStrategy(strategy);
+        if(IsActive() && parent)
+            parent->SetFocusStrategy(strategy);
     }
 
     void UIScene::on_deactivate() {

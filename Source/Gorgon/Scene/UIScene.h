@@ -60,9 +60,7 @@ namespace Gorgon {
         /// which allows all focusable widgets (including buttons) to receive focus.
         /// You can promote this function to public if you want to change the focus strategy
         /// from outside the scene.
-        void SetFocusStrategy(UI::WidgetContainer::FocusStrategy strategy) {
-            ui.SetFocusStrategy(strategy);
-        }
+        void SetFocusStrategy(UI::WidgetContainer::FocusStrategy strategy);
 
         /// Returns the focus strategy of the scene's UI panel.
         UI::WidgetContainer::FocusStrategy GetFocusStrategy() const {

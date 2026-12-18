@@ -50,6 +50,16 @@ namespace Gorgon :: UI {
         return dynamic_cast<Gorgon::Window *>(&base->GetTopLevel());
     }
 
+    WidgetContainer::FocusStrategy LayerAdapter::getparentfocusstrategy() const {
+        if(base) {
+            auto toplevel = dynamic_cast<Window *>(&base->GetTopLevel());
+            if(toplevel)
+                return toplevel->CurrentFocusStrategy();
+        }
+
+        return AllowAll;
+    }
+
     bool LayerAdapter::ResizeInterior(const UnitSize& size) {
         Geometry::Size s;
         if(base->HasParent()) {

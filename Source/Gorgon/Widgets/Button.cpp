@@ -23,8 +23,11 @@ namespace Gorgon :: Widgets {
                 if(allowfocus()) {
                     Focus();
                 }
-                else if(HasParent() && GetParent().CurrentFocusStrategy() == UI::WidgetContainer::Strict) {
-                    GetParent().RemoveFocus();
+                else if(HasParent()) {
+                    auto strat = GetParent().CurrentFocusStrategy();
+                    if(strat == UI::WidgetContainer::Strict || strat == UI::WidgetContainer::SemiStrict) {
+                        GetParent().RemoveFocus();
+                    }
                 }
                 
                 PressEvent();

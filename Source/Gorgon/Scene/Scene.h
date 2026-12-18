@@ -47,9 +47,7 @@ namespace Gorgon {
         /// Changes the focus strategy of the scene's UI container. Default is Strict, which allows 
         /// only widgets that strictly require input to function can receive focus (such as inputbox).
         /// You can promote this function to public if you want to change the focus strategy from outside the scene.
-        void SetFocusStrategy(UI::WidgetContainer::FocusStrategy strategy) {
-            ui.SetFocusStrategy(strategy);
-        }
+        void SetFocusStrategy(UI::WidgetContainer::FocusStrategy strategy);
 
         /// Returns the focus strategy of the scene's UI container.
         UI::WidgetContainer::FocusStrategy GetFocusStrategy() const {

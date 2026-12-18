@@ -112,6 +112,8 @@ namespace Gorgon :: UI {
                 focushandler();
         }
 
+        virtual FocusStrategy getparentfocusstrategy() const override;
+
         std::function<void()> focushandler;
         
         Layer *base = nullptr;
