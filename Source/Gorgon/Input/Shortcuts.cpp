@@ -39,7 +39,6 @@ namespace Gorgon :: Input {
         SceneBase *attached_scene = nullptr;
         EventToken scene_activate_token;
         EventToken scene_deactivate_token;
-        Window *scene_window = nullptr;
         EventToken scene_key_token;
 
 #ifdef GORGON_RGB_SUPPORT
@@ -64,14 +63,14 @@ namespace Gorgon :: Input {
                 bindings.push_back(b);
             }
 
-            bool active = enabled && (attached_window != nullptr || (attached_scene != nullptr && scene_window != nullptr));
+            bool active = enabled && (attached_window != nullptr || (attached_scene != nullptr && attached_scene->IsActive()));
             Devices::RGB::internal::updateShortcutOverlayBindings(
                 overlay, current_governor, highlight_mode, modifier_key_color, active, std::move(bindings));
         }
 #endif
 
-        void handleKey(Key key, float state) {
-            if(!enabled) return;
+        bool handleKey(Key key, float state) {
+            if(!enabled) return false;
 
             auto cur_mod = Input::Keyboard::CurrentModifier;
 
@@ -90,13 +89,16 @@ namespace Gorgon :: Input {
                 if(it != shortcuts.end() && it->second.callback) {
                     auto cb = it->second.callback;
                     cb(key, Input::Keyboard::CurrentModifier);
+                    return true;
                 }
             }
+
+            return false;
         }
 
         void detachWindow() {
             if(attached_window && window_token != 0) {
-                attached_window->KeyPreviewEvent.Unregister(window_token);
+                attached_window->KeyEvent.Unregister(window_token);
                 window_token = 0;
             }
             attached_window = nullptr;
@@ -112,11 +114,10 @@ namespace Gorgon :: Input {
                     attached_scene->DeactivatedEvent.Unregister(scene_deactivate_token);
                     scene_deactivate_token = 0;
                 }
-                if(scene_window && scene_key_token != 0) {
-                    scene_window->KeyPreviewEvent.Unregister(scene_key_token);
+                if(scene_key_token != 0) {
+                    attached_scene->shortcut_event.Unregister(scene_key_token);
                     scene_key_token = 0;
                 }
-                scene_window = nullptr;
                 attached_scene = nullptr;
             }
         }
@@ -187,9 +188,10 @@ namespace Gorgon :: Input {
         impl->syncRGB();
 #endif
 
-        impl->window_token = window.KeyPreviewEvent.Register([p = impl.get()](Key key, float state) {
-            p->handleKey(key, state);
+        impl->window_token = window.KeyEvent.Register([p = impl.get()](Key key, float state) {
+            return p->handleKey(key, state);
         });
+        window.KeyEvent.MoveToBottom(impl->window_token);
     }
 
     void Shortcuts::AttachTo(SceneBase &scene) {
@@ -201,46 +203,18 @@ namespace Gorgon :: Input {
         impl->syncRGB();
 #endif
 
-        auto onActivate = [p = impl.get()](SceneBase &s) {
-            if(p->scene_window && p->scene_key_token != 0) {
-                p->scene_window->KeyPreviewEvent.Unregister(p->scene_key_token);
-                p->scene_key_token = 0;
-                p->scene_window = nullptr;
-            }
-            if(s.GetManager()) {
-                p->scene_window = s.GetManager();
-                p->scene_key_token = p->scene_window->KeyPreviewEvent.Register([p](Key key, float state) {
-                    p->handleKey(key, state);
-                });
-            }
+        impl->scene_key_token = scene.shortcut_event.Register([p = impl.get()](Key key, float state) {
+            return p->handleKey(key, state);
+        });
+
 #ifdef GORGON_RGB_SUPPORT
+        auto onStateChange = [p = impl.get()](SceneBase &) {
             p->syncRGB();
-#endif
         };
 
-        auto onDeactivate = [p = impl.get()](SceneBase &) {
-            if(p->scene_window && p->scene_key_token != 0) {
-                p->scene_window->KeyPreviewEvent.Unregister(p->scene_key_token);
-                p->scene_key_token = 0;
-                p->scene_window = nullptr;
-            }
-#ifdef GORGON_RGB_SUPPORT
-            p->syncRGB();
+        impl->scene_activate_token = scene.ActivatedEvent.Register(onStateChange);
+        impl->scene_deactivate_token = scene.DeactivatedEvent.Register(onStateChange);
 #endif
-        };
-
-        impl->scene_activate_token = scene.ActivatedEvent.Register(onActivate);
-        impl->scene_deactivate_token = scene.DeactivatedEvent.Register(onDeactivate);
-
-        if(&Gorgon::Animation::Governor::Active() == &scene && scene.GetManager()) {
-            impl->scene_window = scene.GetManager();
-            impl->scene_key_token = impl->scene_window->KeyPreviewEvent.Register([p = impl.get()](Key key, float state) {
-                p->handleKey(key, state);
-            });
-#ifdef GORGON_RGB_SUPPORT
-            impl->syncRGB();
-#endif
-        }
     }
 
     void Shortcuts::Detach() {
@@ -257,8 +231,8 @@ namespace Gorgon :: Input {
         return impl->attached_window != nullptr || impl->attached_scene != nullptr;
     }
 
-    void Shortcuts::HandleKey(Key key, float state) {
-        impl->handleKey(key, state);
+    bool Shortcuts::HandleKey(Key key, float state) {
+        return impl->handleKey(key, state);
     }
 
     void Shortcuts::SetEnabled(bool enabled) {
@@ -266,7 +240,7 @@ namespace Gorgon :: Input {
 #ifdef GORGON_RGB_SUPPORT
         if(impl->overlay) {
             bool active = enabled && (impl->attached_window != nullptr ||
-                                      (impl->attached_scene != nullptr && impl->scene_window != nullptr));
+                                      (impl->attached_scene != nullptr && impl->attached_scene->IsActive()));
             Devices::RGB::internal::setShortcutOverlayActive(impl->overlay, active);
         }
 #endif

@@ -404,3 +404,109 @@ TEST_CASE("Underlying scene cycle detection (#53)", "[Scene]") {
 	b.AddUnderlying(SCENE_1);
 	REQUIRE_THROWS_AS(manager.SwitchScene(SCENE_1), Utils::AssertationException);
 }
+
+TEST_CASE("Shortcuts dispatch, scene switching, and UI priority", "[Scene]") {
+	EnsureInitialized();
+	SceneManager manager({300, 240}, "Manager");
+
+	class ToggleScene : public Scene {
+	public:
+		ToggleScene(SceneManager &parent, SceneID id, SceneID target) :
+			Scene(parent, id), target(target)
+		{
+			Shortcuts.Set(Input::Keyboard::Keycodes::Escape, [this]() {
+				escCount++;
+				this->parent->SwitchScene(this->target);
+			});
+
+			Shortcuts.Set(Input::Keyboard::Keycodes::Backspace, [this]() {
+				backspaceShortcutCount++;
+			});
+
+			input.Resize({150, 30});
+			ui.Add(input);
+		}
+
+		bool RequiresKeyInput() const override { return true; }
+		void ClearFocus() { ui.RemoveFocus(); }
+
+		Widgets::Textbox input;
+		int escCount = 0;
+		int backspaceShortcutCount = 0;
+		int keyEventCount = 0;
+		SceneID target;
+
+	protected:
+		void doframe(unsigned int) override { }
+		void render() override { }
+		void keyevent(Input::Key, float) override {
+			keyEventCount++;
+		}
+	};
+
+	auto &s1 = manager.NewScene<ToggleScene>(SCENE_1, SCENE_2);
+	auto &s2 = manager.NewScene<ToggleScene>(SCENE_2, SCENE_1);
+
+	Input::Keyboard::CurrentModifier = Input::Keyboard::Modifier::None;
+	manager.SwitchScene(SCENE_1);
+
+	// Pressing Escape switches SCENE_1 -> SCENE_2 exactly once (no infinite loop / double-firing)
+	manager.KeyEvent(Input::Keyboard::Keycodes::Escape, 1.0f);
+	REQUIRE(manager.GetActiveScene().GetID() == SCENE_2);
+	REQUIRE(s1.escCount == 1);
+	REQUIRE(s2.escCount == 0);
+	REQUIRE(s1.keyEventCount == 0); // shortcut consumed the key before keyevent()
+
+	// Pressing Escape again switches SCENE_2 -> SCENE_1 exactly once
+	manager.KeyEvent(Input::Keyboard::Keycodes::Escape, 1.0f);
+	REQUIRE(manager.GetActiveScene().GetID() == SCENE_1);
+	REQUIRE(s1.escCount == 1);
+	REQUIRE(s2.escCount == 1);
+	REQUIRE(s2.keyEventCount == 0);
+
+	// Focused UI widget (Textbox) consumes Backspace before scene Shortcuts sees it
+	s1.input.Focus();
+	REQUIRE(s1.input.IsFocused());
+	manager.KeyEvent(Input::Keyboard::Keycodes::Backspace, 1.0f);
+	REQUIRE(s1.backspaceShortcutCount == 0);
+	REQUIRE(s1.keyEventCount == 0);
+
+	// Unfocused: Backspace reaches scene Shortcuts and is consumed before keyevent()
+	s1.ClearFocus();
+	REQUIRE_FALSE(s1.input.IsFocused());
+	manager.KeyEvent(Input::Keyboard::Keycodes::Backspace, 1.0f);
+	REQUIRE(s1.backspaceShortcutCount == 1);
+	REQUIRE(s1.keyEventCount == 0);
+
+	// Unbound key reaches Scene::keyevent()
+	manager.KeyEvent(Input::Keyboard::Keycodes::A, 1.0f);
+	REQUIRE(s1.keyEventCount == 1);
+
+	// Window-attached Shortcuts runs as the last KeyEvent handler
+	Window win({200, 200}, "WinShortcutOrder");
+	int earlyCount = 0;
+	int shortcutCount = 0;
+	bool blockKey = true;
+
+	win.KeyEvent.Register([&](Input::Key k, float state) {
+		if(k == Input::Keyboard::Keycodes::F1 && state > 0.0f) {
+			earlyCount++;
+			return blockKey;
+		}
+		return false;
+	});
+
+	Input::Shortcuts winShortcuts(win);
+	winShortcuts.Set(Input::Keyboard::Keycodes::F1, [&]() {
+		shortcutCount++;
+	});
+
+	win.KeyEvent(Input::Keyboard::Keycodes::F1, 1.0f);
+	REQUIRE(earlyCount == 1);
+	REQUIRE(shortcutCount == 0);
+
+	blockKey = false;
+	win.KeyEvent(Input::Keyboard::Keycodes::F1, 1.0f);
+	REQUIRE(earlyCount == 2);
+	REQUIRE(shortcutCount == 1);
+}

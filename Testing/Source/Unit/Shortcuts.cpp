@@ -283,9 +283,10 @@ TEST_CASE("Window and Scene Scoping", "[Shortcuts]") {
             preview_broadcast_count++;
     });
 
-    // Simulate key preview on manager
+    // Simulate key preview and key event on manager
     Keyboard::CurrentModifier = Keyboard::Modifier::Ctrl;
     manager.KeyPreviewEvent(Keycodes::S, 1.0f);
+    manager.KeyEvent(Keycodes::S, 1.0f);
     REQUIRE(window_action_count == 1);
     REQUIRE(preview_broadcast_count == 1);
 
@@ -296,19 +297,19 @@ TEST_CASE("Window and Scene Scoping", "[Shortcuts]") {
 
     // Fire Key::P before scene is activated -> scene shortcut should NOT fire
     Keyboard::CurrentModifier = Keyboard::Modifier::None;
-    manager.KeyPreviewEvent(Keycodes::P, 1.0f);
+    manager.KeyEvent(Keycodes::P, 1.0f);
     REQUIRE(scene.scene_action_count == 0);
 
     // Activate the scene
     manager.SwitchScene(1);
 
     // Fire Key::P while scene is active -> scene shortcut SHOULD fire!
-    manager.KeyPreviewEvent(Keycodes::P, 1.0f);
+    manager.KeyEvent(Keycodes::P, 1.0f);
     REQUIRE(scene.scene_action_count == 1);
 
     // Window-level shortcut should also still fire while scene is active
     Keyboard::CurrentModifier = Keyboard::Modifier::Ctrl;
-    manager.KeyPreviewEvent(Keycodes::S, 1.0f);
+    manager.KeyEvent(Keycodes::S, 1.0f);
     REQUIRE(window_action_count == 2);
 
     // Deactivate the scene
@@ -316,7 +317,7 @@ TEST_CASE("Window and Scene Scoping", "[Shortcuts]") {
 
     // Fire Key::P after deactivation -> scene shortcut should NOT fire!
     Keyboard::CurrentModifier = Keyboard::Modifier::None;
-    manager.KeyPreviewEvent(Keycodes::P, 1.0f);
+    manager.KeyEvent(Keycodes::P, 1.0f);
     REQUIRE(scene.scene_action_count == 1); // Still 1
 
     Keyboard::CurrentModifier = Keyboard::Modifier::None;

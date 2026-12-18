@@ -97,11 +97,10 @@ namespace Gorgon {
         other.Shortcuts.Detach();
 
         KeyPreviewEvent.Swap(other.KeyPreviewEvent);
+        KeyEvent.Swap(other.KeyEvent);
         Shortcuts.Swap(other.Shortcuts);
         if(other_shortcuts_attached) Shortcuts.AttachTo(*this);
         if(this_shortcuts_attached) other.Shortcuts.AttachTo(other);
-
-        KeyEvent.Swap(other.KeyEvent);
 
         CharacterEvent.Swap(other.CharacterEvent);
 

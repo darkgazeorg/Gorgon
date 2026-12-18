@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Event.h"
+#include "../ConsumableEvent.h"
 #include "../Layer.h"
 #include "../Animation.h"
 #include "../Input/MouseBlocker.h"
@@ -217,6 +218,7 @@ namespace Gorgon {
 
         std::vector<Layer *> added_layers;
         Input::Mouse::Blocker mouseblocker;
+        ConsumableEvent<SceneBase, Input::Key, float> shortcut_event{*this};
     };
 
 }

@@ -268,6 +268,10 @@ namespace Gorgon {
         if (key_preview(key, pressed)) {
             return true;
         }
+
+        if (shortcut_event(key, pressed)) {
+            return true;
+        }
         
         if(RequiresKeyInput()) {
             keyevent(key, pressed);
