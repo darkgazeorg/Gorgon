@@ -7,6 +7,7 @@ target_sources(Gorgon
         SceneBase.h
         Scene.h
         SimpleScene.h
+        UIScene.h
         SceneManager.h
 )
 
@@ -14,5 +15,6 @@ target_sources(Gorgon
     PRIVATE
         SceneBase.cpp
         Scene.cpp
+        UIScene.cpp
         SceneManager.cpp
 )

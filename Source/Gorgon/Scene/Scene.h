@@ -11,6 +11,11 @@ namespace Gorgon {
 
     class SceneManager;
 
+    /**
+    * This an scene base class that can be used in many different scenarios. It has a graphics layer, a mouse layer and a UI layer,
+    * as well as a keyboard shortcuts manager. It is designed to be overridden to implement the scene's behavior. You can use SimpleScene
+    * if you don't need the UI layer and UIScene if you want to use the scene for only UI purposes.
+    */
     class Scene : public SceneBase {
     public:
 

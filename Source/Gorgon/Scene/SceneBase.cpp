@@ -32,6 +32,10 @@ namespace Gorgon {
     *   (Shortcuts). Unhandled mouse events over transparent UI areas propagate down to the scene's mouse layer.
     * - SimpleScene: Lightweight scene deriving from SceneBase with graphics and optional mouse input, excluding
     *   UI and shortcut overhead.
+    * - UIScene: UI-focused scene deriving from SceneBase with a background graphics layer (background),
+    *   a fullscreen Widgets::Panel (ui, with customizable panel template and AllowAll focus strategy by
+    *   default), and Input::Shortcuts (Shortcuts), without a separate mouse layer, and with default empty
+    *   doframe/render implementations.
     *
     * A scene can use SceneBase::parent (or GetManager()) to access its manager. If your workflow includes running
     * scenes without a manager, check whether parent is nullptr. Once a scene is deactivated, its layers are
