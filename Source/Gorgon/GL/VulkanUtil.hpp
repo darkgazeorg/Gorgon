@@ -847,7 +847,9 @@ namespace VulkanAbstraction {
             pipelineInfo.pStages = __States.pStages;
             pipelineInfo.pVertexInputState = &__States.VertexInputState;
             pipelineInfo.pInputAssemblyState = &__States.InputAssemblyState;
-            pipelineInfo.pTessellationState = &__States.TessellationState;
+            pipelineInfo.pTessellationState = (__States.TessellationState.sType == VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO)
+                ? &__States.TessellationState
+                : nullptr;
             pipelineInfo.pViewportState = &__States.ViewportState;
             pipelineInfo.pRasterizationState = &__States.RasterizationState;
             pipelineInfo.pMultisampleState = &__States.MultisampleState;

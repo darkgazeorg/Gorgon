@@ -1,4 +1,11 @@
 
+# Remove stale in-source generated shader files so the compiler always picks up
+# the ones generated in CMAKE_CURRENT_BINARY_DIR for the active backend.
+file(REMOVE
+    "${CMAKE_CURRENT_SOURCE_DIR}/ShaderSrc.strings.gen"
+    "${CMAKE_CURRENT_SOURCE_DIR}/MaskedShaderSrc.strings.gen"
+)
+
 if(GORGON_GL_VULKAN)
     target_embed_spirv(Gorgon ShaderSrc.strings.gen
         "Shaders/Vulkan/Simple_V.glsl"
