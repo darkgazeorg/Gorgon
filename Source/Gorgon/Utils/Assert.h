@@ -57,7 +57,7 @@ namespace Gorgon :: Utils {
 		}
 		
 		
-		~CrashHandler() {
+		~CrashHandler() noexcept(false) {
 			auto console = Utils::StdConsole();
 			console.SetColor(console.Red);
 			console.SetBold();

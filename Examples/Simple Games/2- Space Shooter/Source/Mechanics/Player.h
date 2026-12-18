@@ -31,7 +31,7 @@ public:
     // ensures movement speed is the same at any frame rate.
     void DoFrame(unsigned delta);
 
-    // These four methods are called from the KeyEvent handler in Game.cpp.
+    // These four methods are called from the keyevent handler in Game.cpp.
     // "state" is true when the key is pressed and false when released.
     // We keep one bool per direction instead of one combined variable so the
     // player can move diagonally by holding two keys simultaneously.

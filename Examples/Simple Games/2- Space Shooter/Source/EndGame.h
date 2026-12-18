@@ -119,13 +119,6 @@ protected:
         return true;
     }
 
-    // Any key press (state > 0 means the key just went down) returns the
-    // player to the main menu.  We use "state" rather than checking for a
-    // specific key so the player can press anything intuitively.
-    virtual void KeyEvent(Gorgon::Input::Key, float state) override {
-        if(state) parent->SwitchScene(MAIN_MENU);
-    }
-
 
 private:
     // The player's final score set by the gameplay scene before switching here.
@@ -135,4 +128,11 @@ private:
     // static so it is shared across all (hypothetical) instances and accessible
     // from anywhere via GetCurrent().
     static EndGame *current;
+
+    // Any key press (state > 0 means the key just went down) returns the
+    // player to the main menu.  We use "state" rather than checking for a
+    // specific key so the player can press anything intuitively.
+    virtual void keyevent(Gorgon::Input::Key, float state) override {
+        if(state) parent->SwitchScene(MAIN_MENU);
+    }
 };

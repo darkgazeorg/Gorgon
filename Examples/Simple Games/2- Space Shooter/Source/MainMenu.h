@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "Gorgon/Scene/UIScene.h"
 #include <Gorgon/Scene.h>           // The base class for all scenes
 #include <Gorgon/Widgets/Button.h>  // The button widget we use for Start / Quit
 #include <Gorgon/Widgets/Window.h>
@@ -25,12 +26,12 @@ using namespace Gorgon::UI::literals;
 
 // MainMenu is a Scene - one of the "screens" the game can show.
 // The engine knows how to manage scenes (show, hide, switch between them).
-class MainMenu : public Gorgon::Scene {
+class MainMenu : public Gorgon::UIScene {
 public:
     // Constructor: sets up the buttons and wires them to their actions.
     // The parent SceneManager is needed so we can ask it to switch scenes,
     // and the id is the unique number this scene is registered under.
-  MainMenu(Gorgon::SceneManager &parent, Gorgon::SceneID id);
+    MainMenu(Gorgon::SceneManager &parent, Gorgon::SceneID id);
 
 protected:
 
@@ -57,7 +58,7 @@ protected:
 
     // We receive keyboard events here but do not act on any specific key in
     // the main menu, so the body is empty.
-	virtual void KeyEvent(Gorgon::Input::Key, float) override;
+	virtual void keyevent(Gorgon::Input::Key, float) override;
 
     // Hides the settings pop-up, tells the Game scene to reset itself
     // at the chosen difficulty level, then switches to the gameplay scene.

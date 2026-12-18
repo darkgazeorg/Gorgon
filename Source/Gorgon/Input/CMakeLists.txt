@@ -10,6 +10,7 @@ target_sources(Gorgon
 		Layer.h
 		Mouse.h
 		Shortcuts.h
+		MouseBlocker.h
 )
 
 target_sources(Gorgon

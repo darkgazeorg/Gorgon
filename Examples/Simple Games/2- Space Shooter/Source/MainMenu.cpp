@@ -1,9 +1,17 @@
 #include "MainMenu.h"
+#include "Gorgon/UI/WidgetContainer.h"
 #include "Scenes.h"          // For the GAME_SCENE constant
 #include "Game.h"
-
+#include "Assets/UI.h"
 
 void MainMenu::first_activation() {
+    // Load and prepare the background image for the main menu.
+    Assets::UI::Get().Load();
+    Assets::UI::Get().Prepare();
+
+    // Draw the background image into the scene's background.
+    Assets::UI::Get().GetBackground().DrawIn(background);
+
     // Set keyboard colors for W and S keys to indicate their function in the main menu.
 #ifdef GORGON_RGB_SUPPORT
     RGB.SetKeyColor(Gorgon::Input::Keyboard::Keycodes::W, Gorgon::Graphics::Color::Green);
@@ -12,7 +20,8 @@ void MainMenu::first_activation() {
 }
 
 MainMenu::MainMenu(Gorgon::SceneManager &parent, Gorgon::SceneID id) : 
-    Gorgon::Scene(parent, id),
+    // Create the scene with a transparent panel with no border or scrollbars.
+    Gorgon::UIScene(parent, id, Gorgon::Widgets::Registry::Panel_Blank),
     quit("Quit (S)"),  // Create a button with the label "Quit"
     start("Start (W)") // Create a button with the label "Start"
 {
@@ -147,7 +156,7 @@ void MainMenu::StartNewGame(int difficulty) {
     game_settings.Hide();
 }
 
-// KeyEvent() handles keyboard navigation of the main menu so the player can
+// keyevent() handles keyboard navigation of the main menu so the player can
 // use the keyboard instead of the mouse.
 //
 // The key mapping mirrors the button hints shown in the button labels:
@@ -164,7 +173,7 @@ void MainMenu::StartNewGame(int difficulty) {
 //
 // We only react on "pressed" events (pressed == 1), not on key-up (pressed == 0),
 // to avoid triggering the action twice (once when pressed, once when released).
-void MainMenu::KeyEvent(Gorgon::Input::Key key, float pressed) {
+void MainMenu::keyevent(Gorgon::Input::Key key, float pressed) {
     namespace Keycodes = Gorgon::Input::Keyboard::Keycodes;
 
     if(game_settings.IsVisible()) {

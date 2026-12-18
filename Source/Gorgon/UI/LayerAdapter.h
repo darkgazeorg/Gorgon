@@ -53,6 +53,12 @@ namespace Gorgon :: UI {
         void SetLayer(Gorgon::Layer &value) {
             base = &value;
         }
+
+        /// Notifies contained widgets that the underlying layer's bounds or parent
+        /// have changed and recalculates relative sizes and layouts.
+        void BoundsChanged() {
+            distributeparentboundschanged();
+        }
         
         using WidgetContainer::GetLayer;
         
@@ -93,6 +99,8 @@ namespace Gorgon :: UI {
         
         virtual void SetHoveredWidget(Widget *widget) override;
 
+        virtual Gorgon::Window *ParentWindow() const override;
+
         
     protected:
         virtual Gorgon::Layer &getlayer() override {
@@ -103,6 +111,8 @@ namespace Gorgon :: UI {
             if(focushandler)
                 focushandler();
         }
+
+        virtual FocusStrategy getparentfocusstrategy() const override;
 
         std::function<void()> focushandler;
         

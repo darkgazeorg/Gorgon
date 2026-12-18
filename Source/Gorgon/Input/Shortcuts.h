@@ -5,10 +5,11 @@
 #include "../Input.h"
 #include "../Input/Keyboard.h"
 #include "../Graphics/Color.h"
+#include "../Scene/SceneBase.h"
 
 namespace Gorgon {
     class Window;
-    class Scene;
+    class SceneBase;
     namespace Devices :: RGB {
         class Context;
     }
@@ -60,11 +61,11 @@ namespace Gorgon :: Input {
         /// will not be attached to anything even if attach is true. Use AttachTo() to attach to a specific window or scene.
         explicit Shortcuts(bool attach = true);
 
-        /// Automatically attaches to the specified window's KeyPreviewEvent.
+        /// Automatically attaches to the specified window's KeyEvent as the last handler.
         explicit Shortcuts(Window &window);
 
-        /// Automatically attaches to the specified scene, registering for ActivatedEvent and DeactivatedEvent.
-        explicit Shortcuts(Scene &scene);
+        /// Automatically attaches to the specified scene's key dispatch pipeline.
+        explicit Shortcuts(SceneBase &scene);
         ~Shortcuts();
 
         Shortcuts(const Shortcuts &) = delete;
@@ -74,11 +75,11 @@ namespace Gorgon :: Input {
         Shortcuts &operator=(Shortcuts &&other) noexcept;
         void Swap(Shortcuts &other) noexcept;
 
-        /// Attaches this shortcuts manager to the specified window's KeyPreviewEvent
+        /// Attaches this shortcuts manager to the specified window's KeyEvent as the last handler.
         void AttachTo(Window &window);
 
-        /// Attaches this shortcuts manager to the specified scene
-        void AttachTo(Scene &scene);
+        /// Attaches this shortcuts manager to the specified scene's key dispatch pipeline.
+        void AttachTo(SceneBase &scene);
 
         /// Detaches from any attached window or scene
         void Detach();
@@ -87,7 +88,8 @@ namespace Gorgon :: Input {
         bool IsAttached() const;
 
         /// Dispatches a key event to registered shortcuts. Can be called manually if not attached.
-        void HandleKey(Key key, float state);
+        /// Returns true if a registered shortcut with a callback was matched and invoked.
+        bool HandleKey(Key key, float state);
 
         /// Enables or disables dispatching for this manager
         void SetEnabled(bool enabled);
