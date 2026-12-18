@@ -277,6 +277,10 @@ namespace Gorgon {
         return false;
     }
 
+    bool SceneBase::DispatchChar(Char c) {
+        return char_preview(c);
+    }
+
     SceneBase::~SceneBase() {
         if(parent && parent->SceneExists(id) && &parent->GetScene(id) == this) {
             parent->Release(id);

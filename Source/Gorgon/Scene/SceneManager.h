@@ -172,12 +172,14 @@ namespace Gorgon {
 
     protected:
         EventToken init();
+        EventToken charinit();
 
         virtual void resized() override;
 
         Gorgon::Containers::Hashmap<SceneID, SceneBase> scenes;
         SceneBase *active = nullptr;
         EventToken inputtoken = init(); //to initialize token after window got constructed
+        EventToken chartoken = charinit();
     };
 
 }

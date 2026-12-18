@@ -22,6 +22,8 @@ namespace Gorgon {
 
         KeyEvent.Enable(inputtoken);
         KeyEvent.MoveToTop(inputtoken);
+        CharacterEvent.Enable(chartoken);
+        CharacterEvent.MoveToTop(chartoken);
 
         ActivatedEvent(*active);
     }
@@ -34,6 +36,7 @@ namespace Gorgon {
         active = nullptr;
 
         KeyEvent.Disable(inputtoken);
+        CharacterEvent.Disable(chartoken);
     }
 
 
@@ -41,6 +44,8 @@ namespace Gorgon {
         if(active) {
             KeyEvent.Enable(inputtoken);
             KeyEvent.MoveToTop(inputtoken);
+            CharacterEvent.Enable(chartoken);
+            CharacterEvent.MoveToTop(chartoken);
         }
     }
     
@@ -104,6 +109,21 @@ namespace Gorgon {
         KeyEvent.Disable(inputtoken);
 
         return inputtoken;
+    }
+
+    EventToken SceneManager::charinit() {
+        chartoken = CharacterEvent.Register([this](Char c) {
+            if(active) {
+                return active->DispatchChar(c);
+            }
+
+            return false;
+        });
+
+        CharacterEvent.MoveToBottom(chartoken);
+        CharacterEvent.Disable(chartoken);
+
+        return chartoken;
     }
 
     void SceneManager::resized() {

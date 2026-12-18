@@ -69,6 +69,9 @@ namespace Gorgon {
         /// Dispatches a key event to the scene.
         bool DispatchKey(Gorgon::Input::Key key, float pressed);
 
+        /// Dispatches a character event to the scene.
+        bool DispatchChar(Char c);
+
         /// Fires whenever activation of this layer is completed.
         /// Will not be fired if the layer is already active and
         /// Activate function is called.
@@ -167,6 +170,10 @@ namespace Gorgon {
         /// keyevent instead. This will be called before regular keyevent is called
         /// and if returns true, key will not be forwarded to keyevent.
         virtual bool key_preview(Gorgon::Input::Key, float) { return false; }
+
+        /// This is intended to be used by different Scene types to handle character
+        /// input (e.g., forwarding to UI widgets).
+        virtual bool char_preview(Char) { return false; }
 
         /// Registers an underlying scene that will be displayed under this scene.
         /// Can be called at any time; if the scene is currently active, the underlying

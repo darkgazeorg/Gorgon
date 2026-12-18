@@ -47,14 +47,27 @@ namespace Gorgon {
         SceneBase::on_activate();
 
         assert(parent != nullptr);
+
+        adapter.BoundsChanged();
+    }
+
+    void UIScene::on_deactivate() {
+        ui.RemoveFocus();
+        SceneBase::on_deactivate();
     }
 
     void UIScene::on_resized(const Geometry::Size &newsize) {
         SceneBase::on_resized(newsize);
+
+        adapter.BoundsChanged();
     }
 
     bool UIScene::key_preview(Gorgon::Input::Key key, float status) {
         return ui.KeyPressed(key, status);
+    }
+
+    bool UIScene::char_preview(Char c) {
+        return ui.CharacterPressed(c);
     }
 
 }

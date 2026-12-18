@@ -37,7 +37,11 @@ namespace Gorgon {
 
         virtual void on_deactivate() override;
 
+        virtual void on_resized(const Geometry::Size &newsize) override;
+
         virtual bool key_preview(Gorgon::Input::Key, float) override;
+
+        virtual bool char_preview(Char c) override;
 
 
         /// Changes the focus strategy of the scene's UI container. Default is Strict, which allows 

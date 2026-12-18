@@ -44,6 +44,12 @@ namespace Gorgon :: UI {
     }
     
 
+    Gorgon::Window *LayerAdapter::ParentWindow() const {
+        if(!base)
+            return nullptr;
+        return dynamic_cast<Gorgon::Window *>(&base->GetTopLevel());
+    }
+
     bool LayerAdapter::ResizeInterior(const UnitSize& size) {
         Geometry::Size s;
         if(base->HasParent()) {
@@ -55,6 +61,7 @@ namespace Gorgon :: UI {
 
         interiorsize = size;
         base->Resize(Convert(size, s, GetUnitSize(), GetSpacing(), Widgets::Registry::Active().GetEmSize()));
+        distributeparentboundschanged();
 
         return true;
     }

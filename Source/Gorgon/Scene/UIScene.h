@@ -44,6 +44,8 @@ namespace Gorgon {
     protected:
         virtual void on_activate() override;
 
+        virtual void on_deactivate() override;
+
         virtual void on_resized(const Geometry::Size &newsize) override;
 
         virtual void doframe(unsigned int) override { }
@@ -51,6 +53,8 @@ namespace Gorgon {
         virtual void render() override { }
 
         virtual bool key_preview(Gorgon::Input::Key key, float status) override;
+
+        virtual bool char_preview(Char c) override;
 
         /// Changes the focus strategy of the scene's UI panel. Default is AllowAll,
         /// which allows all focusable widgets (including buttons) to receive focus.
