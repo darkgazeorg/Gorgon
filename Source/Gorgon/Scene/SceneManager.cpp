@@ -1,4 +1,6 @@
 #include "SceneManager.h"
+#include "../Main.h"
+#include "../Time.h"
 
 namespace Gorgon {
 
@@ -42,38 +44,52 @@ namespace Gorgon {
         }
     }
     
+    void SceneManager::DeleteScene(SceneID id) {
+        if(!scenes.Exists(id))
+            return;
+
+        auto &scene = Release(id);
+        delete &scene;
+    }
+
     SceneBase &SceneManager::Release(SceneID id) {
         auto &scene = scenes[id];
 
+        if(active == &scene) {
+            Deactivate();
+        }
+
         scenes.Remove(id);
         scene.parent = nullptr;
+
+        if(active) {
+            active->reconstruct_layers();
+        }
 
         return scene;
     }
     
     void SceneManager::Run() {
         while(!quiting) {
-            if(active) {
-                active->doframe(Time::DeltaTime());
-                active->render();
-            }
-
-            Gorgon::NextFrame();
+            Step();
         }
 
         SwitchScene(NoSceneID);
     }
     
+    void SceneManager::Step() {
+        if(active) {
+            active->doframe_scene(Time::DeltaTime());
+            active->render_scene();
+        }
+
+        Gorgon::NextFrame();
+    }
+
     EventToken SceneManager::init() {
         inputtoken = KeyEvent.Register([this](Input::Key key, float amount) {
             if(active) {
-                if(active->key_preview(key, amount)) return true;
-
-                if(active->RequiresKeyInput()) {
-                    active->KeyEvent(key, amount);
-
-                    return true;
-                }
+                return active->DispatchKey(key, amount);
             }
 
             return false;
@@ -92,10 +108,10 @@ namespace Gorgon {
 
     void SceneManager::resized() {
         Window::resized();
-        if (active) {
+
+        if(active) {
             auto size = GetInteriorSize();
-            active->on_resized(size);
-            active->resized(size);
+            active->resize_scene(size);
         }
     }
 }

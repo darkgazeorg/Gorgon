@@ -29,7 +29,7 @@ public:
 	}
 
 
-	virtual void KeyEvent(Gorgon::Input::Key key, float status) override {
+	virtual void keyevent(Gorgon::Input::Key key, float status) override {
 		
 	}
 

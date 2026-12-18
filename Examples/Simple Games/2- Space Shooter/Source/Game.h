@@ -28,7 +28,7 @@
 //   activate()         -> every time this scene becomes the active one
 //   doframe(delta)     -> once per frame, to update game state
 //   render()           -> once per frame, to draw everything
-//   KeyEvent()         -> whenever a key is pressed or released
+//   keyevent()         -> whenever a key is pressed or released
 class Game : public Gorgon::Scene {
 public:
     Game(Gorgon::SceneManager &parent, Gorgon::SceneID id);
@@ -71,14 +71,14 @@ protected:
 	virtual void render() override;
 
     // The engine needs to know whether to send keyboard events to this scene.
-    // Returning true enables the KeyEvent() callback below.
+    // Returning true enables the keyevent() callback below.
 	virtual bool RequiresKeyInput() const override {
 		return true;
 	}
 
     // Called whenever a key changes state (pressed = state 1, released = state 0).
     // We translate raw key codes into movement commands for the player.
-	virtual void KeyEvent(Gorgon::Input::Key key, float state) override;
+	virtual void keyevent(Gorgon::Input::Key key, float state) override;
     
 private:
     // Visual assets (sprites / images).  The string "red" selects which ship

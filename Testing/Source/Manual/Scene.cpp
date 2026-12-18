@@ -48,7 +48,7 @@ public:
     }
 
 
-	virtual void KeyEvent(Gorgon::Input::Key key, float status) override {
+	virtual void keyevent(Gorgon::Input::Key key, float status) override {
 		namespace Keycodes = Gorgon::Input::Keyboard::Keycodes;
 		if(key == Keycodes::Escape && status) {
 			parent->Quit();
@@ -113,7 +113,7 @@ public:
 	}
 
 
-	virtual void KeyEvent(Gorgon::Input::Key key, float status) override {
+	virtual void keyevent(Gorgon::Input::Key key, float status) override {
 		namespace Keycodes = Gorgon::Input::Keyboard::Keycodes;
 		if(key == Keycodes::Escape && status) {
 			parent->Quit();

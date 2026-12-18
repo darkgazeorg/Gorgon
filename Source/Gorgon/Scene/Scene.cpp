@@ -9,6 +9,7 @@ namespace Gorgon {
         Shortcuts(*this),
         ui(uilayer)
     {
+        ui.SetFocusStrategy(UI::WidgetContainer::Strict);
         main.Add(graphics);
         main.Add(mouse);
         main.Add(uilayer);

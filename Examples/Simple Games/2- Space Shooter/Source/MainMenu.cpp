@@ -147,7 +147,7 @@ void MainMenu::StartNewGame(int difficulty) {
     game_settings.Hide();
 }
 
-// KeyEvent() handles keyboard navigation of the main menu so the player can
+// keyevent() handles keyboard navigation of the main menu so the player can
 // use the keyboard instead of the mouse.
 //
 // The key mapping mirrors the button hints shown in the button labels:
@@ -164,7 +164,7 @@ void MainMenu::StartNewGame(int difficulty) {
 //
 // We only react on "pressed" events (pressed == 1), not on key-up (pressed == 0),
 // to avoid triggering the action twice (once when pressed, once when released).
-void MainMenu::KeyEvent(Gorgon::Input::Key key, float pressed) {
+void MainMenu::keyevent(Gorgon::Input::Key key, float pressed) {
     namespace Keycodes = Gorgon::Input::Keyboard::Keycodes;
 
     if(game_settings.IsVisible()) {

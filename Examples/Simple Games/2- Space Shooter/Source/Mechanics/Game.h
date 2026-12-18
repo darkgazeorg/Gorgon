@@ -54,7 +54,7 @@ public:
     bool DoFrame(unsigned delta);
 
     // Expose the player object so the scene can read its position for
-    // rendering, and so KeyEvent() can toggle movement flags.
+    // rendering, and so keyevent() can toggle movement flags.
     Player &GetPlayer() {
         return player;
     }

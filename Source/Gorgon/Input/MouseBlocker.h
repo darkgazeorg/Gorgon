@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Gorgon/Layer.h"
+#include "../Layer.h"
 
-namespace Gorgon::Input {
+namespace Gorgon::Input::Mouse {
 
     /**
     * This class is a layer that can be used to block mouse input. It can be used
@@ -10,7 +10,7 @@ namespace Gorgon::Input {
     * It can be activated and deactivated as needed. This layer will never 
     * forward mouse events to its children, even if it is deactivated.
     */
-    class MouseBlocker : public Gorgon::Layer {
+    class Blocker : public Gorgon::Layer {
     public:
 
         /// Activate the mouse blocker.
@@ -29,7 +29,7 @@ namespace Gorgon::Input {
         }
 
         /// Propagate a mouse event to the layer.
-        virtual bool propagate_mouseevent(Input::Mouse::EventType evet, Geometry::Point location, Input::Mouse::Button button, float amount, MouseHandler &handlers) override {
+        virtual bool propagate_mouseevent(Input::Mouse::EventType, Geometry::Point, Input::Mouse::Button, float, MouseHandler &) override {
             return active;
         }
 

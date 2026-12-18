@@ -3,10 +3,8 @@
 #include "SceneBase.h"
 
 #include "../Event.h"
-#include "../Main.h"
 #include "../Containers/Hashmap.h"
 #include "../UI/Window.h"
-#include "../Time.h"
 
 
 
@@ -31,6 +29,10 @@ namespace Gorgon {
         SceneManager &operator =(SceneManager &&) = default;
 
         ~SceneManager() {
+            Deactivate();
+            for(auto s : scenes) {
+                s.second.parent = nullptr;
+            }
             scenes.Destroy();
         }
 
@@ -54,14 +56,7 @@ namespace Gorgon {
 
         /// Steps the application by running the active scene, 
         /// progressing OS events and rendering mechanism.
-        void Step() override {
-            if(active) {
-                active->doframe(Time::DeltaTime());
-                active->render();
-            }
-
-            Gorgon::NextFrame();
-        }
+        void Step() override;
 
         /// Returns the number of scenes registered
         int GetSceneCount() const {
@@ -93,9 +88,7 @@ namespace Gorgon {
 
         /// Deletes the given scene, nothing is done if the scene is
         /// not found
-        void DeleteScene(SceneID scene) {
-            scenes.Delete(scene);
-        }
+        void DeleteScene(SceneID scene);
 
         /// Releases the ownership of the scene with the given ID,
         /// removing it from the manager. Using scene while it does
@@ -163,6 +156,10 @@ namespace Gorgon {
         /// @endcode
         template<class S_, class ... P_>
         S_ &NewScene(SceneID id, P_ && ... params) {
+            if(scenes.Exists(id)) {
+                DeleteScene(id);
+            }
+
             auto *s = new S_(*this, id, std::forward<P_>(params)...);
 
             scenes.Add(id, s, true);

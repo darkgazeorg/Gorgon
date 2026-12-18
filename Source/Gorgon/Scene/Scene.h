@@ -34,6 +34,19 @@ namespace Gorgon {
 
         virtual bool key_preview(Gorgon::Input::Key, float) override;
 
+
+        /// Changes the focus strategy of the scene's UI container. Default is Strict, which allows 
+        /// only widgets that strictly require input to function can receive focus (such as inputbox).
+        /// You can promote this function to public if you want to change the focus strategy from outside the scene.
+        void SetFocusStrategy(UI::WidgetContainer::FocusStrategy strategy) {
+            ui.SetFocusStrategy(strategy);
+        }
+
+        /// Returns the focus strategy of the scene's UI container.
+        UI::WidgetContainer::FocusStrategy GetFocusStrategy() const {
+            return ui.GetFocusStrategy();
+        }
+
         /// Graphics layer that can be drawn on
         Gorgon::Graphics::Layer graphics;
 

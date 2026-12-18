@@ -30,7 +30,7 @@ public:
     // Constructor: sets up the buttons and wires them to their actions.
     // The parent SceneManager is needed so we can ask it to switch scenes,
     // and the id is the unique number this scene is registered under.
-  MainMenu(Gorgon::SceneManager &parent, Gorgon::SceneID id);
+    MainMenu(Gorgon::SceneManager &parent, Gorgon::SceneID id);
 
 protected:
 
@@ -57,7 +57,7 @@ protected:
 
     // We receive keyboard events here but do not act on any specific key in
     // the main menu, so the body is empty.
-	virtual void KeyEvent(Gorgon::Input::Key, float) override;
+	virtual void keyevent(Gorgon::Input::Key, float) override;
 
     // Hides the settings pop-up, tells the Game scene to reset itself
     // at the chosen difficulty level, then switches to the gameplay scene.

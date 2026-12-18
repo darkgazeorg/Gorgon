@@ -141,11 +141,11 @@ void Game::render() {
     );
 }
 
-// KeyEvent() is called by the engine whenever a key is pressed or released.
+// keyevent() is called by the engine whenever a key is pressed or released.
 // "state" is 1.0 when the key goes down and 0.0 when it comes back up.
 // We pass that boolean-like value straight to the player so it knows which
 // direction keys are currently held.
-void Game::KeyEvent(Gorgon::Input::Key key, float state) {
+void Game::keyevent(Gorgon::Input::Key key, float state) {
     using namespace Gorgon::Input::Keyboard;
 
     // Pressing Escape quits back to the main menu.
