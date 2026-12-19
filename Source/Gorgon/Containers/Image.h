@@ -11,6 +11,9 @@
 #include "../Graphics/Color.h"
 #include "../IO/Stream.h"
 
+#include "GridView.h"
+
+
 namespace Gorgon :: Containers {
         
         enum class InterpolationMethod {
@@ -105,7 +108,7 @@ namespace Gorgon :: Containers {
             }
 
             /// Resizes the image to the given size and color mode. This function discards the contents
-            /// of the image and does not perform any initialization.
+            /// of the image unless it is of the same size and color mode, and does not perform any initialization.
             void Resize(const Geometry::Size &size, Graphics::ColorMode mode) {
 #ifndef NDEBUG
                 if(!size.IsValid())
@@ -2034,7 +2037,7 @@ namespace Gorgon :: Containers {
             }
 
             /// Total size of this image in number units
-            unsigned long GetTotalSize() const {
+            size_t GetTotalSize() const {
                 return size.Area()*cpp;
             }
 
@@ -2068,7 +2071,93 @@ namespace Gorgon :: Containers {
                 return alphaloc;
             }
 
-        protected:
+            /// Returns a grid view of the image over a single channel.
+            GridView<T_> GetGridView(unsigned channel) {
+                ASSERT(channel < cpp, "Channel index out of bounds");
+
+                return {data + channel, size, {int(cpp), int(cpp * size.Width)}};
+            }
+
+            /// Returns a grid view of the image over a single channel.
+            GridView<const T_> GetGridView(unsigned channel) const {
+                ASSERT(channel < cpp, "Channel index out of bounds");
+                
+                return {data + channel, size, {int(cpp), int(cpp * size.Width)}};
+            }
+
+            /// Returns a grid view of the image over all channels, each channel
+            /// will be treated as a separate item and the width of the grid
+            /// will be the number of channels per pixel multiplied by the width of the image.
+            GridView<T_> GetGridView() {
+                return {data, {int(size.Width*cpp), size.Height}, {1, int(cpp * size.Width)}};
+            }
+
+            /// Returns a grid view of the image over all channels, each channel
+            /// will be treated as a separate item and the width of the grid
+            /// will be the number of channels per pixel multiplied by the width of the image.
+            GridView<const T_> GetGridView() const {
+                return {data, {int(size.Width*cpp), size.Height}, {1, int(cpp * size.Width)}};
+            }
+
+            /// RGBA view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not single byte. For floating point images, use GetRGBAfView()
+            /// instead.
+            GridView<Graphics::RGBA> GetRGBAView() {
+                if(cpp != 4)
+                    throw std::runtime_error("Image does not have 4 channels per pixel");
+            
+                if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
+                    throw std::runtime_error("Image data type is not single byte");
+                }
+
+                return {reinterpret_cast<Graphics::RGBA*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+            /// RGBA view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not single byte. For floating point images, use GetRGBAfView()
+            /// instead.
+            GridView<const Graphics::RGBA> GetRGBAView() const {
+                if(cpp != 4)
+                    throw std::runtime_error("Image does not have 4 channels per pixel");
+            
+                if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
+                    throw std::runtime_error("Image data type is not single byte");
+                }
+
+                return {reinterpret_cast<Graphics::RGBA*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+            /// RGBAf view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not floating point. For integer images, use GetRGBAView() instead.
+            /// Does not support double data type.
+            GridView<Graphics::RGBAf> GetRGBAfView() {
+                if(cpp != 4)
+                    throw std::runtime_error("Image does not have 4 channels per pixel");
+
+                if constexpr(!std::is_same_v<T_, float>) {
+                    throw std::runtime_error("Image data type is not floating point");
+                }
+
+                return {reinterpret_cast<Graphics::RGBAf*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+
+            /// RGBAf view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not floating point. For integer images, use GetRGBAView() instead.
+            /// Does not support double data type.
+            GridView<const Graphics::RGBAf> GetRGBAfView() const {
+                if(cpp != 4)
+                    throw std::runtime_error("Image does not have 4 channels per pixel");
+
+                if constexpr(!std::is_same_v<T_, float>) {
+                    throw std::runtime_error("Image data type is not floating point");
+                }
+
+                return {reinterpret_cast<Graphics::RGBAf*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+
+    protected:
             /// Data that stores pixels of the image
             T_ *data = nullptr;
 

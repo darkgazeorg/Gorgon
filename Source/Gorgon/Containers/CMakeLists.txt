@@ -5,6 +5,8 @@ target_sources(Gorgon
     FILES
 		Collection.h
 		GarbageCollection.h
+		Grid.h
+		GridView.h
 		Hashmap.h
 		Image.h
 		Iterator.h
