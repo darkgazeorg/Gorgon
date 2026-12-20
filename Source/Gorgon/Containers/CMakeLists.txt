@@ -6,6 +6,7 @@ target_sources(Gorgon
 		Collection.h
 		GarbageCollection.h
 		Grid.h
+		GridAlgorithms.h
 		GridIterator.h
 		GridSelection.h
 		GridView.h

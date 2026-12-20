@@ -372,6 +372,34 @@ namespace Gorgon::Containers {
             }
         }
 
+        /// Calls fn for every selected element. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn);
+
+        /// Calls fn for every selected element in a const selection.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn) const;
+
+        /// Randomly shuffles the values at the selected coordinates using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle(URBG_ &&rng);
+
+        /// Randomly shuffles the values at the selected coordinates using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle();
+
+        /// Fills the selected cells randomly using a generator, range, or choice vector.
+        template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(Args_ &&...args);
+
+        /// Fills the selected cells by sampling uniformly from an initializer list using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<RawType> choices, URBG_ &&rng);
+
+        /// Fills the selected cells by sampling uniformly from an initializer list using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<RawType> choices);
+
         /// Returns a mutable iterator to the first selected element.
         Iterator begin() {
             return Iterator(data, size, stride, points.data(), 0, points.size());

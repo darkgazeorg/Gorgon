@@ -378,6 +378,14 @@ namespace Gorgon::Containers {
                 return {grid.data + row * grid.stride.Height, {grid.size.Width, 1}, grid.stride};
             }
 
+            /// Randomly shuffles entire rows in place using the given RNG.
+            template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+            void Shuffle(URBG_ &&rng) const;
+
+            /// Randomly shuffles entire rows in place using the default RNG.
+            template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+            void Shuffle() const;
+
         private:
             GridView grid;
         };
@@ -405,6 +413,14 @@ namespace Gorgon::Containers {
                 ASSERT(column >= 0 && column < grid.size.Width, "Column index out of bounds");
                 return {grid.data + column * grid.stride.Width, {1, grid.size.Height}, grid.stride};
             }
+
+            /// Randomly shuffles entire columns in place using the given RNG.
+            template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+            void Shuffle(URBG_ &&rng) const;
+
+            /// Randomly shuffles entire columns in place using the default RNG.
+            template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+            void Shuffle() const;
 
         private:
             GridView grid;
@@ -857,6 +873,42 @@ namespace Gorgon::Containers {
         typename GridView<const T_>::ColumnRange Columns() const {
             return typename GridView<const T_>::ColumnRange(GridView<const T_>(data, size, stride));
         }
+
+        /// Calls fn for every element in this view. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn);
+
+        /// Calls fn for every element in this const view.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn) const;
+
+        /// Randomly shuffles all elements in this view using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle(URBG_ &&rng);
+
+        /// Randomly shuffles all elements in this view using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle();
+
+        /// Returns indices of all rows matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        std::vector<int> FindRows(Args_ &&...args) const;
+
+        /// Returns indices of all columns matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        std::vector<int> FindColumns(Args_ &&...args) const;
+
+        /// Fills this view randomly using a generator, range, or choice vector.
+        template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(Args_ &&...args);
+
+        /// Fills this view by sampling uniformly from an initializer list using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<std::remove_const_t<T_>> choices, URBG_ &&rng);
+
+        /// Fills this view by sampling uniformly from an initializer list using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<std::remove_const_t<T_>> choices);
 
         /// Returns an iterator to the beginning of the grid data.
         GridIterator<T_> begin() { return {data, size, stride, {0, 0}}; }

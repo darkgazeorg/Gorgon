@@ -413,6 +413,40 @@ namespace Gorgon::Containers {
             return GetView().Neighbors(x, y, connectivity);
         }
 
+        /// Calls fn for every element in this grid. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn);
+
+        /// Calls fn for every element in this const grid.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn) const;
+
+        /// Randomly shuffles all elements in this grid using the given RNG.
+        template<class URBG_>
+        void Shuffle(URBG_ &&rng);
+
+        /// Randomly shuffles all elements in this grid using the default RNG.
+        void Shuffle();
+
+        /// Returns indices of all rows matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        std::vector<int> FindRows(Args_ &&...args) const;
+
+        /// Returns indices of all columns matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        std::vector<int> FindColumns(Args_ &&...args) const;
+
+        /// Fills this grid randomly using a generator, range, or choice vector.
+        template<class... Args_>
+        void RandomFill(Args_ &&...args);
+
+        /// Fills this grid by sampling uniformly from an initializer list using the given RNG.
+        template<class URBG_>
+        void RandomFill(std::initializer_list<T_> choices, URBG_ &&rng);
+
+        /// Fills this grid by sampling uniformly from an initializer list using the default RNG.
+        void RandomFill(std::initializer_list<T_> choices);
+
         /// Replaces the grid's internal data and size with the given vector.
         /// Throws std::invalid_argument if newData.size() does not match newSize.Width * newSize.Height.
         void Assign(std::vector<T_> newData, Geometry::Size newSize) {
@@ -694,3 +728,5 @@ namespace Gorgon::Containers {
     }
 
 }
+
+#include "GridAlgorithms.h"

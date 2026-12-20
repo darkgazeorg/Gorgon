@@ -1722,3 +1722,144 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
         REQUIRE(one.Neighbors(0, 0, Connectivity::Eight).IsEmpty());
     }
 }
+
+TEST_CASE("Grid algorithms: ForEach, FindRows/FindColumns, RandomFill, Shuffle", "[Grid][GridAlgorithms]") {
+    SECTION("ForEach supports (T&), (x, y, T&), and (Point, T&) on Grid, Slice, and GridSelection") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        int sum = 0;
+        g.ForEach([&](int v) { sum += v; });
+        REQUIRE(sum == 21);
+
+        g.ForEach([](int x, int y, int &v) { v = x + y * 10; });
+        REQUIRE(g(2, 1) == 12);
+
+        g.Slice(1, 0, 2, 2).ForEach([](Point p, int &v) { v += p.X * 100 + p.Y * 1000; });
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(1, 0) == 1);
+        REQUIRE(g(2, 0) == 102);
+        REQUIRE(g(2, 1) == 1112);
+
+        auto sel = g.Neighbors(1, 1);
+        int selSum = 0;
+        sel.ForEach([&](Point, int v) { selSum += v; });
+        REQUIRE(selSum == g(1, 0) + g(0, 1) + g(2, 1));
+    }
+
+    SECTION("FindRows and FindColumns (view predicate, cell predicate, value match, All/Any/None)") {
+        Grid<int> g = {
+            {1, 1, 1},
+            {0, 2, 0},
+            {1, 0, 1},
+            {0, 0, 0}
+        };
+
+        REQUIRE(g.FindRows(1, MatchMode::All) == std::vector<int>{0});
+        REQUIRE(g.FindRows(1, MatchMode::Any) == std::vector<int>{0, 2});
+        REQUIRE(g.FindRows(1, MatchMode::None) == std::vector<int>{1, 3});
+        REQUIRE(g.FindRows([](int v) { return v == 0; }, MatchMode::All) == std::vector<int>{3});
+        REQUIRE(g.FindRows([](GridView<const int> row) {
+            int s = 0;
+            for(int v : row) s += v;
+            return s >= 2;
+        }) == std::vector<int>{0, 1, 2});
+
+        REQUIRE(g.FindColumns(0, MatchMode::Any) == std::vector<int>{0, 1, 2});
+        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::Any) == std::vector<int>{1});
+        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::None) == std::vector<int>{0, 2});
+        REQUIRE(g.FindColumns([](GridView<const int> col) { return col(0, 0) == 1 && col(0, 2) == 1; }) == std::vector<int>{0, 2});
+    }
+
+    SECTION("RandomFill (generator, int, Byte, float, choices, GridSelection)") {
+        std::mt19937 rng(12345);
+
+        Grid<int> g(5, 4);
+        int counter = 0;
+        g.RandomFill([&]() { return ++counter; });
+        REQUIRE(g(0, 0) == 1);
+        REQUIRE(g(4, 3) == 20);
+
+        g.RandomFill(10, 20, rng);
+        for(int v : g.GetData()) {
+            REQUIRE((v >= 10 && v <= 20));
+        }
+
+        // 1-byte integral type (MSVC-safe distribution widening)
+        Grid<Gorgon::Byte> bg(4, 4);
+        bg.RandomFill(Gorgon::Byte(5), Gorgon::Byte(15), rng);
+        for(Gorgon::Byte v : bg.GetData()) {
+            REQUIRE((v >= 5 && v <= 15));
+        }
+
+        Grid<float> fg(4, 4);
+        fg.RandomFill(0.5f, 1.5f, rng);
+        for(float v : fg.GetData()) {
+            REQUIRE((v >= 0.5f && v <= 1.5f));
+        }
+
+        g.RandomFill({2, 4, 8}, rng);
+        for(int v : g.GetData()) {
+            REQUIRE((v == 2 || v == 4 || v == 8));
+        }
+
+        auto sel = g.Neighbors(2, 2, Connectivity::Eight);
+        sel.RandomFill(100, 105, rng);
+        for(int v : sel) {
+            REQUIRE((v >= 100 && v <= 105));
+        }
+        REQUIRE(g(0, 0) < 100);
+    }
+
+    SECTION("Shuffle on Grid, Slice, Rows, Columns, and GridSelection") {
+        std::mt19937 rng(42);
+
+        Grid<int> g(4, 4);
+        for(int y = 0; y < 4; ++y) {
+            for(int x = 0; x < 4; ++x) {
+                g(x, y) = y * 10 + x;
+            }
+        }
+
+        // Shuffle Rows: every row must remain internally consistent (same tens digit, same x offsets)
+        auto rows = g.Rows();
+        rows.Shuffle(rng);
+        for(int y = 0; y < 4; ++y) {
+            const int base = g(0, y);
+            REQUIRE(base % 10 == 0);
+            for(int x = 1; x < 4; ++x) {
+                REQUIRE(g(x, y) == base + x);
+            }
+        }
+
+        // Shuffle Columns: every column must remain internally consistent (same ones digit)
+        g.Columns().Shuffle(rng);
+        for(int x = 0; x < 4; ++x) {
+            const int unit = g(x, 0) % 10;
+            for(int y = 1; y < 4; ++y) {
+                REQUIRE(g(x, y) % 10 == unit);
+            }
+        }
+
+        // Shuffle GridSelection: unselected cells untouched, multiset preserved
+        GridSelection<int> sel(g.GetView(), {{0, 0}, {3, 0}, {0, 3}, {3, 3}});
+        std::vector<int> before(sel.begin(), sel.end());
+        const int untouched = g(1, 1);
+        sel.Shuffle(rng);
+        std::vector<int> after(sel.begin(), sel.end());
+        std::sort(before.begin(), before.end());
+        std::sort(after.begin(), after.end());
+        REQUIRE(before == after);
+        REQUIRE(g(1, 1) == untouched);
+
+        // Shuffle entire grid preserves multiset
+        std::vector<int> allBefore = g.GetData();
+        Shuffle(g, rng);
+        std::vector<int> allAfter = g.GetData();
+        std::sort(allBefore.begin(), allBefore.end());
+        std::sort(allAfter.begin(), allAfter.end());
+        REQUIRE(allBefore == allAfter);
+    }
+}
