@@ -1080,3 +1080,244 @@ TEST_CASE("GridView::ToGrid and Image::ToGrid conversions", "[Grid][GridView][Im
         }
     }
 }
+
+TEST_CASE("Grid Recreate, Resize, and ResizeCanvas", "[Grid]") {
+    SECTION("Recreate discards old contents, handles aliasing, and 0x0") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        g.Recreate(Size(2, 4), 9);
+        REQUIRE(g.GetSize() == Size(2, 4));
+        REQUIRE(g.GetTotalSize() == 8);
+        for(int v : g.GetData()) {
+            REQUIRE(v == 9);
+        }
+
+        // Self-aliasing reference into existing storage
+        g(1, 1) = 77;
+        g.Recreate(3, 3, g(1, 1));
+        REQUIRE(g.GetSize() == Size(3, 3));
+        for(int v : g.GetData()) {
+            REQUIRE(v == 77);
+        }
+
+        // Default fill value
+        g.Recreate(2, 2);
+        for(int v : g.GetData()) {
+            REQUIRE(v == 0);
+        }
+
+        // 0x0 edge case
+        g.Recreate(0, 0, 5);
+        REQUIRE(g.GetSize() == Size(0, 0));
+        REQUIRE(g.GetTotalSize() == 0);
+    }
+
+    SECTION("Resize preserves top-left contents across grow, shrink, fast path, and no-op") {
+        Grid<std::string> g = {
+            {"a", "b", "c"},
+            {"d", "e", "f"}
+        };
+
+        // No-op same size
+        const auto *origPtr = g.GetData().data();
+        g.Resize(3, 2, "x");
+        REQUIRE(g.GetData().data() == origPtr);
+        REQUIRE(g(2, 1) == "f");
+
+        // Same-width height grow fast path
+        g.Resize(Size(3, 4), "fill");
+        REQUIRE(g.GetSize() == Size(3, 4));
+        REQUIRE(g(0, 0) == "a");
+        REQUIRE(g(2, 1) == "f");
+        REQUIRE(g(0, 2) == "fill");
+        REQUIRE(g(2, 3) == "fill");
+
+        // Same-width height shrink fast path
+        g.Resize(3, 2, "unused");
+        REQUIRE(g.GetSize() == Size(3, 2));
+        REQUIRE(g(0, 0) == "a");
+        REQUIRE(g(2, 1) == "f");
+
+        // General grow (both width and height)
+        g.Resize(5, 3, "new");
+        REQUIRE(g.GetSize() == Size(5, 3));
+        REQUIRE(g(2, 1) == "f");
+        REQUIRE(g(3, 0) == "new");
+        REQUIRE(g(4, 2) == "new");
+        REQUIRE(g(0, 2) == "new");
+
+        // General shrink
+        g.Resize(Size(2, 1));
+        REQUIRE(g.GetSize() == Size(2, 1));
+        REQUIRE(g(0, 0) == "a");
+        REQUIRE(g(1, 0) == "b");
+
+        // To 0x0 and back
+        g.Resize(0, 0, "gone");
+        REQUIRE(g.GetSize() == Size(0, 0));
+        REQUIRE(g.GetTotalSize() == 0);
+
+        g.Resize(2, 2, "reborn");
+        REQUIRE(g.GetSize() == Size(2, 2));
+        for(const auto &s : g.GetData()) {
+            REQUIRE(s == "reborn");
+        }
+    }
+
+    SECTION("ResizeCanvas with Placement overloads (expand and crop)") {
+        // Expand centered: 2x2 -> 4x4 places old grid at (1, 1)
+        Grid<int> g = {
+            {1, 2},
+            {3, 4}
+        };
+        g.ResizeCanvas(Size(4, 4), Placement::MiddleCenter, -1);
+        REQUIRE(g.GetSize() == Size(4, 4));
+        REQUIRE(g(0, 0) == -1);
+        REQUIRE(g(1, 1) == 1);
+        REQUIRE(g(2, 1) == 2);
+        REQUIRE(g(1, 2) == 3);
+        REQUIRE(g(2, 2) == 4);
+        REQUIRE(g(3, 3) == -1);
+
+        // Crop BottomRight: 4x4 -> 2x2 keeps bottom-right corner
+        Grid<int> c = {
+            {0, 1, 2, 3},
+            {4, 5, 6, 7},
+            {8, 9, 10, 11},
+            {12, 13, 14, 15}
+        };
+        c.ResizeCanvas(2, 2, Placement::BottomRight);
+        REQUIRE(c.GetSize() == Size(2, 2));
+        REQUIRE(c(0, 0) == 10);
+        REQUIRE(c(1, 0) == 11);
+        REQUIRE(c(0, 1) == 14);
+        REQUIRE(c(1, 1) == 15);
+
+        // Expand TopRight: 2x2 -> 3x3 places old grid at (1, 0)
+        Grid<int> tr = {
+            {1, 2},
+            {3, 4}
+        };
+        tr.ResizeCanvas(3, 3, Placement::TopRight, 9);
+        REQUIRE(tr(0, 0) == 9);
+        REQUIRE(tr(1, 0) == 1);
+        REQUIRE(tr(2, 0) == 2);
+        REQUIRE(tr(1, 1) == 3);
+        REQUIRE(tr(2, 1) == 4);
+        REQUIRE(tr(2, 2) == 9);
+
+        // Expand BottomLeft: 2x2 -> 3x3 places old grid at (0, 1)
+        Grid<int> bl = {
+            {1, 2},
+            {3, 4}
+        };
+        bl.ResizeCanvas(Size(3, 3), Placement::BottomLeft, 8);
+        REQUIRE(bl(0, 0) == 8);
+        REQUIRE(bl(0, 1) == 1);
+        REQUIRE(bl(1, 1) == 2);
+        REQUIRE(bl(0, 2) == 3);
+        REQUIRE(bl(1, 2) == 4);
+        REQUIRE(bl(2, 2) == 8);
+
+        // Expand TopLeft: 2x2 -> 3x3 keeps old grid at (0, 0)
+        Grid<int> tl = {
+            {1, 2},
+            {3, 4}
+        };
+        tl.ResizeCanvas(3, 3, Placement::TopLeft, 7);
+        REQUIRE(tl(0, 0) == 1);
+        REQUIRE(tl(1, 1) == 4);
+        REQUIRE(tl(2, 2) == 7);
+    }
+
+    SECTION("ResizeCanvas with Point and (x, y) offsets (positive, negative, mixed, non-overlapping)") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        // Mixed offset via Size + Point: (-1, 1) into 4x4
+        g.ResizeCanvas(Size(4, 4), Point(-1, 1), 0);
+        REQUIRE(g.GetSize() == Size(4, 4));
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(0, 1) == 2);
+        REQUIRE(g(1, 1) == 3);
+        REQUIRE(g(2, 1) == 0);
+        REQUIRE(g(0, 2) == 5);
+        REQUIRE(g(1, 2) == 6);
+        REQUIRE(g(0, 3) == 0);
+
+        // Positive offset via (w, h, x, y, fill)
+        Grid<int> p = {
+            {10, 20},
+            {30, 40}
+        };
+        p.ResizeCanvas(4, 4, 2, 1, -5);
+        REQUIRE(p(0, 0) == -5);
+        REQUIRE(p(2, 1) == 10);
+        REQUIRE(p(3, 1) == 20);
+        REQUIRE(p(2, 2) == 30);
+        REQUIRE(p(3, 2) == 40);
+        REQUIRE(p(3, 3) == -5);
+
+        // Negative offset via (w, h, Point, fill)
+        p.ResizeCanvas(2, 2, Point(-2, -1), 99);
+        REQUIRE(p(0, 0) == 10);
+        REQUIRE(p(1, 0) == 20);
+        REQUIRE(p(0, 1) == 30);
+        REQUIRE(p(1, 1) == 40);
+
+        // Non-overlapping offset via Size + (x, y, fill)
+        p.ResizeCanvas(Size(2, 2), 5, 5, 42);
+        for(int v : p.GetData()) {
+            REQUIRE(v == 42);
+        }
+    }
+
+    SECTION("Disambiguation for Grid<Point>, Grid<Placement>, and 2-field aggregate Tile") {
+        // Grid<Point>
+        Grid<Point> pg(2, 2, Point(1, 1));
+        pg.Resize(3, 3, Point(9, 9));
+        REQUIRE(pg(0, 0) == Point(1, 1));
+        REQUIRE(pg(2, 2) == Point(9, 9));
+        pg.ResizeCanvas(4, 4, Point(1, 0), Point(7, 7));
+        REQUIRE(pg(0, 0) == Point(7, 7));
+        REQUIRE(pg(1, 0) == Point(1, 1));
+
+        // Grid<Placement>
+        Grid<Placement> plg(1, 1, Placement::TopLeft);
+        plg.Resize(2, 2, Placement::BottomRight);
+        REQUIRE(plg(0, 0) == Placement::TopLeft);
+        REQUIRE(plg(1, 1) == Placement::BottomRight);
+        plg.ResizeCanvas(Size(4, 4), Placement::MiddleCenter, Placement::TopCenter);
+        REQUIRE(plg(0, 0) == Placement::TopCenter);
+        REQUIRE(plg(1, 1) == Placement::TopLeft);
+
+        // 2-int aggregate struct with brace-init
+        struct Tile {
+            int id = 0;
+            int variant = 0;
+            bool operator==(const Tile &o) const { return id == o.id && variant == o.variant; }
+        };
+        Grid<Tile> tg(2, 2, {1, 2});
+        tg.Resize(3, 3, {3, 4});
+        REQUIRE(tg(0, 0) == Tile{1, 2});
+        REQUIRE(tg(2, 2) == Tile{3, 4});
+        tg.Resize({4, 4}, {5, 6});
+        REQUIRE(tg(0, 0) == Tile{1, 2});
+        REQUIRE(tg(3, 3) == Tile{5, 6});
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on negative dimensions") {
+        Grid<int> g(2, 2);
+        REQUIRE_THROWS_AS(g.Recreate(-1, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Recreate(2, -1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Resize(-1, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.ResizeCanvas(2, -1, 0, 0), Gorgon::Utils::AssertationException);
+    }
+#endif
+}

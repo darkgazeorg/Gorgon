@@ -3,9 +3,11 @@
 #include "GridIterator.h"
 #include "GridView.h"
 
+#include "../Graphics.h"
 #include "../Geometry/Size.h"
 #include "../Geometry/Rectangle.h"
 
+#include <algorithm>
 #include <initializer_list>
 #include <vector>
 
@@ -116,6 +118,123 @@ namespace Gorgon::Containers {
 
             swap(this->data, other.data);
             swap(this->size, other.size);
+        }
+
+        /// Discards all existing contents and recreates the grid with the given size,
+        /// filling every cell with newValue.
+        void Recreate(Geometry::Size newSize, const T_ &newValue = T_{}) {
+            ASSERT(newSize.Width >= 0 && newSize.Height >= 0, "Grid size cannot be negative");
+
+            const size_t total = size_t(newSize.Width) * newSize.Height;
+            if(total == 0) {
+                data.clear();
+            }
+            else {
+                T_ fill = newValue;
+                data.assign(total, fill);
+            }
+
+            size = newSize;
+        }
+
+        /// Discards all existing contents and recreates the grid with the given dimensions,
+        /// filling every cell with newValue.
+        void Recreate(int width, int height, const T_ &newValue = T_{}) {
+            Recreate({width, height}, newValue);
+        }
+
+        /// Resizes the grid while preserving existing contents anchored at the top-left (0, 0).
+        /// Newly exposed cells are filled with newValue.
+        void Resize(Geometry::Size newSize, const T_ &newValue = T_{}) {
+            ResizeCanvas(newSize, Geometry::Point{0, 0}, newValue);
+        }
+
+        /// Resizes the grid while preserving existing contents anchored at the top-left (0, 0).
+        /// Newly exposed cells are filled with newValue.
+        void Resize(int width, int height, const T_ &newValue = T_{}) {
+            Resize({width, height}, newValue);
+        }
+
+        /// Resizes the grid canvas, placing the existing grid so its top-left corner lands at
+        /// location in the new grid. Cells outside the new bounds are cropped; newly exposed
+        /// cells are filled with newValue.
+        void ResizeCanvas(Geometry::Size newSize, Geometry::Point location, const T_ &newValue = T_{}) {
+            ASSERT(newSize.Width >= 0 && newSize.Height >= 0, "Grid size cannot be negative");
+
+            if(newSize == size && location.X == 0 && location.Y == 0) {
+                return;
+            }
+
+            const size_t total = size_t(newSize.Width) * newSize.Height;
+            if(total == 0) {
+                data.clear();
+                size = newSize;
+                return;
+            }
+
+            if(newSize.Width == size.Width && location.X == 0 && location.Y == 0) {
+                if(total < data.size()) {
+                    data.resize(total);
+                }
+                else {
+                    T_ fill = newValue;
+                    data.resize(total, fill);
+                }
+                size = newSize;
+                return;
+            }
+
+            std::vector<T_> newData(total, newValue);
+
+            const int srcStartX = std::max(0, -location.X);
+            const int srcStartY = std::max(0, -location.Y);
+            const int srcEndX   = std::min(size.Width, newSize.Width - location.X);
+            const int srcEndY   = std::min(size.Height, newSize.Height - location.Y);
+
+            if(srcStartX < srcEndX && srcStartY < srcEndY) {
+                const int copyW = srcEndX - srcStartX;
+                for(int y = srcStartY; y < srcEndY; ++y) {
+                    auto srcRow = data.begin() + size_t(y) * size.Width + srcStartX;
+                    auto dstRow = newData.begin() + size_t(y + location.Y) * newSize.Width + (srcStartX + location.X);
+                    std::move(srcRow, srcRow + copyW, dstRow);
+                }
+            }
+
+            data = std::move(newData);
+            size = newSize;
+        }
+
+        /// Resizes the grid canvas, aligning the existing grid according to placement.
+        /// Cells outside the new bounds are cropped; newly exposed cells are filled with newValue.
+        void ResizeCanvas(Geometry::Size newSize, Graphics::Placement placement, const T_ &newValue = T_{}) {
+            ResizeCanvas(newSize, Graphics::CalculateOffset(placement, newSize - size), newValue);
+        }
+
+        /// Resizes the grid canvas, placing the existing grid so its top-left corner lands at
+        /// (x, y) in the new grid. Cells outside the new bounds are cropped; newly exposed
+        /// cells are filled with newValue.
+        void ResizeCanvas(Geometry::Size newSize, int x, int y, const T_ &newValue = T_{}) {
+            ResizeCanvas(newSize, Geometry::Point{x, y}, newValue);
+        }
+
+        /// Resizes the grid canvas, aligning the existing grid according to placement.
+        /// Cells outside the new bounds are cropped; newly exposed cells are filled with newValue.
+        void ResizeCanvas(int width, int height, Graphics::Placement placement, const T_ &newValue = T_{}) {
+            ResizeCanvas({width, height}, placement, newValue);
+        }
+
+        /// Resizes the grid canvas, placing the existing grid so its top-left corner lands at
+        /// location in the new grid. Cells outside the new bounds are cropped; newly exposed
+        /// cells are filled with newValue.
+        void ResizeCanvas(int width, int height, Geometry::Point location, const T_ &newValue = T_{}) {
+            ResizeCanvas({width, height}, location, newValue);
+        }
+
+        /// Resizes the grid canvas, placing the existing grid so its top-left corner lands at
+        /// (x, y) in the new grid. Cells outside the new bounds are cropped; newly exposed
+        /// cells are filled with newValue.
+        void ResizeCanvas(int width, int height, int x, int y, const T_ &newValue = T_{}) {
+            ResizeCanvas({width, height}, Geometry::Point{x, y}, newValue);
         }
 
         /// Returns true if the given x and y coordinates are inside the grid.
