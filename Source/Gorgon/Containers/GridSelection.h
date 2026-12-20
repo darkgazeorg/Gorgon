@@ -25,6 +25,21 @@ namespace Gorgon::Containers {
         Eight = 8
     };
 
+    /// Direction in which remaining cells shift when elements, rows, or columns are removed.
+    enum class ShiftDirection {
+        /// Shift remaining cells upward (vacating cells at the bottom).
+        Up,
+
+        /// Shift remaining cells downward (gravity drop, vacating cells at the top).
+        Down,
+
+        /// Shift remaining cells leftward (vacating cells on the right).
+        Left,
+
+        /// Shift remaining cells rightward (vacating cells on the left).
+        Right
+    };
+
     /**
      * Random access iterator over the elements referenced by a GridSelection.
      * Dereferencing performs an indirect lookup through the stored coordinate list.

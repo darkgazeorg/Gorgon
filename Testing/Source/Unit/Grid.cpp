@@ -1942,3 +1942,162 @@ TEST_CASE("Grid iterative FloodFind and FloodFill", "[Grid][GridSelection][GridA
         REQUIRE(huge(199, 199) == 2);
     }
 }
+
+TEST_CASE("Grid Shift, Rotate, and RemoveWithShift", "[Grid][GridView][GridAlgorithms]") {
+    SECTION("ShiftUp, ShiftDown, ShiftLeft, ShiftRight (normal, negative, 0, >= dim, slice)") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+
+        g.ShiftUp(1, 0);
+        REQUIRE(g == Grid<int>{{4, 5, 6}, {7, 8, 9}, {0, 0, 0}});
+
+        g.ShiftUp(-1, -1); // delegates to ShiftDown(1, -1)
+        REQUIRE(g == Grid<int>{{-1, -1, -1}, {4, 5, 6}, {7, 8, 9}});
+
+        g.ShiftLeft(2, 9);
+        REQUIRE(g == Grid<int>{{-1, 9, 9}, {6, 9, 9}, {9, 9, 9}});
+
+        g.ShiftRight(0, 5); // no-op
+        REQUIRE(g(0, 1) == 6);
+
+        g.ShiftRight(1, 3);
+        REQUIRE(g == Grid<int>{{3, -1, 9}, {3, 6, 9}, {3, 9, 9}});
+
+        g.ShiftDown(5, 7); // >= height fills whole grid
+        REQUIRE(g == Grid<int>{{7, 7, 7}, {7, 7, 7}, {7, 7, 7}});
+
+        // Shift inside a slice leaves outside untouched
+        Grid<int> big(4, 4, 0);
+        big(1, 1) = 1; big(2, 1) = 2;
+        big(1, 2) = 3; big(2, 2) = 4;
+        big.Slice(1, 1, 2, 2).ShiftRight(1, 9);
+        REQUIRE(big(1, 1) == 9);
+        REQUIRE(big(2, 1) == 1);
+        REQUIRE(big(1, 2) == 9);
+        REQUIRE(big(2, 2) == 3);
+        REQUIRE(big(0, 1) == 0);
+        REQUIRE(big(3, 1) == 0);
+    }
+
+    SECTION("RotateUp, RotateDown, RotateLeft, RotateRight (wrap, negative, > dim, slice)") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+
+        g.RotateUp(1);
+        REQUIRE(g == Grid<int>{{4, 5, 6}, {7, 8, 9}, {1, 2, 3}});
+
+        g.RotateDown(4); // 4 % 3 == 1
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}});
+
+        g.RotateLeft(2);
+        REQUIRE(g == Grid<int>{{3, 1, 2}, {6, 4, 5}, {9, 7, 8}});
+
+        g.RotateRight(-1); // delegates to RotateLeft(1)
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}});
+
+        // Slice rotate
+        g.Slice(0, 0, 2, 2).RotateLeft(1);
+        REQUIRE(g == Grid<int>{{2, 1, 3}, {5, 4, 6}, {7, 8, 9}});
+    }
+
+    SECTION("RemoveRowWithShift, RemoveColumnWithShift, and Tetris multi-line clear") {
+        Grid<int> board = {
+            {0, 1, 0},
+            {9, 9, 9},
+            {2, 0, 3},
+            {8, 8, 8}
+        };
+
+        auto fullRows = board.FindRows([](int v) { return v != 0; }, MatchMode::All);
+        REQUIRE(fullRows == std::vector<int>{1, 3});
+        board.RemoveRowsWithShift(fullRows, ShiftDirection::Down, 0);
+        REQUIRE(board == Grid<int>{
+            {0, 0, 0},
+            {0, 0, 0},
+            {0, 1, 0},
+            {2, 0, 3}
+        });
+
+        board.RemoveRowWithShift(2, ShiftDirection::Up, 7);
+        REQUIRE(board == Grid<int>{
+            {0, 0, 0},
+            {0, 0, 0},
+            {2, 0, 3},
+            {7, 7, 7}
+        });
+
+        Grid<int> cols = {
+            {1, 2, 3, 4},
+            {5, 6, 7, 8}
+        };
+        cols.RemoveColumnWithShift(1, ShiftDirection::Left, 0);
+        REQUIRE(cols == Grid<int>{
+            {1, 3, 4, 0},
+            {5, 7, 8, 0}
+        });
+        cols.RemoveColumnsWithShift({0, 2}, ShiftDirection::Right, 9);
+        REQUIRE(cols == Grid<int>{
+            {9, 9, 3, 0},
+            {9, 9, 7, 0}
+        });
+    }
+
+    SECTION("RemoveWithShift with FloodFind selection, predicate, and value (all 4 directions)") {
+        // Match-3 gravity collapse (Down)
+        Grid<int> m = {
+            {1, 2, 3},
+            {4, 2, 2},
+            {5, 6, 7}
+        };
+        auto cluster = m.FloodFind(1, 0, Connectivity::Four);
+        REQUIRE(cluster.GetSize() == 3);
+        size_t removed = m.RemoveWithShift(cluster, ShiftDirection::Down, 0);
+        REQUIRE(removed == 3);
+        REQUIRE(m == Grid<int>{
+            {1, 0, 0},
+            {4, 0, 3},
+            {5, 6, 7}
+        });
+
+        // Up direction with predicate
+        Grid<int> u = {
+            {1, 0, 3},
+            {4, 5, 0},
+            {7, 8, 9}
+        };
+        REQUIRE(u.RemoveWithShift([](int v) { return v == 0; }, ShiftDirection::Up, -1) == 2);
+        REQUIRE(u == Grid<int>{
+            {1, 5, 3},
+            {4, 8, 9},
+            {7, -1, -1}
+        });
+
+        // Left direction with value
+        Grid<int> l = {
+            {1, 9, 2, 9},
+            {3, 4, 9, 5}
+        };
+        REQUIRE(l.RemoveWithShift(9, ShiftDirection::Left, 0) == 3);
+        REQUIRE(l == Grid<int>{
+            {1, 2, 0, 0},
+            {3, 4, 5, 0}
+        });
+
+        // Right direction with value
+        Grid<int> r = {
+            {1, 9, 2, 9},
+            {3, 4, 9, 5}
+        };
+        REQUIRE(r.RemoveWithShift(9, ShiftDirection::Right, 0) == 3);
+        REQUIRE(r == Grid<int>{
+            {0, 0, 1, 2},
+            {0, 3, 4, 5}
+        });
+    }
+}

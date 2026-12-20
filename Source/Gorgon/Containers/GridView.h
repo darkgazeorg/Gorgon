@@ -922,6 +922,62 @@ namespace Gorgon::Containers {
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         size_t FloodFill(Args_ &&...args);
 
+        /// Shifts all elements upward by amount rows, filling vacated bottom rows with fillValue.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void ShiftUp(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Shifts all elements downward by amount rows, filling vacated top rows with fillValue.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void ShiftDown(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Shifts all elements leftward by amount columns, filling vacated right columns with fillValue.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void ShiftLeft(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Shifts all elements rightward by amount columns, filling vacated left columns with fillValue.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void ShiftRight(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Rotates all rows upward by amount with wrap-around.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RotateUp(int amount = 1);
+
+        /// Rotates all rows downward by amount with wrap-around.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RotateDown(int amount = 1);
+
+        /// Rotates all columns leftward by amount with wrap-around.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RotateLeft(int amount = 1);
+
+        /// Rotates all columns rightward by amount with wrap-around.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RotateRight(int amount = 1);
+
+        /// Removes a single row and shifts remaining rows in the given direction (Up or Down).
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RemoveRowWithShift(int row, ShiftDirection shift = ShiftDirection::Down,
+                                const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Removes multiple rows in a single pass and shifts remaining rows (Up or Down).
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift = ShiftDirection::Down,
+                                 const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Removes a single column and shifts remaining columns in the given direction (Left or Right).
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RemoveColumnWithShift(int column, ShiftDirection shift = ShiftDirection::Left,
+                                   const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Removes multiple columns in a single pass and shifts remaining columns (Left or Right).
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift = ShiftDirection::Left,
+                                    const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Removes cells matching a selection, predicate, or value and shifts remaining cells.
+        template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        size_t RemoveWithShift(Args_ &&...args);
+
         /// Returns an iterator to the beginning of the grid data.
         GridIterator<T_> begin() { return {data, size, stride, {0, 0}}; }
 

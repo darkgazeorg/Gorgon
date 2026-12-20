@@ -459,6 +459,46 @@ namespace Gorgon::Containers {
         template<class... Args_>
         size_t FloodFill(Args_ &&...args);
 
+        /// Shifts all elements upward by amount rows, filling vacated bottom rows with fillValue.
+        void ShiftUp(int amount = 1, const T_ &fillValue = T_{});
+
+        /// Shifts all elements downward by amount rows, filling vacated top rows with fillValue.
+        void ShiftDown(int amount = 1, const T_ &fillValue = T_{});
+
+        /// Shifts all elements leftward by amount columns, filling vacated right columns with fillValue.
+        void ShiftLeft(int amount = 1, const T_ &fillValue = T_{});
+
+        /// Shifts all elements rightward by amount columns, filling vacated left columns with fillValue.
+        void ShiftRight(int amount = 1, const T_ &fillValue = T_{});
+
+        /// Rotates all rows upward by amount with wrap-around.
+        void RotateUp(int amount = 1);
+
+        /// Rotates all rows downward by amount with wrap-around.
+        void RotateDown(int amount = 1);
+
+        /// Rotates all columns leftward by amount with wrap-around.
+        void RotateLeft(int amount = 1);
+
+        /// Rotates all columns rightward by amount with wrap-around.
+        void RotateRight(int amount = 1);
+
+        /// Removes a single row and shifts remaining rows in the given direction (Up or Down).
+        void RemoveRowWithShift(int row, ShiftDirection shift = ShiftDirection::Down, const T_ &fillValue = T_{});
+
+        /// Removes multiple rows in a single pass and shifts remaining rows (Up or Down).
+        void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift = ShiftDirection::Down, const T_ &fillValue = T_{});
+
+        /// Removes a single column and shifts remaining columns in the given direction (Left or Right).
+        void RemoveColumnWithShift(int column, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = T_{});
+
+        /// Removes multiple columns in a single pass and shifts remaining columns (Left or Right).
+        void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = T_{});
+
+        /// Removes cells matching a selection, predicate, or value and shifts remaining cells.
+        template<class... Args_>
+        size_t RemoveWithShift(Args_ &&...args);
+
         /// Replaces the grid's internal data and size with the given vector.
         /// Throws std::invalid_argument if newData.size() does not match newSize.Width * newSize.Height.
         void Assign(std::vector<T_> newData, Geometry::Size newSize) {

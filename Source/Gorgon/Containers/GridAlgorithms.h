@@ -26,6 +26,12 @@ namespace Gorgon::Containers {
 
     /// @cond INTERNAL
     namespace internal {
+        /// Trait identifying GridSelection specializations for SFINAE overload disambiguation.
+        template<class>
+        struct IsGridSelection : std::false_type {};
+
+        template<class U_>
+        struct IsGridSelection<GridSelection<U_>> : std::true_type {};
         /// Returns a thread-local default Mersenne Twister RNG for randomized grid algorithms.
         inline std::mt19937 &DefaultGridRng() {
             thread_local std::mt19937 rng{std::random_device{}()};
@@ -135,6 +141,113 @@ namespace Gorgon::Containers {
             else {
                 return pred(value);
             }
+        }
+
+        /// Reverses a contiguous index span along a single column of a GridView.
+        template<class T_>
+        void ReverseColumnRange(GridView<T_> &view, int x, int first, int last) {
+            using std::swap;
+            while(first < last) {
+                --last;
+                swap(view(x, first), view(x, last));
+                ++first;
+            }
+        }
+
+        /// Reverses a contiguous index span along a single row of a GridView.
+        template<class T_>
+        void ReverseRowRange(GridView<T_> &view, int y, int first, int last) {
+            using std::swap;
+            while(first < last) {
+                --last;
+                swap(view(first, y), view(last, y));
+                ++first;
+            }
+        }
+
+        /// Compacts a GridView using a flat row-major removal mask and returns the removed count.
+        template<class T_>
+        size_t CompactWithMask(GridView<T_> view, const std::vector<uint8_t> &mask, size_t removed,
+                               ShiftDirection shift, const std::remove_const_t<T_> &fillValue) {
+            if(removed == 0) {
+                return 0;
+            }
+
+            const std::remove_const_t<T_> fill = fillValue;
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+
+            switch(shift) {
+                case ShiftDirection::Down:
+                    for(int x = 0; x < w; ++x) {
+                        int writeY = h - 1;
+                        for(int readY = h - 1; readY >= 0; --readY) {
+                            if(!mask[size_t(readY) * w + x]) {
+                                if(readY != writeY) {
+                                    view(x, writeY) = std::move(view(x, readY));
+                                }
+                                --writeY;
+                            }
+                        }
+                        for(int y = 0; y <= writeY; ++y) {
+                            view(x, y) = fill;
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Up:
+                    for(int x = 0; x < w; ++x) {
+                        int writeY = 0;
+                        for(int readY = 0; readY < h; ++readY) {
+                            if(!mask[size_t(readY) * w + x]) {
+                                if(readY != writeY) {
+                                    view(x, writeY) = std::move(view(x, readY));
+                                }
+                                ++writeY;
+                            }
+                        }
+                        for(int y = writeY; y < h; ++y) {
+                            view(x, y) = fill;
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Right:
+                    for(int y = 0; y < h; ++y) {
+                        int writeX = w - 1;
+                        for(int readX = w - 1; readX >= 0; --readX) {
+                            if(!mask[size_t(y) * w + readX]) {
+                                if(readX != writeX) {
+                                    view(writeX, y) = std::move(view(readX, y));
+                                }
+                                --writeX;
+                            }
+                        }
+                        for(int x = 0; x <= writeX; ++x) {
+                            view(x, y) = fill;
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Left:
+                    for(int y = 0; y < h; ++y) {
+                        int writeX = 0;
+                        for(int readX = 0; readX < w; ++readX) {
+                            if(!mask[size_t(y) * w + readX]) {
+                                if(readX != writeX) {
+                                    view(writeX, y) = std::move(view(readX, y));
+                                }
+                                ++writeX;
+                            }
+                        }
+                        for(int x = writeX; x < w; ++x) {
+                            view(x, y) = fill;
+                        }
+                    }
+                    break;
+            }
+
+            return removed;
         }
     }
     /// @endcond
@@ -600,6 +713,437 @@ namespace Gorgon::Containers {
     }
 
     // =========================================================================
+    // Shift / Rotate
+    // =========================================================================
+
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void ShiftDown(GridView<T_> view, int amount = 1,
+                   const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{});
+
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void ShiftRight(GridView<T_> view, int amount = 1,
+                    const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{});
+
+    /// Shifts all elements upward by amount rows, filling vacated bottom rows with fillValue.
+    /// Negative amounts shift downward.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void ShiftUp(GridView<T_> view, int amount = 1,
+                 const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        if(amount < 0) {
+            ShiftDown(view, -amount, fillValue);
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+
+        const std::remove_const_t<T_> fill = fillValue;
+        if(amount >= h) {
+            view.Fill(fill);
+            return;
+        }
+
+        for(int y = 0; y < h - amount; ++y) {
+            for(int x = 0; x < w; ++x) {
+                view(x, y) = std::move(view(x, y + amount));
+            }
+        }
+        for(int y = h - amount; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                view(x, y) = fill;
+            }
+        }
+    }
+
+    /// Shifts all elements downward by amount rows, filling vacated top rows with fillValue.
+    /// Negative amounts shift upward.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int>>
+    void ShiftDown(GridView<T_> view, int amount,
+                   const std::remove_const_t<T_> &fillValue) {
+        if(amount < 0) {
+            ShiftUp(view, -amount, fillValue);
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+
+        const std::remove_const_t<T_> fill = fillValue;
+        if(amount >= h) {
+            view.Fill(fill);
+            return;
+        }
+
+        for(int y = h - 1; y >= amount; --y) {
+            for(int x = 0; x < w; ++x) {
+                view(x, y) = std::move(view(x, y - amount));
+            }
+        }
+        for(int y = 0; y < amount; ++y) {
+            for(int x = 0; x < w; ++x) {
+                view(x, y) = fill;
+            }
+        }
+    }
+
+    /// Shifts all elements leftward by amount columns, filling vacated right columns with fillValue.
+    /// Negative amounts shift rightward.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void ShiftLeft(GridView<T_> view, int amount = 1,
+                   const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        if(amount < 0) {
+            ShiftRight(view, -amount, fillValue);
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+
+        const std::remove_const_t<T_> fill = fillValue;
+        if(amount >= w) {
+            view.Fill(fill);
+            return;
+        }
+
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w - amount; ++x) {
+                view(x, y) = std::move(view(x + amount, y));
+            }
+            for(int x = w - amount; x < w; ++x) {
+                view(x, y) = fill;
+            }
+        }
+    }
+
+    /// Shifts all elements rightward by amount columns, filling vacated left columns with fillValue.
+    /// Negative amounts shift leftward.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int>>
+    void ShiftRight(GridView<T_> view, int amount,
+                    const std::remove_const_t<T_> &fillValue) {
+        if(amount < 0) {
+            ShiftLeft(view, -amount, fillValue);
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+
+        const std::remove_const_t<T_> fill = fillValue;
+        if(amount >= w) {
+            view.Fill(fill);
+            return;
+        }
+
+        for(int y = 0; y < h; ++y) {
+            for(int x = w - 1; x >= amount; --x) {
+                view(x, y) = std::move(view(x - amount, y));
+            }
+            for(int x = 0; x < amount; ++x) {
+                view(x, y) = fill;
+            }
+        }
+    }
+
+    /// Rotates all rows upward by amount with wrap-around (negative amounts rotate downward).
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RotateUp(GridView<T_> view, int amount = 1) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(w == 0 || h <= 1) {
+            return;
+        }
+
+        const int k = ((amount % h) + h) % h;
+        if(k == 0) {
+            return;
+        }
+
+        for(int x = 0; x < w; ++x) {
+            internal::ReverseColumnRange(view, x, 0, k);
+            internal::ReverseColumnRange(view, x, k, h);
+            internal::ReverseColumnRange(view, x, 0, h);
+        }
+    }
+
+    /// Rotates all rows downward by amount with wrap-around (negative amounts rotate upward).
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RotateDown(GridView<T_> view, int amount = 1) {
+        RotateUp(view, -amount);
+    }
+
+    /// Rotates all columns leftward by amount with wrap-around (negative amounts rotate rightward).
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RotateLeft(GridView<T_> view, int amount = 1) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(h == 0 || w <= 1) {
+            return;
+        }
+
+        const int k = ((amount % w) + w) % w;
+        if(k == 0) {
+            return;
+        }
+
+        for(int y = 0; y < h; ++y) {
+            internal::ReverseRowRange(view, y, 0, k);
+            internal::ReverseRowRange(view, y, k, w);
+            internal::ReverseRowRange(view, y, 0, w);
+        }
+    }
+
+    /// Rotates all columns rightward by amount with wrap-around (negative amounts rotate leftward).
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RotateRight(GridView<T_> view, int amount = 1) {
+        RotateLeft(view, -amount);
+    }
+
+    // =========================================================================
+    // RemoveWithShift
+    // =========================================================================
+
+    /// Removes the specified rows in a single O(W*H) pass and shifts remaining rows in shift direction
+    /// (Up or Down), filling vacated rows with fillValue.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RemoveRowsWithShift(GridView<T_> view, std::vector<int> rows,
+                             ShiftDirection shift = ShiftDirection::Down,
+                             const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        ASSERT(shift == ShiftDirection::Down || shift == ShiftDirection::Up,
+               "Row removal requires Up or Down shift direction");
+        if(rows.empty()) {
+            return;
+        }
+
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        for(int r : rows) {
+            ASSERT(r >= 0 && r < h, "Row index out of bounds");
+            (void)r;
+        }
+        if(w == 0 || h == 0) {
+            return;
+        }
+
+        std::sort(rows.begin(), rows.end());
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+
+        std::vector<uint8_t> removed(size_t(h), 0);
+        for(int r : rows) {
+            removed[size_t(r)] = 1;
+        }
+
+        const std::remove_const_t<T_> fill = fillValue;
+        if(shift == ShiftDirection::Down) {
+            int writeY = h - 1;
+            for(int readY = h - 1; readY >= 0; --readY) {
+                if(!removed[size_t(readY)]) {
+                    if(readY != writeY) {
+                        for(int x = 0; x < w; ++x) {
+                            view(x, writeY) = std::move(view(x, readY));
+                        }
+                    }
+                    --writeY;
+                }
+            }
+            for(int y = 0; y <= writeY; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    view(x, y) = fill;
+                }
+            }
+        }
+        else {
+            int writeY = 0;
+            for(int readY = 0; readY < h; ++readY) {
+                if(!removed[size_t(readY)]) {
+                    if(readY != writeY) {
+                        for(int x = 0; x < w; ++x) {
+                            view(x, writeY) = std::move(view(x, readY));
+                        }
+                    }
+                    ++writeY;
+                }
+            }
+            for(int y = writeY; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Removes a single row and shifts remaining rows in shift direction (Up or Down).
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RemoveRowWithShift(GridView<T_> view, int row,
+                            ShiftDirection shift = ShiftDirection::Down,
+                            const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        ASSERT(row >= 0 && row < view.GetHeight(), "Row index out of bounds");
+        RemoveRowsWithShift(view, {row}, shift, fillValue);
+    }
+
+    /// Removes the specified columns in a single O(W*H) pass and shifts remaining columns in shift direction
+    /// (Left or Right), filling vacated columns with fillValue.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_> view, std::vector<int> columns,
+                                ShiftDirection shift = ShiftDirection::Left,
+                                const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        ASSERT(shift == ShiftDirection::Left || shift == ShiftDirection::Right,
+               "Column removal requires Left or Right shift direction");
+        if(columns.empty()) {
+            return;
+        }
+
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        for(int c : columns) {
+            ASSERT(c >= 0 && c < w, "Column index out of bounds");
+            (void)c;
+        }
+        if(w == 0 || h == 0) {
+            return;
+        }
+
+        std::sort(columns.begin(), columns.end());
+        columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+
+        std::vector<uint8_t> removed(size_t(w), 0);
+        for(int c : columns) {
+            removed[size_t(c)] = 1;
+        }
+
+        const std::remove_const_t<T_> fill = fillValue;
+        if(shift == ShiftDirection::Left) {
+            int writeX = 0;
+            for(int readX = 0; readX < w; ++readX) {
+                if(!removed[size_t(readX)]) {
+                    if(readX != writeX) {
+                        for(int y = 0; y < h; ++y) {
+                            view(writeX, y) = std::move(view(readX, y));
+                        }
+                    }
+                    ++writeX;
+                }
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = writeX; x < w; ++x) {
+                    view(x, y) = fill;
+                }
+            }
+        }
+        else {
+            int writeX = w - 1;
+            for(int readX = w - 1; readX >= 0; --readX) {
+                if(!removed[size_t(readX)]) {
+                    if(readX != writeX) {
+                        for(int y = 0; y < h; ++y) {
+                            view(writeX, y) = std::move(view(readX, y));
+                        }
+                    }
+                    --writeX;
+                }
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x <= writeX; ++x) {
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Removes a single column and shifts remaining columns in shift direction (Left or Right).
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RemoveColumnWithShift(GridView<T_> view, int column,
+                               ShiftDirection shift = ShiftDirection::Left,
+                               const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        ASSERT(column >= 0 && column < view.GetWidth(), "Column index out of bounds");
+        RemoveColumnsWithShift(view, {column}, shift, fillValue);
+    }
+
+    /// Removes all cells referenced by selection and compacts remaining cells in shift direction.
+    /// Returns the number of unique cells removed.
+    template<class T_, class O_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    size_t RemoveWithShift(GridView<T_> view, const GridSelection<O_> &selection,
+                           ShiftDirection shift = ShiftDirection::Down,
+                           const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        if(selection.IsEmpty() || view.GetTotalSize() == 0) {
+            return 0;
+        }
+
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "Selection must reference the same grid view");
+
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(const auto &pt : selection.GetPoints()) {
+            if(view.IsInside(pt)) {
+                const size_t idx = size_t(pt.Y) * w + pt.X;
+                if(!mask[idx]) {
+                    mask[idx] = 1;
+                    ++removed;
+                }
+            }
+        }
+
+        return internal::CompactWithMask(view, mask, removed, shift, fillValue);
+    }
+
+    /// Removes all cells matching pred (accepting `(Point, const T&)` or `(const T&)`) and shifts
+    /// remaining cells in shift direction. Returns the number of removed cells.
+    template<class T_, class Pred_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Pred_>>::value &&
+                              (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>), int> = 0>
+    size_t RemoveWithShift(GridView<T_> view, Pred_ &&pred,
+                           ShiftDirection shift = ShiftDirection::Down,
+                           const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(w == 0 || h == 0) {
+            return 0;
+        }
+
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                if(internal::InvokeCellPred(pred, Geometry::Point{x, y}, view(x, y))) {
+                    mask[size_t(y) * w + x] = 1;
+                    ++removed;
+                }
+            }
+        }
+
+        return internal::CompactWithMask(view, mask, removed, shift, fillValue);
+    }
+
+    /// Removes all cells equal to valueToRemove and shifts remaining cells in shift direction.
+    /// Returns the number of removed cells.
+    template<class T_, class Val_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Val_>>::value &&
+                              !std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
+                              !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
+                              std::is_convertible_v<const Val_ &, std::remove_const_t<T_>>, int> = 0>
+    size_t RemoveWithShift(GridView<T_> view, const Val_ &valueToRemove,
+                           ShiftDirection shift = ShiftDirection::Down,
+                           const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        const std::remove_const_t<T_> target = valueToRemove;
+        return RemoveWithShift(view, [&](const std::remove_const_t<T_> &v) { return v == target; }, shift, fillValue);
+    }
+
+    // =========================================================================
     // Inline Member Forwarder Definitions
     // =========================================================================
 
@@ -809,6 +1353,150 @@ namespace Gorgon::Containers {
     template<class... Args_>
     size_t Grid<T_>::FloodFill(Args_ &&...args) {
         return Containers::FloodFill(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::ShiftUp(int amount, const std::remove_const_t<U_> &fillValue) {
+        Containers::ShiftUp(*this, amount, fillValue);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::ShiftDown(int amount, const std::remove_const_t<U_> &fillValue) {
+        Containers::ShiftDown(*this, amount, fillValue);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::ShiftLeft(int amount, const std::remove_const_t<U_> &fillValue) {
+        Containers::ShiftLeft(*this, amount, fillValue);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::ShiftRight(int amount, const std::remove_const_t<U_> &fillValue) {
+        Containers::ShiftRight(*this, amount, fillValue);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RotateUp(int amount) {
+        Containers::RotateUp(*this, amount);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RotateDown(int amount) {
+        Containers::RotateDown(*this, amount);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RotateLeft(int amount) {
+        Containers::RotateLeft(*this, amount);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RotateRight(int amount) {
+        Containers::RotateRight(*this, amount);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RemoveRowWithShift(int row, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
+        Containers::RemoveRowWithShift(*this, row, shift, fillValue);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
+        Containers::RemoveRowsWithShift(*this, std::move(rows), shift, fillValue);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RemoveColumnWithShift(int column, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
+        Containers::RemoveColumnWithShift(*this, column, shift, fillValue);
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void GridView<T_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
+        Containers::RemoveColumnsWithShift(*this, std::move(columns), shift, fillValue);
+    }
+
+    template<class T_>
+    template<class... Args_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    size_t GridView<T_>::RemoveWithShift(Args_ &&...args) {
+        return Containers::RemoveWithShift(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    void Grid<T_>::ShiftUp(int amount, const T_ &fillValue) {
+        Containers::ShiftUp(GetView(), amount, fillValue);
+    }
+
+    template<class T_>
+    void Grid<T_>::ShiftDown(int amount, const T_ &fillValue) {
+        Containers::ShiftDown(GetView(), amount, fillValue);
+    }
+
+    template<class T_>
+    void Grid<T_>::ShiftLeft(int amount, const T_ &fillValue) {
+        Containers::ShiftLeft(GetView(), amount, fillValue);
+    }
+
+    template<class T_>
+    void Grid<T_>::ShiftRight(int amount, const T_ &fillValue) {
+        Containers::ShiftRight(GetView(), amount, fillValue);
+    }
+
+    template<class T_>
+    void Grid<T_>::RotateUp(int amount) {
+        Containers::RotateUp(GetView(), amount);
+    }
+
+    template<class T_>
+    void Grid<T_>::RotateDown(int amount) {
+        Containers::RotateDown(GetView(), amount);
+    }
+
+    template<class T_>
+    void Grid<T_>::RotateLeft(int amount) {
+        Containers::RotateLeft(GetView(), amount);
+    }
+
+    template<class T_>
+    void Grid<T_>::RotateRight(int amount) {
+        Containers::RotateRight(GetView(), amount);
+    }
+
+    template<class T_>
+    void Grid<T_>::RemoveRowWithShift(int row, ShiftDirection shift, const T_ &fillValue) {
+        Containers::RemoveRowWithShift(GetView(), row, shift, fillValue);
+    }
+
+    template<class T_>
+    void Grid<T_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, const T_ &fillValue) {
+        Containers::RemoveRowsWithShift(GetView(), std::move(rows), shift, fillValue);
+    }
+
+    template<class T_>
+    void Grid<T_>::RemoveColumnWithShift(int column, ShiftDirection shift, const T_ &fillValue) {
+        Containers::RemoveColumnWithShift(GetView(), column, shift, fillValue);
+    }
+
+    template<class T_>
+    void Grid<T_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const T_ &fillValue) {
+        Containers::RemoveColumnsWithShift(GetView(), std::move(columns), shift, fillValue);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    size_t Grid<T_>::RemoveWithShift(Args_ &&...args) {
+        return Containers::RemoveWithShift(GetView(), std::forward<Args_>(args)...);
     }
 
 }
