@@ -170,6 +170,7 @@ namespace Gorgon::Containers {
         size_t CompactWithMask(GridView<T_> view, const std::vector<uint8_t> &mask, size_t removed,
                                ShiftDirection shift, const std::remove_const_t<T_> &fillValue) {
             if(removed == 0) {
+                // Nothing matched, skip compaction pass
                 return 0;
             }
 
@@ -183,6 +184,7 @@ namespace Gorgon::Containers {
                         int writeY = h - 1;
                         for(int readY = h - 1; readY >= 0; --readY) {
                             if(!mask[size_t(readY) * w + x]) {
+                                // Skip self-move before the first removed cell
                                 if(readY != writeY) {
                                     view(x, writeY) = std::move(view(x, readY));
                                 }
@@ -200,6 +202,7 @@ namespace Gorgon::Containers {
                         int writeY = 0;
                         for(int readY = 0; readY < h; ++readY) {
                             if(!mask[size_t(readY) * w + x]) {
+                                // Skip self-move before the first removed cell
                                 if(readY != writeY) {
                                     view(x, writeY) = std::move(view(x, readY));
                                 }
@@ -217,6 +220,7 @@ namespace Gorgon::Containers {
                         int writeX = w - 1;
                         for(int readX = w - 1; readX >= 0; --readX) {
                             if(!mask[size_t(y) * w + readX]) {
+                                // Skip self-move before the first removed cell
                                 if(readX != writeX) {
                                     view(writeX, y) = std::move(view(readX, y));
                                 }
@@ -234,6 +238,7 @@ namespace Gorgon::Containers {
                         int writeX = 0;
                         for(int readX = 0; readX < w; ++readX) {
                             if(!mask[size_t(y) * w + readX]) {
+                                // Skip self-move before the first removed cell
                                 if(readX != writeX) {
                                     view(writeX, y) = std::move(view(readX, y));
                                 }
@@ -504,6 +509,7 @@ namespace Gorgon::Containers {
     /// Randomly shuffles all elements in grid using the given RNG.
     template<class T_, class URBG_>
     void Shuffle(Grid<T_> &grid, URBG_ &&rng) {
+        // A continuous grid, shuffle underlying vector directly
         std::shuffle(grid.GetData().begin(), grid.GetData().end(), std::forward<URBG_>(rng));
     }
 
@@ -607,6 +613,7 @@ namespace Gorgon::Containers {
     GridSelection<T_> FloodFind(GridView<T_> view, Geometry::Point start, Pred_ &&pred,
                                 Connectivity connectivity = Connectivity::Four) {
         if(!view.IsInside(start) || !internal::InvokeCellPred(pred, start, view(start))) {
+            // Start is out of bounds or rejected, return empty selection without allocating BFS buffers
             return GridSelection<T_>(view.GetData(), view.GetSize(), view.GetStride());
         }
 
@@ -645,6 +652,7 @@ namespace Gorgon::Containers {
             }
         }
 
+        // Move BFS queue directly into the selection's point list without copying
         return GridSelection<T_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(queue));
     }
 
@@ -741,6 +749,7 @@ namespace Gorgon::Containers {
 
         const std::remove_const_t<T_> fill = fillValue;
         if(amount >= h) {
+            // Shift covers entire height, fill whole view directly
             view.Fill(fill);
             return;
         }
@@ -774,6 +783,7 @@ namespace Gorgon::Containers {
 
         const std::remove_const_t<T_> fill = fillValue;
         if(amount >= h) {
+            // Shift covers entire height, fill whole view directly
             view.Fill(fill);
             return;
         }
@@ -807,6 +817,7 @@ namespace Gorgon::Containers {
 
         const std::remove_const_t<T_> fill = fillValue;
         if(amount >= w) {
+            // Shift covers entire width, fill whole view directly
             view.Fill(fill);
             return;
         }
@@ -838,6 +849,7 @@ namespace Gorgon::Containers {
 
         const std::remove_const_t<T_> fill = fillValue;
         if(amount >= w) {
+            // Shift covers entire width, fill whole view directly
             view.Fill(fill);
             return;
         }
@@ -863,9 +875,11 @@ namespace Gorgon::Containers {
 
         const int k = ((amount % h) + h) % h;
         if(k == 0) {
+            // Full-cycle multiple, nothing to rotate
             return;
         }
 
+        // Three-reversal rotation in place without temporary buffer
         for(int x = 0; x < w; ++x) {
             internal::ReverseColumnRange(view, x, 0, k);
             internal::ReverseColumnRange(view, x, k, h);
@@ -890,9 +904,11 @@ namespace Gorgon::Containers {
 
         const int k = ((amount % w) + w) % w;
         if(k == 0) {
+            // Full-cycle multiple, nothing to rotate
             return;
         }
 
+        // Three-reversal rotation in place without temporary buffer
         for(int y = 0; y < h; ++y) {
             internal::ReverseRowRange(view, y, 0, k);
             internal::ReverseRowRange(view, y, k, w);
@@ -945,6 +961,7 @@ namespace Gorgon::Containers {
             int writeY = h - 1;
             for(int readY = h - 1; readY >= 0; --readY) {
                 if(!removed[size_t(readY)]) {
+                    // Skip self-move before the first removed row
                     if(readY != writeY) {
                         for(int x = 0; x < w; ++x) {
                             view(x, writeY) = std::move(view(x, readY));
@@ -963,6 +980,7 @@ namespace Gorgon::Containers {
             int writeY = 0;
             for(int readY = 0; readY < h; ++readY) {
                 if(!removed[size_t(readY)]) {
+                    // Skip self-move before the first removed row
                     if(readY != writeY) {
                         for(int x = 0; x < w; ++x) {
                             view(x, writeY) = std::move(view(x, readY));
@@ -1023,6 +1041,7 @@ namespace Gorgon::Containers {
             int writeX = 0;
             for(int readX = 0; readX < w; ++readX) {
                 if(!removed[size_t(readX)]) {
+                    // Skip self-move before the first removed column
                     if(readX != writeX) {
                         for(int y = 0; y < h; ++y) {
                             view(writeX, y) = std::move(view(readX, y));
@@ -1041,6 +1060,7 @@ namespace Gorgon::Containers {
             int writeX = w - 1;
             for(int readX = w - 1; readX >= 0; --readX) {
                 if(!removed[size_t(readX)]) {
+                    // Skip self-move before the first removed column
                     if(readX != writeX) {
                         for(int y = 0; y < h; ++y) {
                             view(writeX, y) = std::move(view(readX, y));

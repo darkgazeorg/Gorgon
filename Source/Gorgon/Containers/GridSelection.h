@@ -446,6 +446,7 @@ namespace Gorgon::Containers {
             result.reserve(points.size() + other.points.size());
 
             if(points.size() + other.points.size() <= 32) {
+                // Small combined selection, linear scan avoids sort and allocation overhead
                 for(const auto &p : points) {
                     if(std::find(result.begin(), result.end(), p) == result.end()) {
                         result.push_back(p);
@@ -458,6 +459,7 @@ namespace Gorgon::Containers {
                 }
             }
             else {
+                // Larger selection, maintain sorted lookup table for O((N + M) log(N + M)) deduplication
                 auto pointLess = [](Geometry::Point a, Geometry::Point b) {
                     return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
                 };
@@ -495,6 +497,7 @@ namespace Gorgon::Containers {
             }
 
             if(other.points.size() <= 32) {
+                // Small right-hand selection, linear scan avoids sorting overhead
                 for(const auto &p : points) {
                     if(std::find(other.points.begin(), other.points.end(), p) != other.points.end() &&
                        std::find(result.begin(), result.end(), p) == result.end()) {
@@ -503,6 +506,7 @@ namespace Gorgon::Containers {
                 }
             }
             else {
+                // Larger right-hand selection, sort once and binary search
                 auto pointLess = [](Geometry::Point a, Geometry::Point b) {
                     return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
                 };
@@ -538,6 +542,7 @@ namespace Gorgon::Containers {
             }
 
             if(other.points.size() <= 32 && points.size() <= 32) {
+                // Small selections, linear scan avoids sorting overhead
                 for(const auto &p : points) {
                     if(std::find(other.points.begin(), other.points.end(), p) == other.points.end() &&
                        std::find(result.begin(), result.end(), p) == result.end()) {
@@ -546,6 +551,7 @@ namespace Gorgon::Containers {
                 }
             }
             else {
+                // Larger selections, sort right-hand points once and binary search
                 auto pointLess = [](Geometry::Point a, Geometry::Point b) {
                     return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
                 };

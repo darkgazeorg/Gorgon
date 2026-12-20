@@ -2101,3 +2101,196 @@ TEST_CASE("Grid Shift, Rotate, and RemoveWithShift", "[Grid][GridView][GridAlgor
         });
     }
 }
+
+namespace {
+    struct TestTile {
+        int id = 0;
+        int x = -1;
+        int y = -1;
+
+        bool operator==(const TestTile &o) const {
+            return id == o.id && x == o.x && y == o.y;
+        }
+    };
+
+    inline bool operator==(const TestTile &t, int id) {
+        return t.id == id;
+    }
+
+    inline bool operator==(int id, const TestTile &t) {
+        return t.id == id;
+    }
+}
+
+TEST_CASE("Grid::TransposedView and cross-type operations", "[Grid][GridView]") {
+    SECTION("Grid::TransposedView mutable and const") {
+        Grid<int> rect = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        auto tv = rect.TransposedView();
+        REQUIRE(tv.GetSize() == Size(2, 3));
+        REQUIRE(tv == Grid<int>{{1, 4}, {2, 5}, {3, 6}});
+
+        tv(1, 2) = 99;
+        REQUIRE(rect(2, 1) == 99);
+
+        const Grid<int> &crect = rect;
+        auto ctv = crect.TransposedView();
+        REQUIRE(ctv.GetSize() == Size(2, 3));
+        REQUIRE(ctv(1, 2) == 99);
+
+        rect.Transpose();
+        Grid<int> expected = {{1, 4}, {2, 5}, {3, 99}};
+        REQUIRE(rect == expected);
+    }
+
+    SECTION("Heterogeneous equality and inequality operators") {
+        Grid<int> gi = {{1, 2}, {3, 4}};
+        Grid<short> gs = {{1, 2}, {3, 4}};
+        Grid<short> gsDiff = {{1, 2}, {3, 5}};
+        Grid<double> gd = {{1.0, 2.0}, {3.0, 4.0}};
+
+        REQUIRE(gi == gs);
+        REQUIRE_FALSE(gi != gs);
+        REQUIRE(gi != gsDiff);
+        REQUIRE(gi == gs.GetView());
+        REQUIRE(gs.GetView() == gi);
+        REQUIRE(gi.GetView() == gd.GetView());
+        REQUIRE(gi.GetView() != gsDiff.GetView());
+        REQUIRE(static_cast<GridView<const int>>(gi.GetView()) == gd.GetView());
+
+        // Symmetric cross-type comparison with custom struct
+        Grid<TestTile> tiles = {
+            {TestTile{1, 0, 0}, TestTile{2, 1, 0}},
+            {TestTile{3, 0, 1}, TestTile{4, 1, 1}}
+        };
+        REQUIRE(tiles == gi);
+        REQUIRE(gi == tiles);
+        REQUIRE(tiles == gi.GetView());
+        REQUIRE(gi.GetView() == tiles);
+    }
+
+    SECTION("Cross-type CopyFrom (direct assignable and converters)") {
+        Grid<uint8_t> srcBytes = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> dst(4, 3, 0);
+
+        // Direct assignable from Grid (contiguous & offset)
+        dst.CopyFrom(srcBytes);
+        REQUIRE(dst(0, 0) == 1);
+        REQUIRE(dst(2, 1) == 6);
+        REQUIRE(dst(3, 0) == 0);
+
+        // Direct assignable from strided slice with offset
+        dst.Fill(0);
+        dst.CopyFrom(srcBytes.Slice(1, 0, 2, 2), 1, 1);
+        REQUIRE(dst(1, 1) == 2);
+        REQUIRE(dst(2, 2) == 6);
+        REQUIRE(dst(0, 0) == 0);
+
+        // Direct assignable into GridView from Grid
+        dst.Fill(0);
+        dst.Slice(1, 0, 3, 2).CopyFrom(srcBytes);
+        REQUIRE(dst(1, 0) == 1);
+        REQUIRE(dst(3, 1) == 6);
+
+        // Converter taking (const O_&) at (0, 0)
+        Grid<TestTile> tileGrid(3, 2);
+        tileGrid.CopyFrom(srcBytes, [](uint8_t id) { return TestTile{id * 10, 0, 0}; });
+        REQUIRE(tileGrid(2, 1) == TestTile{60, 0, 0});
+
+        // Converter taking (Point srcPos, const O_&) with Point destination
+        Grid<TestTile> offsetTiles(4, 3);
+        offsetTiles.CopyFrom(srcBytes, Point(1, 1), [](Point p, uint8_t id) {
+            return TestTile{id, p.X, p.Y};
+        });
+        REQUIRE(offsetTiles(1, 1) == TestTile{1, 0, 0});
+        REQUIRE(offsetTiles(3, 2) == TestTile{6, 2, 1});
+        REQUIRE(offsetTiles(0, 0) == TestTile{0, -1, -1});
+
+        // Converter taking (int x, int y, const O_&) with (x, y) destination and clipping
+        offsetTiles.Fill(TestTile{0, -1, -1});
+        offsetTiles.CopyFrom(srcBytes.GetView(), -1, -1, [](int x, int y, uint8_t id) {
+            return TestTile{id, x, y};
+        });
+        REQUIRE(offsetTiles(0, 0) == TestTile{5, 1, 1});
+        REQUIRE(offsetTiles(1, 0) == TestTile{6, 2, 1});
+        REQUIRE(offsetTiles(2, 0) == TestTile{0, -1, -1});
+
+        // Overlapping same-type CopyFrom with converter
+        Grid<int> self = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        self.CopyFrom(self.Slice(0, 0, 2, 2), 1, 1, [](int v) { return v * 10; });
+        REQUIRE(self(1, 1) == 10);
+        REQUIRE(self(2, 1) == 20);
+        REQUIRE(self(1, 2) == 40);
+        REQUIRE(self(2, 2) == 50);
+    }
+
+    SECTION("Cross-type Assign (direct, self-aliasing slice, and converter)") {
+        Grid<short> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> dst;
+        dst.Assign(src);
+        REQUIRE(dst.GetSize() == Size(3, 2));
+        REQUIRE(dst == src);
+
+        dst.Assign(src.TransposedView());
+        REQUIRE(dst.GetSize() == Size(2, 3));
+        REQUIRE(dst == Grid<int>{{1, 4}, {2, 5}, {3, 6}});
+
+        // Self-aliasing slice Assign
+        Grid<int> self = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        self.Assign(self.Slice(0, 1, 3, 2));
+        REQUIRE(self.GetSize() == Size(3, 2));
+        REQUIRE(self == Grid<int>{{4, 5, 6}, {7, 8, 9}});
+
+        // Converter Assign from Grid and GridView
+        Grid<TestTile> tiles;
+        tiles.Assign(src, [](Point p, short id) { return TestTile{id, p.X, p.Y}; });
+        REQUIRE(tiles.GetSize() == Size(3, 2));
+        REQUIRE(tiles(2, 1) == TestTile{6, 2, 1});
+
+        tiles.Assign(src.GetView(), [](short id) { return TestTile{id + 100, 0, 0}; });
+        REQUIRE(tiles(0, 0) == TestTile{101, 0, 0});
+    }
+
+    SECTION("Cross-type ToGrid on Grid and GridView") {
+        Grid<int> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        auto asFloat = src.ToGrid<float>();
+        REQUIRE(asFloat.GetSize() == Size(3, 2));
+        REQUIRE(asFloat(2, 1) == 6.0f);
+
+        auto tvFloat = src.TransposedView().ToGrid<float>();
+        REQUIRE(tvFloat.GetSize() == Size(2, 3));
+        REQUIRE(tvFloat(1, 2) == 6.0f);
+
+        auto deduced = src.ToGrid([](int v) { return double(v) * 0.5; });
+        static_assert(std::is_same_v<decltype(deduced), Grid<double>>);
+        REQUIRE(deduced(1, 1) == 2.5);
+
+        auto explicitTiles = src.Slice(1, 0, 2, 2).ToGrid<TestTile>([](Point p, int id) {
+            return TestTile{id, p.X, p.Y};
+        });
+        REQUIRE(explicitTiles.GetSize() == Size(2, 2));
+        REQUIRE(explicitTiles(0, 0) == TestTile{2, 0, 0});
+        REQUIRE(explicitTiles(1, 1) == TestTile{6, 1, 1});
+    }
+}
