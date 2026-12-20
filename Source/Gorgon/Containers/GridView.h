@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GridIterator.h"
+#include "GridSelection.h"
 
 #include "../Utils/Assert.h"
 #include "../Geometry/Size.h"
@@ -771,6 +772,72 @@ namespace Gorgon::Containers {
         /// Materializes this view into a new owning Grid by copying all elements in row-major order.
         Grid<std::remove_const_t<T_>> ToGrid() const;
 
+        /// Converts this view into a GridSelection containing all cells in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<T_> ToSelection() {
+            return GridSelection<T_>(*this);
+        }
+
+        /// Converts this view into a const GridSelection containing all cells in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<const T_> ToSelection() const {
+            return GridSelection<const T_>(GridView<const T_>(data, size, stride));
+        }
+
+        /// Returns a GridSelection containing the valid in-bounds neighbors of p in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<T_> Neighbors(Geometry::Point p, Connectivity connectivity = Connectivity::Four) {
+            std::vector<Geometry::Point> pts;
+            pts.reserve(connectivity == Connectivity::Eight ? 8 : 4);
+            for(int dy = -1; dy <= 1; ++dy) {
+                for(int dx = -1; dx <= 1; ++dx) {
+                    if(dx == 0 && dy == 0) {
+                        continue;
+                    }
+                    if(connectivity == Connectivity::Four && dx != 0 && dy != 0) {
+                        continue;
+                    }
+                    const Geometry::Point np{p.X + dx, p.Y + dy};
+                    if(IsInside(np)) {
+                        pts.push_back(np);
+                    }
+                }
+            }
+            return GridSelection<T_>(data, size, stride, std::move(pts));
+        }
+
+        /// Returns a GridSelection containing the valid in-bounds neighbors of (x, y) in row-major order.
+        GridSelection<T_> Neighbors(int x, int y, Connectivity connectivity = Connectivity::Four) {
+            return Neighbors(Geometry::Point{x, y}, connectivity);
+        }
+
+        /// Returns a const GridSelection containing the valid in-bounds neighbors of p in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<const T_> Neighbors(Geometry::Point p, Connectivity connectivity = Connectivity::Four) const {
+            std::vector<Geometry::Point> pts;
+            pts.reserve(connectivity == Connectivity::Eight ? 8 : 4);
+            for(int dy = -1; dy <= 1; ++dy) {
+                for(int dx = -1; dx <= 1; ++dx) {
+                    if(dx == 0 && dy == 0) {
+                        continue;
+                    }
+                    if(connectivity == Connectivity::Four && dx != 0 && dy != 0) {
+                        continue;
+                    }
+                    const Geometry::Point np{p.X + dx, p.Y + dy};
+                    if(IsInside(np)) {
+                        pts.push_back(np);
+                    }
+                }
+            }
+            return GridSelection<const T_>(data, size, stride, std::move(pts));
+        }
+
+        /// Returns a const GridSelection containing the valid in-bounds neighbors of (x, y) in row-major order.
+        GridSelection<const T_> Neighbors(int x, int y, Connectivity connectivity = Connectivity::Four) const {
+            return Neighbors(Geometry::Point{x, y}, connectivity);
+        }
+
         /// Returns a range for iterating over all rows as GridView values: `for(auto row : view.Rows())`.
         RowRange Rows() {
             return RowRange(*this);
@@ -813,6 +880,28 @@ namespace Gorgon::Containers {
     template<class T_>
     void swap(GridView<T_> &a, GridView<T_> &b) noexcept {
         a.Swap(b);
+    }
+
+    template<class T_>
+    GridSelection<T_>::GridSelection(const GridView<T_> &view, std::vector<Geometry::Point> points) :
+        data(const_cast<T_ *>(view.GetData())),
+        size(view.GetSize()),
+        stride(view.GetStride()),
+        points(std::move(points))
+    { }
+
+    template<class T_>
+    GridSelection<T_>::GridSelection(const GridView<T_> &view) :
+        data(const_cast<T_ *>(view.GetData())),
+        size(view.GetSize()),
+        stride(view.GetStride())
+    {
+        points.reserve(view.GetTotalSize());
+        for(int y = 0; y < size.Height; ++y) {
+            for(int x = 0; x < size.Width; ++x) {
+                points.push_back({x, y});
+            }
+        }
     }
 
 }

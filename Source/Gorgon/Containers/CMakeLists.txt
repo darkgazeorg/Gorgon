@@ -7,6 +7,7 @@ target_sources(Gorgon
 		GarbageCollection.h
 		Grid.h
 		GridIterator.h
+		GridSelection.h
 		GridView.h
 		Hashmap.h
 		Image.h

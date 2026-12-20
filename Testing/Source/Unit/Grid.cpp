@@ -4,6 +4,7 @@
 
 #include <Gorgon/Containers/Grid.h>
 #include <Gorgon/Containers/GridIterator.h>
+#include <Gorgon/Containers/GridSelection.h>
 #include <Gorgon/Containers/GridView.h>
 #include <Gorgon/Containers/Image.h>
 #include <algorithm>
@@ -1584,5 +1585,140 @@ TEST_CASE("Grid geometric transformations", "[Grid][GridView]") {
         REQUIRE(empty.GetSize() == Size(3, 0));
         empty.Rotate90();
         REQUIRE(empty.GetSize() == Size(0, 3));
+    }
+}
+
+TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Grid][GridView][GridSelection]") {
+    using SelIt = GridSelection<int>::Iterator;
+    using ConstSelIt = GridSelection<const int>::ConstIterator;
+    static_assert(std::is_same_v<std::iterator_traits<SelIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstSelIt>::iterator_category, std::random_access_iterator_tag>);
+
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("Construction, random-access iteration, std::sort, Fill, Contains") {
+        GridSelection<int> sel(g.GetView(), {{3, 2}, {0, 0}, {2, 1}});
+        REQUIRE(sel.GetSize() == 3);
+        REQUIRE(sel.GetCount() == 3);
+        REQUIRE(sel.GetTotalSize() == 3);
+        REQUIRE_FALSE(sel.IsEmpty());
+        REQUIRE(sel.GetGridSize() == Size(4, 3));
+        REQUIRE(sel.Contains(2, 1));
+        REQUIRE_FALSE(sel.Contains(1, 1));
+        REQUIRE(sel.GetPoint(0) == Point(3, 2));
+        REQUIRE(sel[0] == 23);
+        REQUIRE(sel[1] == 0);
+        REQUIRE(sel[2] == 12);
+
+        // Random-access sort only reorders values at the selected coordinates
+        std::sort(sel.begin(), sel.end());
+        REQUIRE(g(3, 2) == 0);
+        REQUIRE(g(0, 0) == 12);
+        REQUIRE(g(2, 1) == 23);
+        REQUIRE(g(1, 1) == 11); // unselected untouched
+
+        // Iterator position helpers and mutable->const conversion
+        auto it = sel.begin() + 1;
+        REQUIRE(it.GetPosition() == Point(0, 0));
+        REQUIRE(it.GetX() == 0);
+        REQUIRE(it.GetY() == 0);
+        ConstSelIt cit = it;
+        REQUIRE(*cit == 12);
+
+        // Fill selected cells only
+        sel.Fill(99);
+        REQUIRE(g(3, 2) == 99);
+        REQUIRE(g(0, 0) == 99);
+        REQUIRE(g(2, 1) == 99);
+        REQUIRE(g(1, 0) == 1);
+    }
+
+    SECTION("GridView to GridSelection conversion and ToSelection on slice and Image channel") {
+        GridSelection<int> all = g.GetView(); // implicit conversion
+        REQUIRE(all.GetSize() == 12);
+        REQUIRE(all[0] == 0);
+        REQUIRE(all[11] == 23);
+
+        auto sliceSel = g.Slice(1, 1, 2, 2).ToSelection();
+        REQUIRE(sliceSel.GetSize() == 4);
+        sliceSel.Fill(-1);
+        REQUIRE(g(1, 1) == -1);
+        REQUIRE(g(2, 2) == -1);
+        REQUIRE(g(0, 0) == 0);
+
+        Image img(Size(3, 2), ColorMode::RGBA);
+        img.Clear();
+        img.GetGridView(2).ToSelection().Fill(123);
+        REQUIRE(img(0, 0, 2) == 123);
+        REQUIRE(img(2, 1, 2) == 123);
+        REQUIRE(img(0, 0, 0) == 0);
+    }
+
+    SECTION("Union, Intersection, and Difference (small and large > 32 points)") {
+        GridSelection<int> a(g.GetView(), {{0, 0}, {1, 0}, {2, 0}, {1, 0}}); // includes dup
+        GridSelection<const int> b(g.GetView(), {{1, 0}, {3, 0}, {2, 0}});
+
+        auto u = a | b;
+        REQUIRE(u.GetPoints() == std::vector<Point>{{0, 0}, {1, 0}, {2, 0}, {3, 0}});
+
+        auto inter = a & b;
+        REQUIRE(inter.GetPoints() == std::vector<Point>{{1, 0}, {2, 0}});
+
+        auto diff = a - b;
+        REQUIRE(diff.GetPoints() == std::vector<Point>{{0, 0}});
+
+        // Large selections (> 32 points)
+        Grid<int> big(10, 10, 0);
+        std::vector<Point> ptsA, ptsB;
+        for(int i = 0; i < 60; ++i) {
+            ptsA.push_back({i % 10, i / 10});
+        }
+        for(int i = 40; i < 90; ++i) {
+            ptsB.push_back({i % 10, i / 10});
+        }
+        GridSelection<int> la(big.GetView(), std::move(ptsA));
+        GridSelection<int> lb(big.GetView(), std::move(ptsB));
+        REQUIRE(la.Union(lb).GetSize() == 90);
+        REQUIRE(la.Intersection(lb).GetSize() == 20);
+        REQUIRE(la.Difference(lb).GetSize() == 40);
+    }
+
+    SECTION("Neighbors (4-way and 8-way) at center, edge, corner, 1x1, and out-of-bounds") {
+        auto n4 = g.Neighbors(1, 1, Connectivity::Four);
+        REQUIRE(n4.GetPoints() == std::vector<Point>{{1, 0}, {0, 1}, {2, 1}, {1, 2}});
+
+        auto n8 = g.Neighbors(Point(1, 1), Connectivity::Eight);
+        REQUIRE(n8.GetPoints() == std::vector<Point>{
+            {0, 0}, {1, 0}, {2, 0},
+            {0, 1},         {2, 1},
+            {0, 2}, {1, 2}, {2, 2}
+        });
+
+        REQUIRE(g.Neighbors(0, 0, Connectivity::Four).GetSize() == 2);
+        REQUIRE(g.Neighbors(0, 0, Connectivity::Eight).GetSize() == 3);
+        REQUIRE(g.Neighbors(1, 0, Connectivity::Four).GetSize() == 3);
+        REQUIRE(g.Neighbors(1, 0, Connectivity::Eight).GetSize() == 5);
+        REQUIRE(g.Neighbors(10, 10, Connectivity::Eight).IsEmpty());
+
+        const Grid<int> &cg = g;
+        auto cn4 = cg.Neighbors(0, 0);
+        REQUIRE(cn4.GetPoints() == std::vector<Point>{{1, 0}, {0, 1}});
+
+        // Mutating through Neighbors
+        n4.Fill(55);
+        REQUIRE(g(1, 0) == 55);
+        REQUIRE(g(0, 1) == 55);
+        REQUIRE(g(2, 1) == 55);
+        REQUIRE(g(1, 2) == 55);
+        REQUIRE(g(1, 1) == 11);
+
+        // 1x1 grid has no neighbors
+        Grid<int> one(1, 1, 7);
+        REQUIRE(one.Neighbors(0, 0, Connectivity::Eight).IsEmpty());
     }
 }

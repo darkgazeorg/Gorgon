@@ -391,6 +391,28 @@ namespace Gorgon::Containers {
             return GetView().Columns();
         }
 
+        /// Returns a GridSelection containing the valid in-bounds neighbors of p in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<T_> Neighbors(Geometry::Point p, Connectivity connectivity = Connectivity::Four) {
+            return GetView().Neighbors(p, connectivity);
+        }
+
+        /// Returns a GridSelection containing the valid in-bounds neighbors of (x, y) in row-major order.
+        GridSelection<T_> Neighbors(int x, int y, Connectivity connectivity = Connectivity::Four) {
+            return GetView().Neighbors(x, y, connectivity);
+        }
+
+        /// Returns a const GridSelection containing the valid in-bounds neighbors of p in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<const T_> Neighbors(Geometry::Point p, Connectivity connectivity = Connectivity::Four) const {
+            return GetView().Neighbors(p, connectivity);
+        }
+
+        /// Returns a const GridSelection containing the valid in-bounds neighbors of (x, y) in row-major order.
+        GridSelection<const T_> Neighbors(int x, int y, Connectivity connectivity = Connectivity::Four) const {
+            return GetView().Neighbors(x, y, connectivity);
+        }
+
         /// Replaces the grid's internal data and size with the given vector.
         /// Throws std::invalid_argument if newData.size() does not match newSize.Width * newSize.Height.
         void Assign(std::vector<T_> newData, Geometry::Size newSize) {
