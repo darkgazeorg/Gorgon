@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GridIterator.h"
+
 #include "../Utils/Assert.h"
 #include "../Geometry/Size.h"
 #include "../Geometry/Point.h"
@@ -32,6 +34,25 @@ namespace Gorgon::Containers {
             return GridView<const U_>(data, size, stride);
         }
 
+        /// Swaps the contents of two grids. 
+        void Swap(GridView<T_> &other) noexcept {            
+            using std::swap;
+            
+            swap(this->data, other.data);
+            swap(this->size, other.size);
+            swap(this->stride, other.stride);
+        }
+
+        /// Returns true if the given x and y coordinates are inside the grid.
+        bool IsInside(int x, int y) const {
+            return x>=0 && y>=0 && x<size.Width && y<size.Height;
+        }
+
+        /// Returns true if the given point is inside the grid.
+        bool IsInside(Geometry::Point p) const {
+            return IsInside(p.X, p.Y);
+        }
+        
         /// Returns the element at the give x and y coordinates. This function does not perform any bounds checking
         /// during release builds. Use Get() if you want bounds checking.
         T_ &operator()(int x, int y) {
@@ -94,10 +115,28 @@ namespace Gorgon::Containers {
             return size_t(size.Width) * size.Height;
         }
     
+        /// Returns an iterator to the beginning of the grid data.
+        GridIterator<T_> begin() { return {data, size, stride, {0, 0}}; }
+
+        /// Returns an iterator to the beginning of the grid data.
+        GridIterator<const T_> begin() const { return {data, size, stride, {0, 0}}; }
+
+        /// Returns an iterator to the end of the grid data.
+        GridIterator<T_> end() { return {data, size, stride, {0, size.Width == 0 ? 0: size.Height}}; }
+
+        /// Returns an iterator to the end of the grid data.
+        GridIterator<const T_> end() const { return {data, size, stride, {0, size.Width == 0 ? 0: size.Height}}; }
+
     private:
         T_ *data;
         Geometry::Size size;
         Geometry::Size stride;
     };
+
+    /// Swaps the contents of two grids.
+    template<class T_>
+    void swap(GridView<T_> &a, GridView<T_> &b) noexcept {
+        a.Swap(b);
+    }
 
 }

@@ -99,6 +99,44 @@ namespace Gorgon :: Containers {
                 Destroy();
             }
 
+            /// Converts this image to a GridView<T_>. If the image is not single channel,
+            /// the returned GridView will have a its width multiplied by the number of channels.
+            operator GridView<T_>() {
+                return {data, size, {cpp, size.Width * cpp}, {1, size.Width}};
+            }
+
+            operator GridView<const T_>() const {
+                return {data, size, {cpp, size.Width * cpp}, {1, size.Width}};
+            }
+
+            /// Converts this image to a GridView<Graphics::RGBA>. This function will throw an exception
+            /// if the image is not in RGBA mode.
+            operator GridView<Graphics::RGBA>() {
+                if(mode != Graphics::ColorMode::RGBA) {
+                    throw std::runtime_error("Cannot convert to RGBA view: image is not in RGBA mode");
+                }
+
+                if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
+                    throw std::runtime_error("Image data type is not single byte");
+                }
+
+                return {reinterpret_cast<Graphics::RGBA*>(data), size, {1, size.Width}};
+            }
+
+            /// Converts this image to a GridView<Graphics::RGBA>. This function will throw an exception
+            /// if the image is not in RGBA mode.
+            operator GridView<Graphics::RGBAf>() {
+                if(mode != Graphics::ColorMode::RGBA) {
+                    throw std::runtime_error("Cannot convert to RGBA view: image is not in RGBA mode");
+                }
+
+                if constexpr(!std::is_same_v<T_, Float>) {
+                    throw std::runtime_error("Image data type is not float");
+                }
+
+                return {reinterpret_cast<Graphics::RGBAf*>(data), size, {1, size.Width}};
+            }
+
             /// Duplicates this image, essentially performing the work of copy constructor
             basic_Image Duplicate() const {
                 basic_Image n;
@@ -2103,8 +2141,8 @@ namespace Gorgon :: Containers {
             /// the data type is not single byte. For floating point images, use GetRGBAfView()
             /// instead.
             GridView<Graphics::RGBA> GetRGBAView() {
-                if(cpp != 4)
-                    throw std::runtime_error("Image does not have 4 channels per pixel");
+                if(mode != Graphics::ColorMode::RGBA)
+                    throw std::runtime_error("Image does is not a RGBA image");
             
                 if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
                     throw std::runtime_error("Image data type is not single byte");
@@ -2117,8 +2155,8 @@ namespace Gorgon :: Containers {
             /// the data type is not single byte. For floating point images, use GetRGBAfView()
             /// instead.
             GridView<const Graphics::RGBA> GetRGBAView() const {
-                if(cpp != 4)
-                    throw std::runtime_error("Image does not have 4 channels per pixel");
+                if(mode != Graphics::ColorMode::RGBA)
+                    throw std::runtime_error("Image does is not a RGBA image");
             
                 if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
                     throw std::runtime_error("Image data type is not single byte");

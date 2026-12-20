@@ -3,8 +3,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Gorgon/Containers/Grid.h>
+#include <Gorgon/Containers/GridIterator.h>
 #include <Gorgon/Containers/GridView.h>
 #include <Gorgon/Containers/Image.h>
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -68,6 +71,18 @@ TEST_CASE("Grid construction and dimensions", "[Grid]") {
         g(0, 1) = "updated";
         REQUIRE(g(0, 1) == "updated");
         REQUIRE(g.Get(-1, 0) == "");
+    }
+
+    SECTION("Construct with initializer list") {
+        Grid<int> g = {
+            {1, 2, 3}, 
+            {4, 5, 6}
+        };
+        REQUIRE(g.GetWidth() == 3);
+        REQUIRE(g.GetHeight() == 2);
+        REQUIRE(g.GetTotalSize() == 6);
+        REQUIRE(g(0, 0) == 1);
+        REQUIRE(g(2, 1) == 6);
     }
 
     SECTION("Edge sizes: 1x1 and 0x0") {
@@ -339,4 +354,165 @@ TEST_CASE("Containers::Image GridView interop", "[Grid][GridView][Image]") {
         basic_Image<float> frgb(Size(2, 2), ColorMode::RGB);
         REQUIRE_THROWS_AS(frgb.GetRGBAfView(), std::runtime_error);
     }
+}
+
+TEST_CASE("GridIterator random access", "[Grid][GridIterator]") {
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<int>>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<int>>::value_type, int>);
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<const int>>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<const int>>::value_type, int>);
+
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 4 + x; // 0..11
+        }
+    }
+
+    auto makeBegin = [](Grid<int> &grid) {
+        return GridIterator<int>(grid.GetData().data(), grid.GetSize(), {1, grid.GetWidth()}, {0, 0});
+    };
+    auto makeEnd = [](Grid<int> &grid) {
+        int endY = grid.GetWidth() == 0 ? 0 : grid.GetHeight();
+        return GridIterator<int>(grid.GetData().data(), grid.GetSize(), {1, grid.GetWidth()}, {0, endY});
+    };
+
+    SECTION("Forward and backward traversal") {
+        auto it = makeBegin(g);
+        auto end = makeEnd(g);
+
+        for(int expected = 0; expected < 12; ++expected) {
+            REQUIRE(it != end);
+            REQUIRE(*it == expected);
+            REQUIRE(it.GetX() == expected % 4);
+            REQUIRE(it.GetY() == expected / 4);
+            REQUIRE(it.GetPosition() == Point(expected % 4, expected / 4));
+            if(expected % 2 == 0) {
+                ++it;
+            }
+            else {
+                auto prev = it++;
+                REQUIRE(*prev == expected);
+            }
+        }
+        REQUIRE(it == end);
+
+        for(int expected = 11; expected >= 0; --expected) {
+            if(expected % 2 == 0) {
+                --it;
+            }
+            else {
+                auto prev = it--;
+                REQUIRE((prev == end || *prev == expected + 1));
+            }
+            REQUIRE(*it == expected);
+            REQUIRE(it.GetPosition() == Point(expected % 4, expected / 4));
+        }
+        REQUIRE(it == makeBegin(g));
+    }
+
+    SECTION("Random access arithmetic and indexing") {
+        auto begin = makeBegin(g);
+        auto end = makeEnd(g);
+
+        REQUIRE(end - begin == 12);
+        REQUIRE(begin - end == -12);
+
+        auto it = begin;
+        it += 6; // (2, 1)
+        REQUIRE(*it == 6);
+        REQUIRE(it.GetPosition() == Point(2, 1));
+
+        it -= 3; // (3, 0)
+        REQUIRE(*it == 3);
+        REQUIRE(it.GetPosition() == Point(3, 0));
+
+        REQUIRE(*(it + 5) == 8);
+        REQUIRE(*(5 + it) == 8);
+        REQUIRE(*(it - 2) == 1);
+        REQUIRE(it[0] == 3);
+        REQUIRE(it[4] == 7);
+        REQUIRE(it[-3] == 0);
+
+        it[4] = 77;
+        REQUIRE(g(3, 1) == 77);
+    }
+
+    SECTION("Comparisons and mutable-to-const conversion") {
+        auto begin = makeBegin(g);
+        auto mid = begin + 5;
+        auto end = makeEnd(g);
+
+        REQUIRE(begin < mid);
+        REQUIRE(mid < end);
+        REQUIRE(begin <= begin);
+        REQUIRE(begin <= mid);
+        REQUIRE(end > mid);
+        REQUIRE(mid > begin);
+        REQUIRE(end >= end);
+        REQUIRE(mid >= begin);
+        REQUIRE(begin == begin);
+        REQUIRE(begin != mid);
+
+        GridIterator<const int> cbegin = begin;
+        GridIterator<const int> cend = end;
+        REQUIRE(cend - cbegin == 12);
+        REQUIRE(cbegin[7] == 7);
+    }
+
+    SECTION("Arrow operator on non-trivial type") {
+        Grid<std::string> sg(2, 2, "hello");
+        GridIterator<std::string> it(sg.GetData().data(), sg.GetSize(), {1, sg.GetWidth()}, {0, 0});
+        REQUIRE(it->size() == 5);
+        it[3] = "world!";
+        REQUIRE((it + 3)->size() == 6);
+    }
+
+    SECTION("STL algorithms on strided slice") {
+        Grid<int> s(5, 4);
+        int val = 100;
+        for(int y = 0; y < 4; ++y) {
+            for(int x = 0; x < 5; ++x) {
+                s(x, y) = val--;
+            }
+        }
+
+        // 3x2 sub-region starting at (1, 1), stride {1, 5}
+        int *slicePtr = s.GetData().data() + 1 + 1 * 5;
+        Size sliceSize(3, 2);
+        Size sliceStride(1, 5);
+        GridIterator<int> sbegin(slicePtr, sliceSize, sliceStride, {0, 0});
+        GridIterator<int> send(slicePtr, sliceSize, sliceStride, {0, 2});
+
+        REQUIRE(std::distance(sbegin, send) == 6);
+
+        // Save outside cells
+        const int orig00 = s(0, 0);
+        const int orig41 = s(4, 1);
+        const int orig13 = s(1, 3);
+
+        std::sort(sbegin, send);
+        REQUIRE(std::is_sorted(sbegin, send));
+        REQUIRE(s(1, 1) < s(2, 1));
+        REQUIRE(s(3, 1) < s(1, 2));
+
+        std::reverse(sbegin, send);
+        REQUIRE(std::is_sorted(sbegin, send, std::greater<int>{}));
+
+        // Outside cells untouched
+        REQUIRE(s(0, 0) == orig00);
+        REQUIRE(s(4, 1) == orig41);
+        REQUIRE(s(1, 3) == orig13);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds dereference") {
+        auto end = makeEnd(g);
+        REQUIRE_THROWS_AS(*end, Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(end.operator->(), Gorgon::Utils::AssertationException);
+
+        auto beforeBegin = makeBegin(g) - 1;
+        REQUIRE_THROWS_AS(*beforeBegin, Gorgon::Utils::AssertationException);
+    }
+#endif
 }
