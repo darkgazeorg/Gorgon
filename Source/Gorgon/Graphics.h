@@ -2,10 +2,7 @@
 
 #include <cmath>
 #include <stdint.h>
-#include <string.h>
 
-#include "GL.h"
-#include "Types.h"
 #include "Geometry/Point.h"
 #include "Geometry/Size.h"
 #include "Geometry/Rectangle.h"
