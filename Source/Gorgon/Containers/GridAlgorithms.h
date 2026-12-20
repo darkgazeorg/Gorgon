@@ -125,6 +125,17 @@ namespace Gorgon::Containers {
                 *it = gen();
             }
         }
+
+        /// Dispatches a FloodFind / FloodFill predicate accepting (Point, const T&) or (const T&).
+        template<class Pred_, class RawT_>
+        bool InvokeCellPred(Pred_ &&pred, Geometry::Point p, const RawT_ &value) {
+            if constexpr (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawT_ &>) {
+                return pred(p, value);
+            }
+            else {
+                return pred(value);
+            }
+        }
     }
     /// @endcond
 
@@ -472,6 +483,123 @@ namespace Gorgon::Containers {
     }
 
     // =========================================================================
+    // FloodFind / FloodFill
+    // =========================================================================
+
+    /// Finds the connected region containing start whose cells satisfy pred using iterative BFS.
+    /// Supports predicates taking `(Point, const T&)` or `(const T&)`.
+    /// Returns a GridSelection referencing the matched cells (empty if start is out of bounds or fails pred).
+    template<class T_, class Pred_,
+             std::enable_if_t<!std::is_same_v<std::decay_t<Pred_>, Connectivity>, int> = 0>
+    GridSelection<T_> FloodFind(GridView<T_> view, Geometry::Point start, Pred_ &&pred,
+                                Connectivity connectivity = Connectivity::Four) {
+        if(!view.IsInside(start) || !internal::InvokeCellPred(pred, start, view(start))) {
+            return GridSelection<T_>(view.GetData(), view.GetSize(), view.GetStride());
+        }
+
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> visited(size_t(w) * h, 0);
+        std::vector<Geometry::Point> queue;
+        queue.push_back(start);
+        visited[size_t(start.Y) * w + start.X] = 1;
+
+        static constexpr int dx4[4] = {1, -1, 0, 0};
+        static constexpr int dy4[4] = {0, 0, 1, -1};
+        static constexpr int dx8[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+        static constexpr int dy8[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+
+        const int dirCount = (connectivity == Connectivity::Eight) ? 8 : 4;
+        const int *dx = (connectivity == Connectivity::Eight) ? dx8 : dx4;
+        const int *dy = (connectivity == Connectivity::Eight) ? dy8 : dy4;
+
+        size_t head = 0;
+        while(head < queue.size()) {
+            const Geometry::Point curr = queue[head++];
+            for(int i = 0; i < dirCount; ++i) {
+                const Geometry::Point next{curr.X + dx[i], curr.Y + dy[i]};
+                if(next.X < 0 || next.Y < 0 || next.X >= w || next.Y >= h) {
+                    continue;
+                }
+                const size_t idx = size_t(next.Y) * w + next.X;
+                if(visited[idx]) {
+                    continue;
+                }
+                if(internal::InvokeCellPred(pred, next, view(next))) {
+                    visited[idx] = 1;
+                    queue.push_back(next);
+                }
+            }
+        }
+
+        return GridSelection<T_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(queue));
+    }
+
+    /// Finds the connected region containing (x, y) whose cells satisfy pred using iterative BFS.
+    template<class T_, class Pred_,
+             std::enable_if_t<!std::is_same_v<std::decay_t<Pred_>, Connectivity>, int> = 0>
+    GridSelection<T_> FloodFind(GridView<T_> view, int x, int y, Pred_ &&pred,
+                                Connectivity connectivity = Connectivity::Four) {
+        return FloodFind(view, Geometry::Point{x, y}, std::forward<Pred_>(pred), connectivity);
+    }
+
+    /// Finds the connected region containing start whose cells equal the value at start.
+    template<class T_>
+    GridSelection<T_> FloodFind(GridView<T_> view, Geometry::Point start,
+                                Connectivity connectivity = Connectivity::Four) {
+        if(!view.IsInside(start)) {
+            return GridSelection<T_>(view.GetData(), view.GetSize(), view.GetStride());
+        }
+        const std::remove_const_t<T_> target = view(start);
+        return FloodFind(view, start, [&](const std::remove_const_t<T_> &v) { return v == target; }, connectivity);
+    }
+
+    /// Finds the connected region containing (x, y) whose cells equal the value at (x, y).
+    template<class T_>
+    GridSelection<T_> FloodFind(GridView<T_> view, int x, int y,
+                                Connectivity connectivity = Connectivity::Four) {
+        return FloodFind(view, Geometry::Point{x, y}, connectivity);
+    }
+
+    /// Flood-fills the connected region containing start matching pred with newValue.
+    /// Returns the number of filled cells. Safe when newValue matches existing values.
+    template<class T_, class Pred_,
+             std::enable_if_t<!std::is_const_v<T_> && !std::is_same_v<std::decay_t<Pred_>, Connectivity>, int> = 0>
+    size_t FloodFill(GridView<T_> view, Geometry::Point start, const std::remove_const_t<T_> &newValue,
+                     Pred_ &&pred, Connectivity connectivity = Connectivity::Four) {
+        auto region = FloodFind(view, start, std::forward<Pred_>(pred), connectivity);
+        const size_t count = region.GetCount();
+        region.Fill(newValue);
+        return count;
+    }
+
+    /// Flood-fills the connected region containing (x, y) matching pred with newValue.
+    template<class T_, class Pred_,
+             std::enable_if_t<!std::is_const_v<T_> && !std::is_same_v<std::decay_t<Pred_>, Connectivity>, int> = 0>
+    size_t FloodFill(GridView<T_> view, int x, int y, const std::remove_const_t<T_> &newValue,
+                     Pred_ &&pred, Connectivity connectivity = Connectivity::Four) {
+        return FloodFill(view, Geometry::Point{x, y}, newValue, std::forward<Pred_>(pred), connectivity);
+    }
+
+    /// Flood-fills the connected region containing start with values equal to view(start).
+    /// Returns the number of filled cells. Terminates cleanly when newValue == oldValue.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    size_t FloodFill(GridView<T_> view, Geometry::Point start, const std::remove_const_t<T_> &newValue,
+                     Connectivity connectivity = Connectivity::Four) {
+        auto region = FloodFind(view, start, connectivity);
+        const size_t count = region.GetCount();
+        region.Fill(newValue);
+        return count;
+    }
+
+    /// Flood-fills the connected region containing (x, y) with values equal to view(x, y).
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    size_t FloodFill(GridView<T_> view, int x, int y, const std::remove_const_t<T_> &newValue,
+                     Connectivity connectivity = Connectivity::Four) {
+        return FloodFill(view, Geometry::Point{x, y}, newValue, connectivity);
+    }
+
+    // =========================================================================
     // Inline Member Forwarder Definitions
     // =========================================================================
 
@@ -645,6 +773,42 @@ namespace Gorgon::Containers {
     template<class T_>
     void Grid<T_>::RandomFill(std::initializer_list<T_> choices) {
         Containers::RandomFill(GetView(), choices);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    GridSelection<T_> GridView<T_>::FloodFind(Args_ &&...args) {
+        return Containers::FloodFind(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    GridSelection<const T_> GridView<T_>::FloodFind(Args_ &&...args) const {
+        return Containers::FloodFind(GridView<const T_>(data, size, stride), std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    size_t GridView<T_>::FloodFill(Args_ &&...args) {
+        return Containers::FloodFill(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    GridSelection<T_> Grid<T_>::FloodFind(Args_ &&...args) {
+        return Containers::FloodFind(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    GridSelection<const T_> Grid<T_>::FloodFind(Args_ &&...args) const {
+        return Containers::FloodFind(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    size_t Grid<T_>::FloodFill(Args_ &&...args) {
+        return Containers::FloodFill(GetView(), std::forward<Args_>(args)...);
     }
 
 }

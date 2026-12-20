@@ -910,6 +910,18 @@ namespace Gorgon::Containers {
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RandomFill(std::initializer_list<std::remove_const_t<T_>> choices);
 
+        /// Finds the connected region containing the start cell using iterative BFS.
+        template<class... Args_>
+        GridSelection<T_> FloodFind(Args_ &&...args);
+
+        /// Finds the connected region containing the start cell as a const GridSelection.
+        template<class... Args_>
+        GridSelection<const T_> FloodFind(Args_ &&...args) const;
+
+        /// Flood-fills the connected region containing the start cell and returns the filled count.
+        template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        size_t FloodFill(Args_ &&...args);
+
         /// Returns an iterator to the beginning of the grid data.
         GridIterator<T_> begin() { return {data, size, stride, {0, 0}}; }
 

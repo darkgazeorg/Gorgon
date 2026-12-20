@@ -1863,3 +1863,82 @@ TEST_CASE("Grid algorithms: ForEach, FindRows/FindColumns, RandomFill, Shuffle",
         REQUIRE(allBefore == allAfter);
     }
 }
+
+TEST_CASE("Grid iterative FloodFind and FloodFill", "[Grid][GridSelection][GridAlgorithms]") {
+    SECTION("FloodFind 4-way vs 8-way diagonal bridge and set ops") {
+        Grid<int> g = {
+            {1, 0, 0, 2},
+            {0, 1, 2, 0},
+            {0, 2, 1, 0},
+            {2, 0, 0, 1}
+        };
+
+        auto f4 = g.FloodFind(0, 0, Connectivity::Four);
+        REQUIRE(f4.GetSize() == 1);
+        REQUIRE(f4.Contains(0, 0));
+
+        auto f8 = g.FloodFind(Point(0, 0), Connectivity::Eight);
+        REQUIRE(f8.GetSize() == 4);
+        REQUIRE(f8.Contains(3, 3));
+
+        // Predicate-based FloodFind (all values <= 1 from (0, 0))
+        auto fp = g.FloodFind(0, 0, [](int v) { return v <= 1; }, Connectivity::Four);
+        REQUIRE(fp.Contains(0, 0));
+        REQUIRE(fp.Contains(1, 0));
+        REQUIRE_FALSE(fp.Contains(3, 0));
+
+        // Set ops between two FloodFind regions
+        auto diff = fp - f4;
+        REQUIRE(diff.GetSize() == fp.GetSize() - 1);
+        REQUIRE_FALSE(diff.Contains(0, 0));
+
+        // Out-of-bounds start returns empty selection
+        REQUIRE(g.FloodFind(-1, 0).IsEmpty());
+        REQUIRE(g.FloodFind(10, 10, Connectivity::Eight).IsEmpty());
+
+        // Shuffling a FloodFind region leaves other cells untouched
+        std::mt19937 rng(7);
+        const int untouched = g(3, 0);
+        fp.Shuffle(rng);
+        REQUIRE(g(3, 0) == untouched);
+    }
+
+    SECTION("FloodFill 4-way, 8-way, same-color safety, predicate, slice containment, and 200x200") {
+        Grid<int> g = {
+            {1, 1, 0, 0},
+            {1, 0, 1, 0},
+            {0, 1, 1, 0},
+            {0, 0, 0, 2}
+        };
+
+        // 4-way fills only top-left cluster of 3 ones
+        size_t filled = g.FloodFill(0, 0, 9, Connectivity::Four);
+        REQUIRE(filled == 3);
+        REQUIRE(g(0, 0) == 9);
+        REQUIRE(g(1, 0) == 9);
+        REQUIRE(g(0, 1) == 9);
+        REQUIRE(g(2, 1) == 1);
+
+        // Same-color replacement terminates cleanly and reports region size
+        size_t same = g.FloodFill(0, 0, 9, Connectivity::Four);
+        REQUIRE(same == 3);
+
+        // 8-way fills remaining ones across diagonal
+        REQUIRE(g.FloodFill(2, 1, 7, Connectivity::Eight) == 3);
+        REQUIRE(g(1, 2) == 7);
+
+        // Predicate fill contained within slice
+        Grid<int> big(5, 5, 0);
+        size_t sliceFilled = big.Slice(1, 1, 3, 3).FloodFill(1, 1, 5, [](int v) { return v == 0; });
+        REQUIRE(sliceFilled == 9);
+        REQUIRE(big(0, 0) == 0);
+        REQUIRE(big(4, 4) == 0);
+        REQUIRE(big(2, 2) == 5);
+
+        // Large 200x200 grid (iterative BFS avoids stack overflow)
+        Grid<int> huge(200, 200, 1);
+        REQUIRE(huge.FloodFill(100, 100, 2, Connectivity::Four) == 40000);
+        REQUIRE(huge(0, 0) == 2);
+        REQUIRE(huge(199, 199) == 2);
+    }
+}

@@ -447,6 +447,18 @@ namespace Gorgon::Containers {
         /// Fills this grid by sampling uniformly from an initializer list using the default RNG.
         void RandomFill(std::initializer_list<T_> choices);
 
+        /// Finds the connected region containing the start cell using iterative BFS.
+        template<class... Args_>
+        GridSelection<T_> FloodFind(Args_ &&...args);
+
+        /// Finds the connected region containing the start cell as a const GridSelection.
+        template<class... Args_>
+        GridSelection<const T_> FloodFind(Args_ &&...args) const;
+
+        /// Flood-fills the connected region containing the start cell and returns the filled count.
+        template<class... Args_>
+        size_t FloodFill(Args_ &&...args);
+
         /// Replaces the grid's internal data and size with the given vector.
         /// Throws std::invalid_argument if newData.size() does not match newSize.Width * newSize.Height.
         void Assign(std::vector<T_> newData, Geometry::Size newSize) {
