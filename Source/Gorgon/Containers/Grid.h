@@ -222,6 +222,26 @@ namespace Gorgon::Containers {
             return Slice(column, 0, 1, size.Height);
         }
 
+        /// Returns a range for iterating over all rows as GridView values: `for(auto row : grid.Rows())`.
+        typename ViewType::RowRange Rows() {
+            return GetView().Rows();
+        }
+
+        /// Returns a range for iterating over all rows as const GridView values: `for(auto row : grid.Rows())`.
+        typename ConstViewType::RowRange Rows() const {
+            return GetView().Rows();
+        }
+
+        /// Returns a range for iterating over all columns as GridView values: `for(auto col : grid.Columns())`.
+        typename ViewType::ColumnRange Columns() {
+            return GetView().Columns();
+        }
+
+        /// Returns a range for iterating over all columns as const GridView values: `for(auto col : grid.Columns())`.
+        typename ConstViewType::ColumnRange Columns() const {
+            return GetView().Columns();
+        }
+
         /// Allows access to the underlying data of the grid. 
         std::vector<T_> &GetData() {
             return data;

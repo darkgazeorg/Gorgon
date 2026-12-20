@@ -516,3 +516,321 @@ TEST_CASE("GridIterator random access", "[Grid][GridIterator]") {
     }
 #endif
 }
+
+TEST_CASE("GridView slicing, GetRow, and GetColumn", "[Grid][GridView]") {
+    Grid<int> g(5, 4);
+    for(int y = 0; y < 4; ++y) {
+        for(int x = 0; x < 5; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("Sub-slicing a slice and a strided view") {
+        auto outer = g.Slice(1, 1, 4, 3);
+        auto inner = outer.Slice(1, 1, 2, 2);
+        REQUIRE(inner.GetSize() == Size(2, 2));
+        REQUIRE(inner(0, 0) == 22);
+        REQUIRE(inner(1, 0) == 23);
+        REQUIRE(inner(0, 1) == 32);
+        REQUIRE(inner(1, 1) == 33);
+
+        inner(1, 0) = 999;
+        REQUIRE(g(3, 2) == 999);
+
+        const GridView<int> &couter = outer;
+        auto cinner = couter.Slice(Rectangle(0, 0, 2, 2));
+        REQUIRE(cinner.GetSize() == Size(2, 2));
+        REQUIRE(cinner(0, 0) == 11);
+        REQUIRE(cinner(1, 1) == 22);
+
+        // Transposed strided view: 4x5 view where (x, y) maps to g(y, x)
+        GridView<int> transposed(g.GetData().data(), Size(4, 5), Size(5, 1));
+        auto tslice = transposed.Slice(1, 2, 2, 2);
+        REQUIRE(tslice.GetSize() == Size(2, 2));
+        REQUIRE(tslice(0, 0) == g(2, 1));
+        REQUIRE(tslice(1, 0) == g(2, 2));
+        REQUIRE(tslice(0, 1) == g(3, 1));
+        REQUIRE(tslice(1, 1) == g(3, 2));
+    }
+
+    SECTION("GetRow and GetColumn on mutable and const GridView") {
+        auto view = g.GetView();
+        auto row = view.GetRow(2);
+        REQUIRE(row.GetSize() == Size(5, 1));
+        int expectedX = 0;
+        for(int &val : row) {
+            REQUIRE(val == 20 + expectedX);
+            val += 100;
+            ++expectedX;
+        }
+        REQUIRE(expectedX == 5);
+        REQUIRE(g(3, 2) == 123);
+
+        auto col = view.GetColumn(3);
+        REQUIRE(col.GetSize() == Size(1, 4));
+        int expectedY = 0;
+        for(int &val : col) {
+            int expected = (expectedY == 2 ? 123 : expectedY * 10 + 3);
+            REQUIRE(val == expected);
+            val = -expectedY - 1;
+            ++expectedY;
+        }
+        REQUIRE(expectedY == 4);
+        REQUIRE(g(3, 0) == -1);
+        REQUIRE(g(3, 3) == -4);
+
+        const GridView<int> &cview = view;
+        auto crow = cview.GetRow(1);
+        REQUIRE(crow.GetSize() == Size(5, 1));
+        REQUIRE(crow(0, 0) == 10);
+        REQUIRE(crow(3, 0) == -2);
+
+        auto ccol = cview.GetColumn(1);
+        REQUIRE(ccol.GetSize() == Size(1, 4));
+        REQUIRE(ccol(0, 0) == 1);
+        REQUIRE(ccol(0, 2) == 121);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds Slice, GetRow, and GetColumn") {
+        auto view = g.GetView();
+        REQUIRE_THROWS_AS(view.Slice(-1, 0, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.Slice(0, 0, 6, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.Slice(3, 0, 3, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetRow(-1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetRow(4), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetColumn(-1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetColumn(5), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("Grid row and column random access iteration", "[Grid][GridView][RowIterator][ColumnIterator]") {
+    using RowIt      = GridView<int>::RowIterator;
+    using ConstRowIt = GridView<const int>::RowIterator;
+    using ColIt      = GridView<int>::ColumnIterator;
+    using ConstColIt = GridView<const int>::ColumnIterator;
+
+    static_assert(std::is_same_v<std::iterator_traits<RowIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<RowIt>::value_type, GridView<int>>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstRowIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstRowIt>::value_type, GridView<const int>>);
+
+    static_assert(std::is_same_v<std::iterator_traits<ColIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ColIt>::value_type, GridView<int>>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstColIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstColIt>::value_type, GridView<const int>>);
+
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("RowIterator random access operations and const conversion") {
+        auto rows = g.Rows();
+        REQUIRE(rows.GetCount() == 3);
+        REQUIRE(rows[1](2, 0) == 12);
+
+        auto it = rows.begin();
+        auto end = rows.end();
+        REQUIRE(end - it == 3);
+        REQUIRE(it - end == -3);
+        REQUIRE(it.GetRow() == 0);
+        REQUIRE(it->GetWidth() == 4);
+        REQUIRE(it->GetHeight() == 1);
+
+        REQUIRE(it[2](3, 0) == 23);
+        REQUIRE((*(it + 1))(1, 0) == 11);
+        REQUIRE((*(2 + it))(0, 0) == 20);
+
+        auto prev = it++;
+        REQUIRE(prev.GetRow() == 0);
+        REQUIRE(it.GetRow() == 1);
+        it += 1;
+        REQUIRE(it.GetRow() == 2);
+        auto prev2 = it--;
+        REQUIRE(prev2.GetRow() == 2);
+        REQUIRE(it.GetRow() == 1);
+        it -= 1;
+        REQUIRE(it == rows.begin());
+
+        auto mid = it + 1;
+        REQUIRE(it < mid);
+        REQUIRE(it <= it);
+        REQUIRE(end > mid);
+        REQUIRE(end >= end);
+        REQUIRE(it != mid);
+        REQUIRE((end - 1).GetRow() == 2);
+
+        ConstRowIt cit = it;
+        ConstRowIt cend = end;
+        REQUIRE(cend - cit == 3);
+        REQUIRE(cit[1](2, 0) == 12);
+
+        std::reverse_iterator<RowIt> rbegin(end);
+        std::reverse_iterator<RowIt> rend(rows.begin());
+        std::vector<int> firstCol;
+        for(auto rit = rbegin; rit != rend; ++rit) {
+            firstCol.push_back((*rit)(0, 0));
+        }
+        REQUIRE(firstCol == std::vector<int>{20, 10, 0});
+    }
+
+    SECTION("ColumnIterator random access operations and const conversion") {
+        auto cols = g.Columns();
+        REQUIRE(cols.GetCount() == 4);
+        REQUIRE(cols[2](0, 1) == 12);
+
+        auto it = cols.begin();
+        auto end = cols.end();
+        REQUIRE(end - it == 4);
+        REQUIRE(it - end == -4);
+        REQUIRE(it.GetColumn() == 0);
+        REQUIRE(it->GetWidth() == 1);
+        REQUIRE(it->GetHeight() == 3);
+
+        REQUIRE(it[3](0, 2) == 23);
+        REQUIRE((*(it + 2))(0, 1) == 12);
+        REQUIRE((*(3 + it))(0, 0) == 3);
+
+        auto prev = it++;
+        REQUIRE(prev.GetColumn() == 0);
+        REQUIRE(it.GetColumn() == 1);
+        it += 2;
+        REQUIRE(it.GetColumn() == 3);
+        auto prev2 = it--;
+        REQUIRE(prev2.GetColumn() == 3);
+        REQUIRE(it.GetColumn() == 2);
+        it -= 2;
+        REQUIRE(it == cols.begin());
+
+        auto mid = it + 2;
+        REQUIRE(it < mid);
+        REQUIRE(it <= it);
+        REQUIRE(end > mid);
+        REQUIRE(end >= end);
+        REQUIRE(it != mid);
+        REQUIRE((end - 1).GetColumn() == 3);
+
+        ConstColIt cit = it;
+        ConstColIt cend = end;
+        REQUIRE(cend - cit == 4);
+        REQUIRE(cit[2](0, 2) == 22);
+
+        std::reverse_iterator<ColIt> rbegin(end);
+        std::reverse_iterator<ColIt> rend(cols.begin());
+        std::vector<int> firstRow;
+        for(auto rit = rbegin; rit != rend; ++rit) {
+            firstRow.push_back((*rit)(0, 0));
+        }
+        REQUIRE(firstRow == std::vector<int>{3, 2, 1, 0});
+    }
+
+    SECTION("Range-for over Grid, const Grid, Grid::Slice, and Image channel") {
+        // Mutable Grid::Rows()
+        int r = 0;
+        for(auto row : g.Rows()) {
+            REQUIRE(row.GetSize() == Size(4, 1));
+            for(int x = 0; x < row.GetWidth(); ++x) {
+                row(x, 0) += 100;
+            }
+            ++r;
+        }
+        REQUIRE(r == 3);
+        REQUIRE(g(2, 1) == 112);
+
+        // Const Grid::Rows()
+        const Grid<int> &cg = g;
+        int sum = 0;
+        for(auto row : cg.Rows()) {
+            for(int val : row) {
+                sum += val;
+            }
+        }
+        // Original sum: (0+1+2+3)+(10+11+12+13)+(20+21+22+23) = 138; + 12*100 = 1338
+        REQUIRE(sum == 1338);
+
+        // Mutable Grid::Columns()
+        int c = 0;
+        for(auto col : g.Columns()) {
+            REQUIRE(col.GetSize() == Size(1, 3));
+            col(0, 0) -= 100;
+            ++c;
+        }
+        REQUIRE(c == 4);
+        REQUIRE(g(3, 0) == 3);
+        REQUIRE(g(3, 1) == 113);
+
+        // Const Grid::Columns()
+        int csum = 0;
+        for(auto col : cg.Columns()) {
+            for(int val : col) {
+                csum += val;
+            }
+        }
+        REQUIRE(csum == 938);
+
+        // Chained temporary slice: Grid::Slice(...).Rows()
+        std::vector<int> sliceVals;
+        for(auto row : g.Slice(1, 1, 2, 2).Rows()) {
+            for(int val : row) {
+                sliceVals.push_back(val);
+            }
+        }
+        REQUIRE(sliceVals == std::vector<int>{111, 112, 121, 122});
+
+        // Image channel GridView::Columns()
+        Image img(Size(3, 2), ColorMode::RGBA);
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                img(x, y, 1) = static_cast<Gorgon::Byte>(y * 10 + x);
+            }
+        }
+        std::vector<int> greenCols;
+        for(auto col : img.GetGridView(1).Columns()) {
+            for(auto val : col) {
+                greenCols.push_back(val);
+            }
+        }
+        REQUIRE(greenCols == std::vector<int>{0, 10, 1, 11, 2, 12});
+    }
+
+    SECTION("Edge cases: 0x0, 0x3, and 3x0") {
+        Grid<int> empty00(0, 0);
+        int count = 0;
+        for(auto row : empty00.Rows()) { (void)row; ++count; }
+        for(auto col : empty00.Columns()) { (void)col; ++count; }
+        REQUIRE(count == 0);
+
+        Grid<int> zeroW(0, 3);
+        int rowCount = 0;
+        int colCount = 0;
+        for(auto row : zeroW.Rows()) {
+            REQUIRE(row.GetSize() == Size(0, 1));
+            ++rowCount;
+        }
+        for(auto col : zeroW.Columns()) { (void)col; ++colCount; }
+        REQUIRE(rowCount == 3);
+        REQUIRE(colCount == 0);
+
+        Grid<int> zeroH(3, 0);
+        rowCount = 0;
+        colCount = 0;
+        for(auto row : zeroH.Rows()) { (void)row; ++rowCount; }
+        for(auto col : zeroH.Columns()) {
+            REQUIRE(col.GetSize() == Size(1, 0));
+            ++colCount;
+        }
+        REQUIRE(rowCount == 0);
+        REQUIRE(colCount == 3);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds RowIterator/ColumnIterator dereference") {
+        REQUIRE_THROWS_AS(*g.Rows().end(), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(*g.Columns().end(), Gorgon::Utils::AssertationException);
+    }
+#endif
+}

@@ -31,6 +31,7 @@ namespace Gorgon::Containers {
             data(d), size(s), stride(str), position(p)
         { }
 
+        /// Default constructor. Creates an uninitialized iterator.
         GridIterator() = default;
 
         /// Allows converting a mutable GridIterator to a const GridIterator.
