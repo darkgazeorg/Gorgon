@@ -7,9 +7,12 @@
 #include "../Geometry/Point.h"
 #include "../Geometry/Rectangle.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <type_traits>
+#include <vector>
 
 namespace Gorgon::Containers {
     template<class T_>
@@ -468,20 +471,169 @@ namespace Gorgon::Containers {
             return operator()(p.X, p.Y);
         }
 
-        /// Returns the element at the given x and y coordinates. This function will return T_() if the given coordinates
+        /// Returns the element at the given x and y coordinates. This function will return defaultValue if the given coordinates
         /// are out of bounds. Use operator() if you want to avoid bounds checking.
-        T_ Get(int x, int y) const {
+        std::remove_const_t<T_> Get(int x, int y, const std::remove_const_t<T_> &defaultValue = std::remove_const_t<T_>{}) const {
             if(x<0 || y<0 || x>=size.Width || y>=size.Height) {
-                return T_();
+                return defaultValue;
             }
 
             return data[x * stride.Width + y * stride.Height];
         }
 
-        /// Returns the element at the given x and y coordinates. This function will return T_() if the given coordinates
+        /// Returns the element at the given x and y coordinates. This function will return defaultValue if the given coordinates
         /// are out of bounds. Use operator() if you want to avoid bounds checking.
-        T_ Get(Geometry::Point p) const {
-            return Get(p.X, p.Y);
+        std::remove_const_t<T_> Get(Geometry::Point p, const std::remove_const_t<T_> &defaultValue = std::remove_const_t<T_>{}) const {
+            return Get(p.X, p.Y, defaultValue);
+        }
+
+        /// Returns the underlying raw data pointer.
+        T_ *GetData() {
+            return data;
+        }
+
+        /// Returns a const pointer to the underlying raw data.
+        const T_ *GetData() const {
+            return data;
+        }
+
+        /// Returns the stride in elements for the X (Width) and Y (Height) axes.
+        Geometry::Size GetStride() const {
+            return stride;
+        }
+
+        /// Fills every element in this view with the given value.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Fill(const std::remove_const_t<U_> &value) {
+            const size_t total = GetTotalSize();
+            if(total == 0) {
+                return;
+            }
+
+            if(stride.Width == 1 && stride.Height == size.Width) {
+                std::fill(data, data + total, value);
+            }
+            else {
+                for(int y = 0; y < size.Height; ++y) {
+                    T_ *rowPtr = data + y * stride.Height;
+                    for(int x = 0; x < size.Width; ++x) {
+                        rowPtr[x * stride.Width] = value;
+                    }
+                }
+            }
+        }
+
+        /// Copies elements from source into this view placed so source's top-left lands at destination.
+        /// Portions falling outside either view are clipped. Safe for overlapping regions of the same buffer.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void CopyFrom(GridView<const std::remove_const_t<U_>> source, Geometry::Point destination = {0, 0}) {
+            using RawT = std::remove_const_t<U_>;
+
+            const int srcStartX = std::max(0, -destination.X);
+            const int srcStartY = std::max(0, -destination.Y);
+            const int srcEndX   = std::min(source.GetWidth(), size.Width - destination.X);
+            const int srcEndY   = std::min(source.GetHeight(), size.Height - destination.Y);
+
+            if(srcStartX >= srcEndX || srcStartY >= srcEndY) {
+                return;
+            }
+
+            const int copyW = srcEndX - srcStartX;
+            const int copyH = srcEndY - srcStartY;
+            const int dstStartX = srcStartX + destination.X;
+            const int dstStartY = srcStartY + destination.Y;
+
+            const auto srcStride = source.GetStride();
+            const RawT *srcBase = source.GetData() + srcStartX * srcStride.Width + srcStartY * srcStride.Height;
+            RawT *dstBase = data + dstStartX * stride.Width + dstStartY * stride.Height;
+
+            const RawT *srcLast = srcBase + (copyW - 1) * srcStride.Width + (copyH - 1) * srcStride.Height;
+            const RawT *dstLast = dstBase + (copyW - 1) * stride.Width + (copyH - 1) * stride.Height;
+
+            std::less<const RawT *> ptrLess;
+            const RawT *srcMin = ptrLess(srcBase, srcLast) ? srcBase : srcLast;
+            const RawT *srcMax = ptrLess(srcBase, srcLast) ? srcLast : srcBase;
+            const RawT *dstMin = ptrLess(dstBase, dstLast) ? dstBase : dstLast;
+            const RawT *dstMax = ptrLess(dstBase, dstLast) ? dstLast : dstBase;
+
+            const bool overlaps = !ptrLess(srcMax, dstMin) && !ptrLess(dstMax, srcMin);
+
+            if(overlaps) {
+                std::vector<RawT> temp;
+                temp.reserve(size_t(copyW) * copyH);
+                for(int y = 0; y < copyH; ++y) {
+                    const RawT *sRow = srcBase + y * srcStride.Height;
+                    for(int x = 0; x < copyW; ++x) {
+                        temp.push_back(sRow[x * srcStride.Width]);
+                    }
+                }
+                size_t idx = 0;
+                for(int y = 0; y < copyH; ++y) {
+                    RawT *dRow = dstBase + y * stride.Height;
+                    for(int x = 0; x < copyW; ++x) {
+                        dRow[x * stride.Width] = std::move(temp[idx++]);
+                    }
+                }
+            }
+            else if(stride.Width == 1 && srcStride.Width == 1) {
+                for(int y = 0; y < copyH; ++y) {
+                    const RawT *sRow = srcBase + y * srcStride.Height;
+                    RawT *dRow = dstBase + y * stride.Height;
+                    std::copy(sRow, sRow + copyW, dRow);
+                }
+            }
+            else {
+                for(int y = 0; y < copyH; ++y) {
+                    const RawT *sRow = srcBase + y * srcStride.Height;
+                    RawT *dRow = dstBase + y * stride.Height;
+                    for(int x = 0; x < copyW; ++x) {
+                        dRow[x * stride.Width] = sRow[x * srcStride.Width];
+                    }
+                }
+            }
+        }
+
+        /// Copies elements from source into this view placed so source's top-left lands at (x, y).
+        /// Portions falling outside either view are clipped. Safe for overlapping regions of the same buffer.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void CopyFrom(GridView<const std::remove_const_t<U_>> source, int x, int y) {
+            CopyFrom(source, Geometry::Point{x, y});
+        }
+
+        /// Compares two grid views of the same underlying value type for element-wise equality.
+        template<class O_, std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+        bool operator==(const GridView<O_> &other) const {
+            if(size != other.GetSize()) {
+                return false;
+            }
+
+            const size_t total = GetTotalSize();
+            if(total == 0) {
+                return true;
+            }
+
+            const auto oStride = other.GetStride();
+            if(stride.Width == 1 && stride.Height == size.Width &&
+               oStride.Width == 1 && oStride.Height == size.Width) {
+                return std::equal(data, data + total, other.GetData());
+            }
+
+            for(int y = 0; y < size.Height; ++y) {
+                const T_ *rowA = data + y * stride.Height;
+                const O_ *rowB = other.GetData() + y * oStride.Height;
+                for(int x = 0; x < size.Width; ++x) {
+                    if(!(rowA[x * stride.Width] == rowB[x * oStride.Width])) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /// Compares two grid views of the same underlying value type for inequality.
+        template<class O_, std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+        bool operator!=(const GridView<O_> &other) const {
+            return !(*this == other);
         }
 
         /// Returns the size of the grid.

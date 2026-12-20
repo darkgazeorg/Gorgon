@@ -1321,3 +1321,150 @@ TEST_CASE("Grid Recreate, Resize, and ResizeCanvas", "[Grid]") {
     }
 #endif
 }
+
+TEST_CASE("Grid core fixes, Assign, Fill, CopyFrom, and equality", "[Grid][GridView]") {
+    SECTION("Default constructor initializes size to 0x0") {
+        Grid<int> g;
+        REQUIRE(g.GetWidth() == 0);
+        REQUIRE(g.GetHeight() == 0);
+        REQUIRE(g.GetSize() == Size(0, 0));
+        REQUIRE(g.GetTotalSize() == 0);
+        REQUIRE(g.begin() == g.end());
+    }
+
+    SECTION("Mismatched initializer_list rows throw invalid_argument") {
+        REQUIRE_THROWS_AS((Grid<int>{{1, 2}, {3}}), std::invalid_argument);
+    }
+
+    SECTION("Swap and free swap on Grid and GridView") {
+        Grid<int> a = {{1, 2}, {3, 4}};
+        Grid<int> b = {{9, 8, 7}};
+
+        using std::swap;
+        swap(a, b);
+        REQUIRE(a.GetSize() == Size(3, 1));
+        REQUIRE(a(2, 0) == 7);
+        REQUIRE(b.GetSize() == Size(2, 2));
+        REQUIRE(b(1, 1) == 4);
+
+        auto va = a.GetView();
+        auto vb = b.GetView();
+        swap(va, vb);
+        REQUIRE(va.GetSize() == Size(2, 2));
+        REQUIRE(vb.GetSize() == Size(3, 1));
+    }
+
+    SECTION("IsInside, custom Get defaultValue, and element range-for") {
+        Grid<int> g = {{10, 20}, {30, 40}};
+        REQUIRE(g.IsInside(0, 0));
+        REQUIRE(g.IsInside(Point(1, 1)));
+        REQUIRE_FALSE(g.IsInside(-1, 0));
+        REQUIRE_FALSE(g.IsInside(2, 1));
+        REQUIRE(g.Get(5, 5, -7) == -7);
+        REQUIRE(g.Get(Point(0, -1), -9) == -9);
+
+        auto v = g.GetView();
+        REQUIRE(v.Get(1, 0, -1) == 20);
+        REQUIRE(v.Get(2, 0, -3) == -3);
+        REQUIRE(v.Get(Point(-1, 0), -4) == -4);
+
+        int sum = 0;
+        for(int &val : g) {
+            sum += val;
+        }
+        REQUIRE(sum == 100);
+    }
+
+    SECTION("Assign from vector and GridView") {
+        Grid<int> g;
+        std::vector<int> vec = {1, 2, 3, 4, 5, 6};
+        const int *ptr = vec.data();
+        g.Assign(std::move(vec), 3, 2);
+        REQUIRE(g.GetSize() == Size(3, 2));
+        REQUIRE(g.GetData().data() == ptr);
+        REQUIRE(g(2, 1) == 6);
+
+        REQUIRE_THROWS_AS(g.Assign({1, 2, 3}, Size(2, 2)), std::invalid_argument);
+
+        Grid<int> fromSlice;
+        fromSlice.Assign(g.Slice(1, 0, 2, 2));
+        REQUIRE(fromSlice.GetSize() == Size(2, 2));
+        REQUIRE(fromSlice(0, 0) == 2);
+        REQUIRE(fromSlice(1, 1) == 6);
+
+        GridView<int> emptyView;
+        fromSlice.Assign(emptyView);
+        REQUIRE(fromSlice.GetSize() == Size(0, 0));
+    }
+
+    SECTION("Fill on Grid, slice, and Image channel") {
+        Grid<int> g(4, 3, 0);
+        g.Fill(5);
+        for(int v : g.GetData()) {
+            REQUIRE(v == 5);
+        }
+
+        g.Slice(1, 1, 2, 1).Fill(9);
+        REQUIRE(g(0, 1) == 5);
+        REQUIRE(g(1, 1) == 9);
+        REQUIRE(g(2, 1) == 9);
+        REQUIRE(g(3, 1) == 5);
+
+        Image img(Size(2, 2), ColorMode::RGBA);
+        img.GetGridView(3).Fill(200);
+        REQUIRE(img(0, 0, 3) == 200);
+        REQUIRE(img(1, 1, 3) == 200);
+    }
+
+    SECTION("CopyFrom with clipping and overlapping self-copy") {
+        Grid<int> dst(4, 3, 0);
+        Grid<int> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        // Clipped top-left offset (-1, -1)
+        dst.CopyFrom(src, -1, -1);
+        REQUIRE(dst(0, 0) == 5);
+        REQUIRE(dst(1, 0) == 6);
+        REQUIRE(dst(2, 0) == 0);
+        REQUIRE(dst(0, 1) == 0);
+
+        // Clipped bottom-right offset (2, 2)
+        dst.CopyFrom(src, Point(2, 2));
+        REQUIRE(dst(2, 2) == 1);
+        REQUIRE(dst(3, 2) == 2);
+
+        // Overlapping self-copy forward (shift right-down by 1, 1)
+        Grid<int> self = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        self.CopyFrom(self.Slice(0, 0, 2, 2), 1, 1);
+        REQUIRE(self(1, 1) == 1);
+        REQUIRE(self(2, 1) == 2);
+        REQUIRE(self(1, 2) == 4);
+        REQUIRE(self(2, 2) == 5);
+        REQUIRE(self(0, 0) == 1);
+    }
+
+    SECTION("Equality and inequality operators") {
+        Grid<int> a = {{1, 2}, {3, 4}};
+        Grid<int> b = {{1, 2}, {3, 4}};
+        Grid<int> c = {{1, 2}, {3, 5}};
+        Grid<int> d = {{1, 3}, {2, 4}};
+
+        REQUIRE(a == b);
+        REQUIRE_FALSE(a != b);
+        REQUIRE(a != c);
+        REQUIRE(a == a.GetView());
+        REQUIRE(a.GetView() == b.GetView());
+        REQUIRE(a.GetView() != c.GetView());
+
+        // Compare contiguous view with transposed strided view
+        GridView<int> transposed(d.GetData().data(), Size(2, 2), Size(2, 1));
+        REQUIRE(a == transposed);
+        REQUIRE(a == transposed.operator GridView<const int>());
+    }
+}

@@ -39,15 +39,19 @@ namespace Gorgon::Containers {
 
         /// Construct a Grid with the given size. The grid is initialized with default values.
         explicit Grid(Geometry::Size size, T_ defaultValue = T_()) :
-            data(size.Width * size.Height, defaultValue),
             size(size)
-        { }
+        {
+            ASSERT(size.Width >= 0 && size.Height >= 0, "Grid size cannot be negative");
+            data.assign(size_t(size.Width) * size.Height, defaultValue);
+        }
 
         /// Construct a Grid with the given size. The grid is initialized with default values.
         explicit Grid(int width, int height, T_ defaultValue = T_()) :
-            data(width * height, defaultValue),
             size(width, height)
-        { }
+        {
+            ASSERT(width >= 0 && height >= 0, "Grid size cannot be negative");
+            data.assign(size_t(width) * height, defaultValue);
+        }
 
         /// Construct a Grid from an initializer list. The grid is initialized with the values in the list.
         Grid(const std::initializer_list<std::initializer_list<T_>> &list) {
@@ -387,6 +391,94 @@ namespace Gorgon::Containers {
             return GetView().Columns();
         }
 
+        /// Replaces the grid's internal data and size with the given vector.
+        /// Throws std::invalid_argument if newData.size() does not match newSize.Width * newSize.Height.
+        void Assign(std::vector<T_> newData, Geometry::Size newSize) {
+            ASSERT(newSize.Width >= 0 && newSize.Height >= 0, "Grid size cannot be negative");
+
+            const size_t expected = size_t(newSize.Width) * newSize.Height;
+            if(newData.size() != expected) {
+                throw std::invalid_argument("Data size does not match grid dimensions");
+            }
+
+            data = std::move(newData);
+            size = newSize;
+        }
+
+        /// Replaces the grid's internal data and size with the given vector.
+        /// Throws std::invalid_argument if newData.size() does not match width * height.
+        void Assign(std::vector<T_> newData, int width, int height) {
+            Assign(std::move(newData), Geometry::Size{width, height});
+        }
+
+        /// Replaces this grid's contents and dimensions by copying all elements from the given view.
+        void Assign(GridView<const T_> view) {
+            const Geometry::Size newSize = view.GetSize();
+            const size_t total = view.GetTotalSize();
+
+            if(total == 0) {
+                data.clear();
+                size = newSize;
+                return;
+            }
+
+            const auto vStride = view.GetStride();
+            if(vStride.Width == 1 && vStride.Height == newSize.Width) {
+                data.assign(view.GetData(), view.GetData() + total);
+            }
+            else {
+                std::vector<T_> newData;
+                newData.reserve(total);
+                for(int y = 0; y < newSize.Height; ++y) {
+                    const T_ *rowPtr = view.GetData() + y * vStride.Height;
+                    for(int x = 0; x < newSize.Width; ++x) {
+                        newData.push_back(rowPtr[x * vStride.Width]);
+                    }
+                }
+                data = std::move(newData);
+            }
+            size = newSize;
+        }
+
+        /// Fills every cell in the grid with the given value.
+        void Fill(const T_ &value) {
+            std::fill(data.begin(), data.end(), value);
+        }
+
+        /// Copies elements from source into this grid placed so source's top-left lands at destination.
+        /// Portions falling outside either grid are clipped. Safe for overlapping self-copies.
+        void CopyFrom(GridView<const T_> source, Geometry::Point destination = {0, 0}) {
+            GetView().CopyFrom(source, destination);
+        }
+
+        /// Copies elements from source into this grid placed so source's top-left lands at (x, y).
+        /// Portions falling outside either grid are clipped. Safe for overlapping self-copies.
+        void CopyFrom(GridView<const T_> source, int x, int y) {
+            GetView().CopyFrom(source, Geometry::Point{x, y});
+        }
+
+        /// Compares two grids for size and element-wise equality.
+        bool operator==(const Grid &other) const {
+            return size == other.size && data == other.data;
+        }
+
+        /// Compares two grids for inequality.
+        bool operator!=(const Grid &other) const {
+            return !(*this == other);
+        }
+
+        /// Compares this grid with a GridView for size and element-wise equality.
+        template<class O_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int> = 0>
+        bool operator==(const GridView<O_> &other) const {
+            return GetView() == other;
+        }
+
+        /// Compares this grid with a GridView for inequality.
+        template<class O_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int> = 0>
+        bool operator!=(const GridView<O_> &other) const {
+            return !(*this == other);
+        }
+
         /// Allows access to the underlying data of the grid. 
         std::vector<T_> &GetData() {
             return data;
@@ -411,7 +503,7 @@ namespace Gorgon::Containers {
 
     private:
         std::vector<T_> data;
-        Geometry::Size size;
+        Geometry::Size size = {0, 0};
     };
 
     /// Swaps the contents of two grids.
