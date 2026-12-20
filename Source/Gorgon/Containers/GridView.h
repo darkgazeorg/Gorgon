@@ -636,6 +636,68 @@ namespace Gorgon::Containers {
             return !(*this == other);
         }
 
+        /// Returns an O(1) zero-copy transposed view swapping X and Y axes and strides.
+        GridView<T_> TransposedView() {
+            return {data, {size.Height, size.Width}, {stride.Height, stride.Width}};
+        }
+
+        /// Returns an O(1) zero-copy const transposed view swapping X and Y axes and strides.
+        GridView<const T_> TransposedView() const {
+            return {data, {size.Height, size.Width}, {stride.Height, stride.Width}};
+        }
+
+        /// Flips the contents of this view horizontally (mirrors left and right) in place.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void FlipHorizontal() {
+            const int halfW = size.Width / 2;
+            using std::swap;
+            for(int y = 0; y < size.Height; ++y) {
+                T_ *rowPtr = data + y * stride.Height;
+                for(int x = 0; x < halfW; ++x) {
+                    swap(rowPtr[x * stride.Width], rowPtr[(size.Width - 1 - x) * stride.Width]);
+                }
+            }
+        }
+
+        /// Flips the contents of this view vertically (mirrors top and bottom) in place.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void FlipVertical() {
+            const int halfH = size.Height / 2;
+            using std::swap;
+            for(int y = 0; y < halfH; ++y) {
+                T_ *topRow = data + y * stride.Height;
+                T_ *botRow = data + (size.Height - 1 - y) * stride.Height;
+                for(int x = 0; x < size.Width; ++x) {
+                    swap(topRow[x * stride.Width], botRow[x * stride.Width]);
+                }
+            }
+        }
+
+        /// Rotates the contents of this view 180 degrees in place.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Rotate180() {
+            const size_t total = GetTotalSize();
+            if(total <= 1) {
+                return;
+            }
+
+            if(stride.Width == 1 && stride.Height == size.Width) {
+                std::reverse(data, data + total);
+                return;
+            }
+
+            const size_t half = total / 2;
+            using std::swap;
+            for(size_t i = 0; i < half; ++i) {
+                const int x1 = int(i % size.Width);
+                const int y1 = int(i / size.Width);
+                const int x2 = size.Width - 1 - x1;
+                const int y2 = size.Height - 1 - y1;
+                swap(data[x1 * stride.Width + y1 * stride.Height],
+                     data[x2 * stride.Width + y2 * stride.Height]);
+            }
+        }
+
         /// Returns the size of the grid.
         Geometry::Size GetSize() const {
             return size;

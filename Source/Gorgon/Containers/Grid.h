@@ -479,6 +479,127 @@ namespace Gorgon::Containers {
             return !(*this == other);
         }
 
+        /// Flips the grid horizontally (mirrors left and right) in place.
+        void FlipHorizontal() {
+            GetView().FlipHorizontal();
+        }
+
+        /// Flips the grid vertically (mirrors top and bottom) in place.
+        void FlipVertical() {
+            GetView().FlipVertical();
+        }
+
+        /// Rotates the grid 180 degrees in place.
+        void Rotate180() {
+            std::reverse(data.begin(), data.end());
+        }
+
+        /// Transposes the grid, swapping rows and columns. Done in place for square grids.
+        void Transpose() {
+            if(size.Width == 0 || size.Height == 0) {
+                size = {size.Height, size.Width};
+                return;
+            }
+
+            if(size.Width == size.Height) {
+                const int n = size.Width;
+                using std::swap;
+                for(int y = 0; y < n; ++y) {
+                    for(int x = 0; x < y; ++x) {
+                        swap(data[size_t(y) * n + x], data[size_t(x) * n + y]);
+                    }
+                }
+                return;
+            }
+
+            std::vector<T_> newData(data.size());
+            const int oldW = size.Width;
+            const int oldH = size.Height;
+            for(int y = 0; y < oldH; ++y) {
+                for(int x = 0; x < oldW; ++x) {
+                    newData[size_t(x) * oldH + y] = std::move(data[size_t(y) * oldW + x]);
+                }
+            }
+            data = std::move(newData);
+            size = {oldH, oldW};
+        }
+
+        /// Rotates the grid 90 degrees clockwise (old (x, y) moves to (height - 1 - y, x)).
+        /// Done in place for square grids.
+        void Rotate90() {
+            if(size.Width == 0 || size.Height == 0) {
+                size = {size.Height, size.Width};
+                return;
+            }
+
+            if(size.Width == size.Height) {
+                const int n = size.Width;
+                for(int y = 0; y < n / 2; ++y) {
+                    for(int x = 0; x < (n + 1) / 2; ++x) {
+                        const size_t a = size_t(y) * n + x;
+                        const size_t b = size_t(x) * n + (n - 1 - y);
+                        const size_t c = size_t(n - 1 - y) * n + (n - 1 - x);
+                        const size_t d = size_t(n - 1 - x) * n + y;
+                        T_ tmp = std::move(data[a]);
+                        data[a] = std::move(data[d]);
+                        data[d] = std::move(data[c]);
+                        data[c] = std::move(data[b]);
+                        data[b] = std::move(tmp);
+                    }
+                }
+                return;
+            }
+
+            const int oldW = size.Width;
+            const int oldH = size.Height;
+            std::vector<T_> newData(data.size());
+            for(int y = 0; y < oldH; ++y) {
+                for(int x = 0; x < oldW; ++x) {
+                    newData[size_t(x) * oldH + (oldH - 1 - y)] = std::move(data[size_t(y) * oldW + x]);
+                }
+            }
+            data = std::move(newData);
+            size = {oldH, oldW};
+        }
+
+        /// Rotates the grid 270 degrees clockwise / 90 degrees counter-clockwise
+        /// (old (x, y) moves to (y, width - 1 - x)). Done in place for square grids.
+        void Rotate270() {
+            if(size.Width == 0 || size.Height == 0) {
+                size = {size.Height, size.Width};
+                return;
+            }
+
+            if(size.Width == size.Height) {
+                const int n = size.Width;
+                for(int y = 0; y < n / 2; ++y) {
+                    for(int x = 0; x < (n + 1) / 2; ++x) {
+                        const size_t a = size_t(y) * n + x;
+                        const size_t b = size_t(x) * n + (n - 1 - y);
+                        const size_t c = size_t(n - 1 - y) * n + (n - 1 - x);
+                        const size_t d = size_t(n - 1 - x) * n + y;
+                        T_ tmp = std::move(data[a]);
+                        data[a] = std::move(data[b]);
+                        data[b] = std::move(data[c]);
+                        data[c] = std::move(data[d]);
+                        data[d] = std::move(tmp);
+                    }
+                }
+                return;
+            }
+
+            const int oldW = size.Width;
+            const int oldH = size.Height;
+            std::vector<T_> newData(data.size());
+            for(int y = 0; y < oldH; ++y) {
+                for(int x = 0; x < oldW; ++x) {
+                    newData[size_t(oldW - 1 - x) * oldH + y] = std::move(data[size_t(y) * oldW + x]);
+                }
+            }
+            data = std::move(newData);
+            size = {oldH, oldW};
+        }
+
         /// Allows access to the underlying data of the grid. 
         std::vector<T_> &GetData() {
             return data;
@@ -510,6 +631,18 @@ namespace Gorgon::Containers {
     template<class T_>
     void swap(Grid<T_> &a, Grid<T_> &b) noexcept {
         a.Swap(b);
+    }
+
+    /// Compares a GridView with a Grid for size and element-wise equality.
+    template<class O_, class T_, std::enable_if_t<std::is_same_v<std::remove_const_t<O_>, T_>, int> = 0>
+    bool operator==(const GridView<O_> &view, const Grid<T_> &grid) {
+        return view == grid.GetView();
+    }
+
+    /// Compares a GridView with a Grid for inequality.
+    template<class O_, class T_, std::enable_if_t<std::is_same_v<std::remove_const_t<O_>, T_>, int> = 0>
+    bool operator!=(const GridView<O_> &view, const Grid<T_> &grid) {
+        return !(view == grid.GetView());
     }
 
     template<class T_>

@@ -1468,3 +1468,121 @@ TEST_CASE("Grid core fixes, Assign, Fill, CopyFrom, and equality", "[Grid][GridV
         REQUIRE(a == transposed.operator GridView<const int>());
     }
 }
+
+TEST_CASE("Grid geometric transformations", "[Grid][GridView]") {
+    SECTION("FlipHorizontal, FlipVertical, Rotate180 on Grid and slice") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        g.FlipHorizontal();
+        REQUIRE(g == Grid<int>{{3, 2, 1}, {6, 5, 4}});
+
+        g.FlipVertical();
+        REQUIRE(g == Grid<int>{{6, 5, 4}, {3, 2, 1}});
+
+        g.Rotate180();
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}});
+
+        // Odd-sized 3x3 slice inside 4x4
+        Grid<int> big = {
+            {0,  1,  2,  3},
+            {4,  5,  6,  7},
+            {8,  9, 10, 11},
+            {12, 13, 14, 15}
+        };
+        auto slice = big.Slice(1, 1, 3, 3);
+        slice.Rotate180();
+        REQUIRE(big(1, 1) == 15);
+        REQUIRE(big(2, 2) == 10);
+        REQUIRE(big(3, 3) == 5);
+        REQUIRE(big(0, 0) == 0);
+        REQUIRE(big(0, 3) == 12);
+
+        slice.FlipHorizontal();
+        REQUIRE(big(1, 1) == 13);
+        REQUIRE(big(3, 1) == 15);
+
+        slice.FlipVertical();
+        REQUIRE(big(1, 1) == 5);
+        REQUIRE(big(3, 1) == 7);
+    }
+
+    SECTION("Transpose and TransposedView on square, non-square, and std::string") {
+        Grid<int> sq = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        auto tv = sq.GetView().TransposedView();
+        REQUIRE(tv == Grid<int>{{1, 4, 7}, {2, 5, 8}, {3, 6, 9}});
+
+        sq.Transpose();
+        REQUIRE(sq == Grid<int>{{1, 4, 7}, {2, 5, 8}, {3, 6, 9}});
+        sq.Transpose();
+        REQUIRE(sq == Grid<int>{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}});
+
+        Grid<std::string> rect = {
+            {"a", "b", "c"},
+            {"d", "e", "f"}
+        };
+        rect.Transpose();
+        REQUIRE(rect.GetSize() == Size(2, 3));
+        REQUIRE(rect(0, 0) == "a");
+        REQUIRE(rect(1, 0) == "d");
+        REQUIRE(rect(0, 2) == "c");
+        REQUIRE(rect(1, 2) == "f");
+    }
+
+    SECTION("Rotate90 and Rotate270 identities on square and non-square grids") {
+        Grid<int> rect = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> orig = rect.Duplicate();
+
+        rect.Rotate90();
+        REQUIRE(rect.GetSize() == Size(2, 3));
+        REQUIRE(rect == Grid<int>{{4, 1}, {5, 2}, {6, 3}});
+
+        rect.Rotate270();
+        REQUIRE(rect == orig);
+
+        rect.Rotate270();
+        REQUIRE(rect == Grid<int>{{3, 6}, {2, 5}, {1, 4}});
+        rect.Rotate90();
+        REQUIRE(rect == orig);
+
+        // 4x Rotate90 == identity on odd square (3x3)
+        Grid<int> sq = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        Grid<int> sqOrig = sq.Duplicate();
+        sq.Rotate90();
+        REQUIRE(sq == Grid<int>{{7, 4, 1}, {8, 5, 2}, {9, 6, 3}});
+        sq.Rotate90();
+        sq.Rotate90();
+        sq.Rotate90();
+        REQUIRE(sq == sqOrig);
+
+        sq.Rotate270();
+        REQUIRE(sq == Grid<int>{{3, 6, 9}, {2, 5, 8}, {1, 4, 7}});
+
+        // 1x1 and 0x0 edge cases
+        Grid<int> one(1, 1, 42);
+        one.Rotate90();
+        one.Rotate270();
+        one.Transpose();
+        one.Rotate180();
+        REQUIRE(one(0, 0) == 42);
+
+        Grid<int> empty(0, 3);
+        empty.Transpose();
+        REQUIRE(empty.GetSize() == Size(3, 0));
+        empty.Rotate90();
+        REQUIRE(empty.GetSize() == Size(0, 3));
+    }
+}
