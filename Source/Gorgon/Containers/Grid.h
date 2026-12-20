@@ -22,6 +22,7 @@ namespace Gorgon::Containers {
      */
     template<class T_>
     class Grid {
+        template<class> friend class GridView;
     public:
         /// The type of the values in the grid.
         using ValueType = T_;
@@ -66,6 +67,12 @@ namespace Gorgon::Containers {
             }
         }
 
+        /// Copy constructor is deleted to prevent accidental expensive copies. Pass GridView or use Duplicate() instead.
+        Grid(const Grid &) = delete;
+
+        /// Copy assignment is deleted to prevent accidental expensive copies. Use Duplicate() instead.
+        Grid &operator=(const Grid &) = delete;
+
         /// Move constructor. Moves the data from the other grid into this grid.
         Grid(Grid &&other) noexcept : 
             data(std::move(other.data)),
@@ -85,8 +92,21 @@ namespace Gorgon::Containers {
             return *this;
         }
 
+        /// Duplicates this grid, creating an independent deep copy of all elements.
+        Grid Duplicate() const {
+            Grid copy;
+            copy.data = data;
+            copy.size = size;
+            return copy;
+        }
+
         /// Allows grid to be implicitly converted to a view of the grid.
         operator ViewType() {
+            return GetView();
+        }
+
+        /// Allows a const grid to be implicitly converted to a const view of the grid.
+        operator ConstViewType() const {
             return GetView();
         }
 
@@ -184,6 +204,9 @@ namespace Gorgon::Containers {
 
         /// Returns a view of a sub-region of the grid. The view does not own the data, but provides access to it.
         ViewType Slice(Geometry::Rectangle rect) {
+            ASSERT(rect.X >= 0 && rect.Y >= 0 && rect.Width >= 0 && rect.Height >= 0 &&
+                   rect.X + rect.Width <= size.Width && rect.Y + rect.Height <= size.Height,
+                   "Slice rectangle out of bounds");
             return {data.data() + rect.X + rect.Y * size.Width, {rect.Width, rect.Height}, {1, size.Width}};
         }
 
@@ -194,6 +217,9 @@ namespace Gorgon::Containers {
 
         /// Returns a view of a sub-region of the grid. The view does not own the data, but provides access to it.
         ConstViewType Slice(Geometry::Rectangle rect) const {
+            ASSERT(rect.X >= 0 && rect.Y >= 0 && rect.Width >= 0 && rect.Height >= 0 &&
+                   rect.X + rect.Width <= size.Width && rect.Y + rect.Height <= size.Height,
+                   "Slice rectangle out of bounds");
             return {data.data() + rect.X + rect.Y * size.Width, {rect.Width, rect.Height}, {1, size.Width}};
         }
 
@@ -273,6 +299,32 @@ namespace Gorgon::Containers {
     template<class T_>
     void swap(Grid<T_> &a, Grid<T_> &b) noexcept {
         a.Swap(b);
+    }
+
+    template<class T_>
+    Grid<std::remove_const_t<T_>> GridView<T_>::ToGrid() const {
+        using RawT = std::remove_const_t<T_>;
+        Grid<RawT> result;
+        const size_t total = GetTotalSize();
+        result.size = size;
+        if(total == 0) {
+            return result;
+        }
+
+        auto &vec = result.GetData();
+        if(stride.Width == 1 && stride.Height == size.Width) {
+            vec.assign(data, data + total);
+        }
+        else {
+            vec.reserve(total);
+            for(int y = 0; y < size.Height; ++y) {
+                const T_ *rowPtr = data + y * stride.Height;
+                for(int x = 0; x < size.Width; ++x) {
+                    vec.push_back(rowPtr[x * stride.Width]);
+                }
+            }
+        }
+        return result;
     }
 
 }

@@ -7,8 +7,10 @@
 #include <Gorgon/Containers/GridView.h>
 #include <Gorgon/Containers/Image.h>
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace Gorgon::Containers;
@@ -833,4 +835,248 @@ TEST_CASE("Grid row and column random access iteration", "[Grid][GridView][RowIt
         REQUIRE_THROWS_AS(*g.Columns().end(), Gorgon::Utils::AssertationException);
     }
 #endif
+}
+
+TEST_CASE("Grid move semantics, Duplicate, const conversion, and Slice asserts", "[Grid]") {
+    static_assert(!std::is_copy_constructible_v<Grid<int>>);
+    static_assert(!std::is_copy_assignable_v<Grid<int>>);
+    static_assert(std::is_move_constructible_v<Grid<int>>);
+    static_assert(std::is_move_assignable_v<Grid<int>>);
+
+    SECTION("Move constructor and move assignment") {
+        Grid<int> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        const int *origPtr = src.GetData().data();
+
+        Grid<int> moved(std::move(src));
+        REQUIRE(moved.GetSize() == Size(3, 2));
+        REQUIRE(moved.GetData().data() == origPtr);
+        REQUIRE(moved(2, 1) == 6);
+        REQUIRE(src.GetSize() == Size(0, 0));
+        REQUIRE(src.GetTotalSize() == 0);
+
+        Grid<int> target(1, 1, 99);
+        target = std::move(moved);
+        REQUIRE(target.GetSize() == Size(3, 2));
+        REQUIRE(target.GetData().data() == origPtr);
+        REQUIRE(target(0, 0) == 1);
+        REQUIRE(target(2, 1) == 6);
+        REQUIRE(moved.GetSize() == Size(0, 0));
+        REQUIRE(moved.GetTotalSize() == 0);
+    }
+
+    SECTION("Duplicate creates independent deep copy") {
+        Grid<std::string> orig(2, 2, "a");
+        orig(1, 0) = "b";
+        orig(0, 1) = "c";
+        orig(1, 1) = "d";
+
+        Grid<std::string> copy = orig.Duplicate();
+        REQUIRE(copy.GetSize() == orig.GetSize());
+        REQUIRE(copy.GetData().data() != orig.GetData().data());
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 2; ++x) {
+                REQUIRE(copy(x, y) == orig(x, y));
+            }
+        }
+
+        copy(1, 1) = "modified";
+        REQUIRE(orig(1, 1) == "d");
+        REQUIRE(copy(1, 1) == "modified");
+
+        Grid<int> empty(0, 0);
+        Grid<int> emptyCopy = empty.Duplicate();
+        REQUIRE(emptyCopy.GetSize() == Size(0, 0));
+        REQUIRE(emptyCopy.GetTotalSize() == 0);
+    }
+
+    SECTION("Implicit const Grid to GridView<const T> conversion") {
+        const Grid<int> cg = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        REQUIRE(SumConstView(cg) == 21);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds Grid::Slice") {
+        Grid<int> g(4, 3);
+        const Grid<int> &cg = g;
+        REQUIRE_THROWS_AS(g.Slice(-1, 0, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Slice(0, -1, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Slice(3, 0, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Slice(0, 2, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(cg.Slice(0, 0, 5, 1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(cg.Slice(Rectangle(0, 0, -1, 1)), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("GridView::ToGrid and Image::ToGrid conversions", "[Grid][GridView][Image]") {
+    SECTION("GridView::ToGrid on contiguous, const, slice, transposed, and empty views") {
+        Grid<int> g(4, 3);
+        for(int y = 0; y < 3; ++y) {
+            for(int x = 0; x < 4; ++x) {
+                g(x, y) = y * 10 + x;
+            }
+        }
+
+        // Contiguous mutable view
+        Grid<int> fromView = g.GetView().ToGrid();
+        REQUIRE(fromView.GetSize() == Size(4, 3));
+        REQUIRE(fromView.GetData().data() != g.GetData().data());
+        for(int y = 0; y < 3; ++y) {
+            for(int x = 0; x < 4; ++x) {
+                REQUIRE(fromView(x, y) == g(x, y));
+            }
+        }
+        fromView(1, 1) = -99;
+        REQUIRE(g(1, 1) == 11);
+
+        // Const view
+        const Grid<int> &cg = g;
+        Grid<int> fromConst = cg.GetView().ToGrid();
+        REQUIRE(fromConst.GetSize() == Size(4, 3));
+        REQUIRE(fromConst(3, 2) == 23);
+
+        // Sub-slice
+        Grid<int> fromSlice = g.Slice(1, 1, 2, 2).ToGrid();
+        REQUIRE(fromSlice.GetSize() == Size(2, 2));
+        REQUIRE(fromSlice(0, 0) == 11);
+        REQUIRE(fromSlice(1, 0) == 12);
+        REQUIRE(fromSlice(0, 1) == 21);
+        REQUIRE(fromSlice(1, 1) == 22);
+
+        // Transposed strided view
+        GridView<int> transposed(g.GetData().data(), Size(3, 4), Size(4, 1));
+        Grid<int> fromTransposed = transposed.ToGrid();
+        REQUIRE(fromTransposed.GetSize() == Size(3, 4));
+        for(int y = 0; y < 4; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                REQUIRE(fromTransposed(x, y) == g(y, x));
+            }
+        }
+
+        // Empty 0x0 view
+        GridView<int> emptyView;
+        Grid<int> fromEmpty = emptyView.ToGrid();
+        REQUIRE(fromEmpty.GetSize() == Size(0, 0));
+        REQUIRE(fromEmpty.GetTotalSize() == 0);
+    }
+
+    SECTION("Image::ToGrid(channel) and Image::ToGrid()") {
+        Image img(Size(3, 2), ColorMode::RGB);
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                img(x, y, 0) = static_cast<Gorgon::Byte>(1 + y * 3 + x);
+                img(x, y, 1) = static_cast<Gorgon::Byte>(11 + y * 3 + x);
+                img(x, y, 2) = static_cast<Gorgon::Byte>(21 + y * 3 + x);
+            }
+        }
+
+        Grid<Gorgon::Byte> gCh = img.ToGrid(1);
+        REQUIRE(gCh.GetSize() == Size(3, 2));
+        REQUIRE(gCh(2, 1) == 16);
+
+        Grid<Gorgon::Byte> gAll = img.ToGrid();
+        REQUIRE(gAll.GetSize() == Size(9, 2));
+        REQUIRE(gAll(0, 0) == 1);
+        REQUIRE(gAll(1, 0) == 11);
+        REQUIRE(gAll(2, 0) == 21);
+        REQUIRE(gAll(3, 1) == 5);
+        REQUIRE(gAll(4, 1) == 15);
+        REQUIRE(gAll(8, 1) == 26);
+
+        // Independent copy
+        gCh(0, 0) = 250;
+        REQUIRE(img(0, 0, 1) == 11);
+    }
+
+    SECTION("Image::ToRGBAGrid and ToRGBAfGrid across all ColorModes (Byte)") {
+        const ColorMode modes[] = {
+            ColorMode::RGBA,
+            ColorMode::BGRA,
+            ColorMode::RGB,
+            ColorMode::BGR,
+            ColorMode::Grayscale,
+            ColorMode::Grayscale_Alpha,
+            ColorMode::Alpha
+        };
+
+        for(ColorMode mode : modes) {
+            Image img(Size(3, 2), mode);
+            const unsigned cpp = img.GetChannelsPerPixel();
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    for(unsigned c = 0; c < cpp; ++c) {
+                        img(x, y, c) = static_cast<Gorgon::Byte>((y * 3 + x) * 29 + c * 47 + 7);
+                    }
+                }
+            }
+
+            Grid<RGBA> rgba = img.ToRGBAGrid();
+            REQUIRE(rgba.GetSize() == Size(3, 2));
+
+            Grid<RGBAf> rgbaf = img.ToRGBAfGrid();
+            REQUIRE(rgbaf.GetSize() == Size(3, 2));
+
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    const RGBA expected = img.GetRGBAAt(x, y);
+                    REQUIRE(rgba(x, y) == expected);
+
+                    const RGBAf actualF = rgbaf(x, y);
+                    REQUIRE(std::fabs(actualF.R - expected.R / 255.f) < 1e-6f);
+                    REQUIRE(std::fabs(actualF.G - expected.G / 255.f) < 1e-6f);
+                    REQUIRE(std::fabs(actualF.B - expected.B / 255.f) < 1e-6f);
+                    REQUIRE(std::fabs(actualF.A - expected.A / 255.f) < 1e-6f);
+                }
+            }
+        }
+    }
+
+    SECTION("basic_Image<float>::ToRGBAGrid and ToRGBAfGrid across all ColorModes") {
+        const ColorMode modes[] = {
+            ColorMode::RGBA,
+            ColorMode::BGRA,
+            ColorMode::RGB,
+            ColorMode::BGR,
+            ColorMode::Grayscale,
+            ColorMode::Grayscale_Alpha,
+            ColorMode::Alpha
+        };
+
+        for(ColorMode mode : modes) {
+            basic_Image<float> fimg(Size(3, 2), mode);
+            const unsigned cpp = fimg.GetChannelsPerPixel();
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    for(unsigned c = 0; c < cpp; ++c) {
+                        fimg(x, y, c) = float((y * 3 + x) * 3 + c + 1) / 24.f;
+                    }
+                }
+            }
+
+            Grid<RGBA> rgba = fimg.ToRGBAGrid();
+            REQUIRE(rgba.GetSize() == Size(3, 2));
+
+            Grid<RGBAf> rgbaf = fimg.ToRGBAfGrid();
+            REQUIRE(rgbaf.GetSize() == Size(3, 2));
+
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    const RGBA expected = fimg.GetRGBAAt(x, y);
+                    REQUIRE(rgba(x, y) == expected);
+
+                    const RGBAf actualF = rgbaf(x, y);
+                    REQUIRE(std::fabs(actualF.R - expected.R / 255.f) < 0.01f);
+                    REQUIRE(std::fabs(actualF.G - expected.G / 255.f) < 0.01f);
+                    REQUIRE(std::fabs(actualF.B - expected.B / 255.f) < 0.01f);
+                    REQUIRE(std::fabs(actualF.A - expected.A / 255.f) < 0.01f);
+                }
+            }
+        }
+    }
 }

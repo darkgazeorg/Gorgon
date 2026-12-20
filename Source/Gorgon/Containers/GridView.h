@@ -12,6 +12,9 @@
 #include <type_traits>
 
 namespace Gorgon::Containers {
+    template<class T_>
+    class Grid;
+
     /**
      * GridView is a lightweight view of a 2D grid of values. It does not own the data,
      * but provides access to it in a 2D manner. GridView is used in all algorithms that
@@ -551,6 +554,9 @@ namespace Gorgon::Containers {
             return {data + column * stride.Width, {1, size.Height}, stride};
         }
 
+        /// Materializes this view into a new owning Grid by copying all elements in row-major order.
+        Grid<std::remove_const_t<T_>> ToGrid() const;
+
         /// Returns a range for iterating over all rows as GridView values: `for(auto row : view.Rows())`.
         RowRange Rows() {
             return RowRange(*this);
@@ -596,3 +602,5 @@ namespace Gorgon::Containers {
     }
 
 }
+
+#include "Grid.h"
