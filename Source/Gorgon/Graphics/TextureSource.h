@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Graphics.h"
+#include "../Types.h"
 #include "../GL.h"
 
 namespace Gorgon::Graphics {
