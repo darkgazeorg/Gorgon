@@ -991,6 +991,11 @@ namespace VulkanAbstraction {
                         return availablePresentMode;
                     }
                 }
+                for (const auto& availablePresentMode : presentModes) {
+                    if (availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR) {
+                        return availablePresentMode;
+                    }
+                }
                 return VK_PRESENT_MODE_FIFO_KHR;
             }
             VkExtent2D GetImageExtent(void* window, VkSurfaceCapabilitiesKHR capabilities) {
