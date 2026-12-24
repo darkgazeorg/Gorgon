@@ -987,12 +987,12 @@ namespace VulkanAbstraction {
                 std::vector<VkPresentModeKHR> presentModes(presentModeCount);
                 vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &presentModeCount, presentModes.data());
                 for (const auto& availablePresentMode : presentModes) {
-                    if (availablePresentMode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
+                    if (availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR) {
                         return availablePresentMode;
                     }
                 }
                 for (const auto& availablePresentMode : presentModes) {
-                    if (availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR) {
+                    if (availablePresentMode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
                         return availablePresentMode;
                     }
                 }
