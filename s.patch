@@ -1,0 +1,387 @@
+diff --git a/Source/Gorgon/GL.h b/Source/Gorgon/GL.h
+index bcd9963..c73c6ff 100644
+--- a/Source/Gorgon/GL.h
++++ b/Source/Gorgon/GL.h
+@@ -70,6 +70,9 @@ namespace Gorgon {
+ 		/// Clears the window pointed by the active context
+ 		void Clear();
+ 
++		/// Called by Gorgon::SetVSync when the mode is changed. Use Gorgon::SetVSync instead.
++		void VSyncChanged();
++
+ 		/// Sets default clear parameters as current.
+ 		void SetDefaultClear();
+ 
+diff --git a/Source/Gorgon/GL/OpenGL.cpp b/Source/Gorgon/GL/OpenGL.cpp
+index 23c96e4..cf34eba 100644
+--- a/Source/Gorgon/GL/OpenGL.cpp
++++ b/Source/Gorgon/GL/OpenGL.cpp
+@@ -293,6 +293,10 @@ namespace Gorgon :: GL {
+ 		glViewport(0, 0, size.Width, size.Height);					// Reset The Current Viewport
+ 	}
+ 
++	void VSyncChanged() {
++		//Swap interval belongs to the window or its context, window manager applies it before swapping
++	}
++
+ 	void Clear() {
+ 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+ 	}
+diff --git a/Source/Gorgon/GL/Vulkan.cpp b/Source/Gorgon/GL/Vulkan.cpp
+index 456a3dd..46d7865 100644
+--- a/Source/Gorgon/GL/Vulkan.cpp
++++ b/Source/Gorgon/GL/Vulkan.cpp
+@@ -2,6 +2,7 @@
+ #include "FrameBuffer.h"
+ #include "Shader.h"
+ 
++#include "../Main.h"
+ #include "../OS.h"
+ #include "../Window.h"
+ #include "../Containers/Image.h"
+@@ -880,6 +881,31 @@ namespace Gorgon :: GL {
+ 			uploadpixels(slot, data, {0, 0, data.GetWidth(), data.GetHeight()}, {0, 0});
+ 		}
+ 
++		/// Present modes in the order of preference, FIFO is used if none of these are supported
++		std::vector<VkPresentModeKHR> getpresentmodes() {
++			switch(GetVSync()) {
++			case VSync::On:
++				return {VK_PRESENT_MODE_FIFO_KHR};
++			case VSync::Off:
++				return {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
++			default:
++				return {VK_PRESENT_MODE_MAILBOX_KHR};
++			}
++		}
++
++		const char *getpresentmodename(VkPresentModeKHR mode) {
++			switch(mode) {
++			case VK_PRESENT_MODE_IMMEDIATE_KHR:
++				return "immediate";
++			case VK_PRESENT_MODE_MAILBOX_KHR:
++				return "mailbox";
++			case VK_PRESENT_MODE_FIFO_KHR:
++				return "fifo";
++			default:
++				return "other";
++			}
++		}
++
+ 		void destroyswapchain(WindowContext &ctx, bool destroyhandle) {
+ 			auto &device = vk->device.logicalDevice;
+ 
+@@ -921,7 +947,7 @@ namespace Gorgon :: GL {
+ 			auto old = ctx.presenter.swapChain;
+ 			destroyswapchain(ctx, false);
+ 
+-			ctx.presenter = VF::SetupPresenter(vk->device, extent, ctx.surface, surfaceformats, old);
++			ctx.presenter = VF::SetupPresenter(vk->device, extent, ctx.surface, surfaceformats, old, getpresentmodes());
+ 
+ 			if(old) {
+ 				vkDestroySwapchainKHR(vk->device.logicalDevice, old, nullptr);
+@@ -939,13 +965,25 @@ namespace Gorgon :: GL {
+ 
+ 			ctx.outofdate = false;
+ 
+-			log << "Swapchain created: " << extent.width << "x" << extent.height << ", " << ctx.framebuffers.size() << " images";
++			log << "Swapchain created: " << extent.width << "x" << extent.height << ", " << ctx.framebuffers.size() << " images, "
++				<< getpresentmodename(ctx.presenter.swapchainProperties.presentMode);
++		}
++
++		/// Whether the surface no longer matches its swapchain. Some drivers keep reporting suboptimal even if
++		/// nothing is changed, recreating the swapchain for those would stall the device for no gain.
++		bool issurfacechanged(const WindowContext &ctx) {
++			auto caps = VF::SwapchainHelpers::GetSurfaceCapabilities(vk->device.physicalDevice, ctx.surface);
++			auto &props = ctx.presenter.swapchainProperties;
++			auto extent = VF::SwapchainHelpers::GetImageExtent(VkExtent2D{(uint32_t)ctx.size.Width, (uint32_t)ctx.size.Height}, caps);
++
++			return extent.width != props.imageExtent.width || extent.height != props.imageExtent.height ||
++			       caps.currentTransform != props.surfaceCapabilities.currentTransform;
+ 		}
+ 
+ 		bool acquireimage(WindowContext &ctx, Frame &frame) {
+ 			auto result = VF::TryAcquireNextImage(vk->device, ctx.presenter, frame.sync.imageAvailableSemaphore, &ctx.imageindex);
+ 
+-			//suboptimal image can still be used, swapchain will be recreated after presenting it
++			//suboptimal image can still be used, Present decides if the swapchain should be recreated
+ 			return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+ 		}
+ 
+@@ -1326,9 +1364,13 @@ namespace Gorgon :: GL {
+ 
+ 		auto result = VF::PresentQueueSubmit(vk->device, ctx.presenter, ctx.imageindex, {ctx.renderfinished[ctx.imageindex]});
+ 
+-		if(result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
++		if(result == VK_ERROR_OUT_OF_DATE_KHR) {
+ 			ctx.outofdate = true;
+ 		}
++		else if(result == VK_SUBOPTIMAL_KHR) {
++			//could already be set by Resize
++			ctx.outofdate = ctx.outofdate || issurfacechanged(ctx);
++		}
+ 		else if(result != VK_SUCCESS) {
+ 			log << "Cannot present the frame: " << (int)result;
+ 		}
+@@ -1459,6 +1501,15 @@ namespace Gorgon :: GL {
+ 		}
+ 	}
+ 
++	void VSyncChanged() {
++		if(!vk) return;
++
++		//present mode is a property of the swapchain, they are recreated with the next frame
++		for(auto ctx : vk->contexts) {
++			ctx->outofdate = true;
++		}
++	}
++
+ 	void Clear() {
+ 		auto commandbuffer = beginframe();
+ 
+diff --git a/Source/Gorgon/GL/VulkanUtil.hpp b/Source/Gorgon/GL/VulkanUtil.hpp
+index 0b908b9..356e3ac 100644
+--- a/Source/Gorgon/GL/VulkanUtil.hpp
++++ b/Source/Gorgon/GL/VulkanUtil.hpp
+@@ -248,7 +248,7 @@ namespace VulkanAbstraction {
+             bool SupportsDeviceExtensions(VkPhysicalDevice device,const std::vector<const char*>& required); 
+             bool IsSwapchainAdequate(VkPhysicalDevice device, VkSurfaceKHR surface);
+             VkSurfaceCapabilitiesKHR GetSurfaceCapabilities(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
+-            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
++            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, const std::vector<VkPresentModeKHR>& preferredModes = { VK_PRESENT_MODE_MAILBOX_KHR });
+             VkExtent2D GetImageExtent(void* window, VkSurfaceCapabilitiesKHR capabilities);
+             VkExtent2D GetImageExtent(VkExtent2D windowExtent, VkSurfaceCapabilitiesKHR capabilities);
+             VkSurfaceFormatKHR ChooseSurfaceFormats(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats = { VK_FORMAT_B8G8R8A8_SRGB });
+@@ -280,7 +280,7 @@ namespace VulkanAbstraction {
+ #ifndef VULKAN_UTIL_CORE_ONLY
+         VulkanPresenter SetupPresenter(VulkanDevice& device, void* window, VkSurfaceKHR surface);
+ #endif
+-        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
++        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE, const std::vector<VkPresentModeKHR>& preferredModes = { VK_PRESENT_MODE_MAILBOX_KHR });
+         VkRenderPass CreateRenderpass(VkPhysicalDevice phy, VkDevice log, VkFormat format,VkSampleCountFlagBits samples=VK_SAMPLE_COUNT_1_BIT);
+         // Color only render pass that keeps the contents of its attachment, which stays in the given layout
+         // before and after the pass. Render passes that differ only in layout are compatible with each other.
+@@ -981,16 +981,17 @@ namespace VulkanAbstraction {
+                 vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &caps);
+                 return caps;
+             }
+-            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface) {
++            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, const std::vector<VkPresentModeKHR>& preferredModes) {
+                 uint32_t presentModeCount;
+                 vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &presentModeCount, nullptr);
+                 std::vector<VkPresentModeKHR> presentModes(presentModeCount);
+                 vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &presentModeCount, presentModes.data());
+-                for (const auto& availablePresentMode : presentModes) {
+-                    if (availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR) {
+-                        return availablePresentMode;
++                for (auto preferredMode : preferredModes) {
++                    if (std::find(presentModes.begin(), presentModes.end(), preferredMode) != presentModes.end()) {
++                        return preferredMode;
+                     }
+                 }
++                // The only mode that is guaranteed to be supported
+                 return VK_PRESENT_MODE_FIFO_KHR;
+             }
+             VkExtent2D GetImageExtent(void* window, VkSurfaceCapabilitiesKHR capabilities) {
+@@ -1326,11 +1327,11 @@ namespace VulkanAbstraction {
+             return allocator;
+         }
+ 
+-        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain) {
++        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain, const std::vector<VkPresentModeKHR>& preferredModes) {
+             VulkanPresenter presenter{};
+             presenter.surface = surface;
+             presenter.swapchainProperties.surfaceCapabilities = SwapchainHelpers::GetSurfaceCapabilities(device.physicalDevice, surface);
+-            presenter.swapchainProperties.presentMode = SwapchainHelpers::ChoosePresentMode(device.physicalDevice, surface);
++            presenter.swapchainProperties.presentMode = SwapchainHelpers::ChoosePresentMode(device.physicalDevice, surface, preferredModes);
+             presenter.swapchainProperties.surfaceFormat = SwapchainHelpers::ChooseSurfaceFormats(device.physicalDevice, surface, preferredFormats);
+             presenter.swapchainProperties.imageExtent = SwapchainHelpers::GetImageExtent(windowExtent, presenter.swapchainProperties.surfaceCapabilities);
+             presenter.swapChain = CreateSwapchain(device.logicalDevice, surface, presenter.swapchainProperties.surfaceCapabilities, presenter.swapchainProperties.surfaceFormat, presenter.swapchainProperties.presentMode, presenter.swapchainProperties.imageExtent, device.familyIndices, oldSwapchain);
+diff --git a/Source/Gorgon/Main.cpp b/Source/Gorgon/Main.cpp
+index b9292cf..1fb34e1 100644
+--- a/Source/Gorgon/Main.cpp
++++ b/Source/Gorgon/Main.cpp
+@@ -6,6 +6,7 @@
+ #include "Filesystem.h"
+ #include "WindowManager.h"
+ #include "Window.h"
++#include "GL.h"
+ #include "OS.h"
+ #include "Time.h"
+ #include "Encoding.h"
+@@ -70,6 +71,8 @@ namespace Gorgon {
+ 
+ 	unsigned long minframeduration = 16;
+ 
++	VSync vsync = VSync::Adaptive;
++
+ 	namespace internal {
+ 		std::string systemname;
+ 	}
+@@ -210,6 +213,17 @@ namespace Gorgon {
+ 		return static_cast<unsigned int>(1000UL / minframeduration);
+ 	}
+ 	
++	void SetVSync(VSync mode) {
++		if(vsync == mode) return;
++
++		vsync = mode;
++		GL::VSyncChanged();
++	}
++
++	VSync GetVSync() {
++		return vsync;
++	}
++
+ 	void UpdateFrame() {
+ 		Render();
+ 		
+diff --git a/Source/Gorgon/Main.h b/Source/Gorgon/Main.h
+index d0428b0..0c3903a 100755
+--- a/Source/Gorgon/Main.h
++++ b/Source/Gorgon/Main.h
+@@ -69,6 +69,27 @@ namespace Gorgon {
+     /// Returns the current frame rate limit in frames per second, or 0 if unlimited.
+     unsigned int GetFrameRateLimit();
+ 
++    /// Controls how the frames are synchronized with the refresh rate of the display.
++    enum class VSync {
++        /// Every frame is displayed in order and rendering waits for the display. No tearing, supported everywhere.
++        On,
++
++        /// The most recent frame is displayed at every refresh, no tearing. Falls back to On if it is not
++        /// supported. This is the default.
++        Adaptive,
++
++        /// Frames are displayed as soon as possible, could cause tearing. Falls back to Adaptive, then to On if
++        /// it is not supported. Frame rate should be limited with SetFrameRateLimit.
++        Off
++    };
++
++    /// Sets the synchronization mode for all windows. Can be called at any time, including before the first
++    /// window is created. Takes effect with the next frame.
++    void SetVSync(VSync mode);
++
++    /// Returns the requested synchronization mode. Display system might be using a fallback.
++    VSync GetVSync();
++
+     /// This method works similar to next frame, however, no delay is done. This function allows an
+     /// application to update the display and perform OS tasks while still continuing operation.
+     inline void UpdateFrame();
+diff --git a/Source/Gorgon/WindowManager/DWM/DWM.cpp b/Source/Gorgon/WindowManager/DWM/DWM.cpp
+index cbb6a97..6bd2e0a 100644
+--- a/Source/Gorgon/WindowManager/DWM/DWM.cpp
++++ b/Source/Gorgon/WindowManager/DWM/DWM.cpp
+@@ -1,6 +1,7 @@
+ ﻿#include "DWM.h"
+ 
+ #include "../../WindowManager.h"
++#include "../../Main.h"
+ 
+ 
+ 
+@@ -36,10 +37,26 @@ namespace Gorgon :: WindowManager {
+ #endif
+ 			}
+ 
++#ifndef GORGON_GL_VULKAN
++			/// Applies vsync mode to the given window if it is changed. Its context should be active.
++			static void applyvsync(Gorgon::internal::windowdata &data) {
++				int interval = GetVSync() == VSync::Off ? 0 : 1;
++
++				if(data.swapinterval == interval) return;
++
++				data.swapinterval = interval;
++
++				auto set = reinterpret_cast<BOOL (WINAPI *)(int)>(wglGetProcAddress("wglSwapIntervalEXT"));
++
++				if(set) set(interval);
++			}
++#endif
++
+ 			void finalizerender(Gorgon::internal::windowdata &data) {
+ #ifdef GORGON_GL_VULKAN
+ 				GL::Present();
+ #else
++				applyvsync(data);
+ 				SwapBuffers(data.device_context);
+ #endif
+ 			}
+diff --git a/Source/Gorgon/WindowManager/DWM/DWM.h b/Source/Gorgon/WindowManager/DWM/DWM.h
+index 19945c4..92860e7 100644
+--- a/Source/Gorgon/WindowManager/DWM/DWM.h
++++ b/Source/Gorgon/WindowManager/DWM/DWM.h
+@@ -140,6 +140,7 @@ namespace internal {
+ #else
+ 		HGLRC context = 0;
+ 		HDC device_context = 0;
++		int swapinterval = -1; //last applied value, -1 if it is not set yet
+ #endif
+ 		Geometry::Margin chrome = {0, 0};
+ 		bool pointerdisplayed = true;
+diff --git a/Source/Gorgon/WindowManager/X11/X11.cpp b/Source/Gorgon/WindowManager/X11/X11.cpp
+index de501fd..ba96175 100644
+--- a/Source/Gorgon/WindowManager/X11/X11.cpp
++++ b/Source/Gorgon/WindowManager/X11/X11.cpp
+@@ -1,6 +1,7 @@
+ #include "X11.h"
+ 
+ #include "../../WindowManager.h"
++#include "../../Main.h"
+ #include <X11/Xutil.h>
+ #include <X11/XKBlib.h>
+ #include <unistd.h>
+@@ -123,10 +124,41 @@ namespace Gorgon :: WindowManager {
+             context=reinterpret_cast<intptr_t>(&data);
+         }
+ 
++#ifndef GORGON_GL_VULKAN
++        /// Applies vsync mode to the given window if it is changed. Its context should be active.
++        static void applyvsync(Gorgon::internal::windowdata &data) {
++            int interval = GetVSync() == VSync::Off ? 0 : 1;
++
++            if(data.swapinterval == interval) return;
++
++            data.swapinterval = interval;
++
++            //function pointers can be non-null even if the extension is not supported
++            auto list = glXQueryExtensionsString(WindowManager::display, XDefaultScreen(WindowManager::display));
++            std::string extensions = list ? list : "";
++
++            if(extensions.find("GLX_EXT_swap_control") != std::string::npos) {
++                auto set = reinterpret_cast<void (*)(Display *, GLXDrawable, int)>(
++                    glXGetProcAddress(reinterpret_cast<const GLubyte *>("glXSwapIntervalEXT"))
++                );
++
++                if(set) set(WindowManager::display, data.handle, interval);
++            }
++            else if(extensions.find("GLX_MESA_swap_control") != std::string::npos) {
++                auto set = reinterpret_cast<int (*)(unsigned int)>(
++                    glXGetProcAddress(reinterpret_cast<const GLubyte *>("glXSwapIntervalMESA"))
++                );
++
++                if(set) set((unsigned int)interval);
++            }
++        }
++#endif
++
+         void finalizerender(Gorgon::internal::windowdata &data) {
+ #ifdef GORGON_GL_VULKAN
+             GL::Present();
+ #else
++            applyvsync(data);
+             glFinish();
+             glFlush();
+             glXSwapBuffers(WindowManager::display, data.handle);
+diff --git a/Source/Gorgon/WindowManager/X11/X11.h b/Source/Gorgon/WindowManager/X11/X11.h
+index e16676d..2b83814 100644
+--- a/Source/Gorgon/WindowManager/X11/X11.h
++++ b/Source/Gorgon/WindowManager/X11/X11.h
+@@ -47,6 +47,7 @@ namespace internal {
+         GL::WindowContext *context=nullptr;
+ #else
+         GLXContext context=0;
++        int swapinterval = -1; //last applied value, -1 if it is not set yet
+ #endif
+         XIC xic = nullptr;
+         bool focused = false;

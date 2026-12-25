@@ -248,7 +248,7 @@ namespace VulkanAbstraction {
             bool SupportsDeviceExtensions(VkPhysicalDevice device,const std::vector<const char*>& required); 
             bool IsSwapchainAdequate(VkPhysicalDevice device, VkSurfaceKHR surface);
             VkSurfaceCapabilitiesKHR GetSurfaceCapabilities(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
-            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
+            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, const std::vector<VkPresentModeKHR>& preferredModes = { VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR });
             VkExtent2D GetImageExtent(void* window, VkSurfaceCapabilitiesKHR capabilities);
             VkExtent2D GetImageExtent(VkExtent2D windowExtent, VkSurfaceCapabilitiesKHR capabilities);
             VkSurfaceFormatKHR ChooseSurfaceFormats(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats = { VK_FORMAT_B8G8R8A8_SRGB });
@@ -280,7 +280,7 @@ namespace VulkanAbstraction {
 #ifndef VULKAN_UTIL_CORE_ONLY
         VulkanPresenter SetupPresenter(VulkanDevice& device, void* window, VkSurfaceKHR surface);
 #endif
-        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
+        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE, const std::vector<VkPresentModeKHR>& preferredModes = { VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR });
         VkRenderPass CreateRenderpass(VkPhysicalDevice phy, VkDevice log, VkFormat format,VkSampleCountFlagBits samples=VK_SAMPLE_COUNT_1_BIT);
         // Color only render pass that keeps the contents of its attachment, which stays in the given layout
         // before and after the pass. Render passes that differ only in layout are compatible with each other.
@@ -981,21 +981,17 @@ namespace VulkanAbstraction {
                 vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &caps);
                 return caps;
             }
-            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface) {
+            VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, const std::vector<VkPresentModeKHR>& preferredModes) {
                 uint32_t presentModeCount;
                 vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &presentModeCount, nullptr);
                 std::vector<VkPresentModeKHR> presentModes(presentModeCount);
                 vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &presentModeCount, presentModes.data());
-                for (const auto& availablePresentMode : presentModes) {
-                    if (availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR) {
-                        return availablePresentMode;
+                for (auto preferredMode : preferredModes) {
+                    if (std::find(presentModes.begin(), presentModes.end(), preferredMode) != presentModes.end()) {
+                        return preferredMode;
                     }
                 }
-                for (const auto& availablePresentMode : presentModes) {
-                    if (availablePresentMode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
-                        return availablePresentMode;
-                    }
-                }
+                // The only mode that is guaranteed to be supported
                 return VK_PRESENT_MODE_FIFO_KHR;
             }
             VkExtent2D GetImageExtent(void* window, VkSurfaceCapabilitiesKHR capabilities) {
@@ -1331,11 +1327,11 @@ namespace VulkanAbstraction {
             return allocator;
         }
 
-        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain) {
+        VulkanPresenter SetupPresenter(VulkanDevice& device, VkExtent2D windowExtent, VkSurfaceKHR surface, const std::vector<VkFormat>& preferredFormats, VkSwapchainKHR oldSwapchain, const std::vector<VkPresentModeKHR>& preferredModes) {
             VulkanPresenter presenter{};
             presenter.surface = surface;
             presenter.swapchainProperties.surfaceCapabilities = SwapchainHelpers::GetSurfaceCapabilities(device.physicalDevice, surface);
-            presenter.swapchainProperties.presentMode = SwapchainHelpers::ChoosePresentMode(device.physicalDevice, surface);
+            presenter.swapchainProperties.presentMode = SwapchainHelpers::ChoosePresentMode(device.physicalDevice, surface, preferredModes);
             presenter.swapchainProperties.surfaceFormat = SwapchainHelpers::ChooseSurfaceFormats(device.physicalDevice, surface, preferredFormats);
             presenter.swapchainProperties.imageExtent = SwapchainHelpers::GetImageExtent(windowExtent, presenter.swapchainProperties.surfaceCapabilities);
             presenter.swapChain = CreateSwapchain(device.logicalDevice, surface, presenter.swapchainProperties.surfaceCapabilities, presenter.swapchainProperties.surfaceFormat, presenter.swapchainProperties.presentMode, presenter.swapchainProperties.imageExtent, device.familyIndices, oldSwapchain);

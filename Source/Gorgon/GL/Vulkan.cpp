@@ -2,6 +2,7 @@
 #include "FrameBuffer.h"
 #include "Shader.h"
 
+#include "../Main.h"
 #include "../OS.h"
 #include "../Window.h"
 #include "../Containers/Image.h"
@@ -880,6 +881,31 @@ namespace Gorgon :: GL {
 			uploadpixels(slot, data, {0, 0, data.GetWidth(), data.GetHeight()}, {0, 0});
 		}
 
+		/// Present modes in the order of preference, FIFO is used if none of these are supported
+		std::vector<VkPresentModeKHR> getpresentmodes() {
+			switch(GetVSync()) {
+			case VSync::On:
+				return {VK_PRESENT_MODE_FIFO_KHR};
+			case VSync::Off:
+				return {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
+			default:
+				return {VK_PRESENT_MODE_MAILBOX_KHR};
+			}
+		}
+
+		const char *getpresentmodename(VkPresentModeKHR mode) {
+			switch(mode) {
+			case VK_PRESENT_MODE_IMMEDIATE_KHR:
+				return "immediate";
+			case VK_PRESENT_MODE_MAILBOX_KHR:
+				return "mailbox";
+			case VK_PRESENT_MODE_FIFO_KHR:
+				return "fifo";
+			default:
+				return "other";
+			}
+		}
+
 		void destroyswapchain(WindowContext &ctx, bool destroyhandle) {
 			auto &device = vk->device.logicalDevice;
 
@@ -921,7 +947,7 @@ namespace Gorgon :: GL {
 			auto old = ctx.presenter.swapChain;
 			destroyswapchain(ctx, false);
 
-			ctx.presenter = VF::SetupPresenter(vk->device, extent, ctx.surface, surfaceformats, old);
+			ctx.presenter = VF::SetupPresenter(vk->device, extent, ctx.surface, surfaceformats, old, getpresentmodes());
 
 			if(old) {
 				vkDestroySwapchainKHR(vk->device.logicalDevice, old, nullptr);
@@ -939,13 +965,25 @@ namespace Gorgon :: GL {
 
 			ctx.outofdate = false;
 
-			log << "Swapchain created: " << extent.width << "x" << extent.height << ", " << ctx.framebuffers.size() << " images";
+			log << "Swapchain created: " << extent.width << "x" << extent.height << ", " << ctx.framebuffers.size() << " images, "
+				<< getpresentmodename(ctx.presenter.swapchainProperties.presentMode);
+		}
+
+		/// Whether the surface no longer matches its swapchain. Some drivers keep reporting suboptimal even if
+		/// nothing is changed, recreating the swapchain for those would stall the device for no gain.
+		bool issurfacechanged(const WindowContext &ctx) {
+			auto caps = VF::SwapchainHelpers::GetSurfaceCapabilities(vk->device.physicalDevice, ctx.surface);
+			auto &props = ctx.presenter.swapchainProperties;
+			auto extent = VF::SwapchainHelpers::GetImageExtent(VkExtent2D{(uint32_t)ctx.size.Width, (uint32_t)ctx.size.Height}, caps);
+
+			return extent.width != props.imageExtent.width || extent.height != props.imageExtent.height ||
+			       caps.currentTransform != props.surfaceCapabilities.currentTransform;
 		}
 
 		bool acquireimage(WindowContext &ctx, Frame &frame) {
 			auto result = VF::TryAcquireNextImage(vk->device, ctx.presenter, frame.sync.imageAvailableSemaphore, &ctx.imageindex);
 
-			//suboptimal image can still be used, swapchain will be recreated after presenting it
+			//suboptimal image can still be used, Present decides if the swapchain should be recreated
 			return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
 		}
 
@@ -1326,8 +1364,12 @@ namespace Gorgon :: GL {
 
 		auto result = VF::PresentQueueSubmit(vk->device, ctx.presenter, ctx.imageindex, {ctx.renderfinished[ctx.imageindex]});
 
-		if(result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
+		if(result == VK_ERROR_OUT_OF_DATE_KHR) {
 			ctx.outofdate = true;
+		}
+		else if(result == VK_SUBOPTIMAL_KHR) {
+			//could already be set by Resize
+			ctx.outofdate = ctx.outofdate || issurfacechanged(ctx);
 		}
 		else if(result != VK_SUCCESS) {
 			log << "Cannot present the frame: " << (int)result;
@@ -1456,6 +1498,15 @@ namespace Gorgon :: GL {
 
 		if(extent.width != (uint32_t)size.Width || extent.height != (uint32_t)size.Height) {
 			ctx.outofdate = true;
+		}
+	}
+
+	void VSyncChanged() {
+		if(!vk) return;
+
+		//present mode is a property of the swapchain, they are recreated with the next frame
+		for(auto ctx : vk->contexts) {
+			ctx->outofdate = true;
 		}
 	}
 

@@ -6,6 +6,7 @@
 #include "Filesystem.h"
 #include "WindowManager.h"
 #include "Window.h"
+#include "GL.h"
 #include "OS.h"
 #include "Time.h"
 #include "Encoding.h"
@@ -69,6 +70,8 @@ namespace Gorgon {
 	std::atomic<bool> exiting{false};
 
 	unsigned long minframeduration = 16;
+
+	VSync vsync = VSync::Adaptive;
 
 	namespace internal {
 		std::string systemname;
@@ -210,6 +213,17 @@ namespace Gorgon {
 		return static_cast<unsigned int>(1000UL / minframeduration);
 	}
 	
+	void SetVSync(VSync mode) {
+		if(vsync == mode) return;
+
+		vsync = mode;
+		GL::VSyncChanged();
+	}
+
+	VSync GetVSync() {
+		return vsync;
+	}
+
 	void UpdateFrame() {
 		Render();
 		

@@ -69,6 +69,27 @@ namespace Gorgon {
     /// Returns the current frame rate limit in frames per second, or 0 if unlimited.
     unsigned int GetFrameRateLimit();
 
+    /// Controls how the frames are synchronized with the refresh rate of the display.
+    enum class VSync {
+        /// Every frame is displayed in order and rendering waits for the display. No tearing, supported everywhere.
+        On,
+
+        /// The most recent frame is displayed at every refresh, no tearing. Falls back to On if it is not
+        /// supported. This is the default.
+        Adaptive,
+
+        /// Frames are displayed as soon as possible, could cause tearing. Falls back to Adaptive, then to On if
+        /// it is not supported. Frame rate should be limited with SetFrameRateLimit.
+        Off
+    };
+
+    /// Sets the synchronization mode for all windows. Can be called at any time, including before the first
+    /// window is created. Takes effect with the next frame.
+    void SetVSync(VSync mode);
+
+    /// Returns the requested synchronization mode. Display system might be using a fallback.
+    VSync GetVSync();
+
     /// This method works similar to next frame, however, no delay is done. This function allows an
     /// application to update the display and perform OS tasks while still continuing operation.
     inline void UpdateFrame();
