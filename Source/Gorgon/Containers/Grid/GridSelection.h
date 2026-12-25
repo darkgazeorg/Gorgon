@@ -1,9 +1,11 @@
 #pragma once
 
-#include "../Utils/Assert.h"
-#include "../Geometry/Size.h"
-#include "../Geometry/Point.h"
-#include "../Geometry/PointList.h"
+#include "GridInternal.h"
+
+#include "../../Utils/Assert.h"
+#include "../../Geometry/Size.h"
+#include "../../Geometry/Point.h"
+#include "../../Geometry/PointList.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -1255,50 +1257,6 @@ namespace Gorgon::Containers {
     template<class T_>
     void swap(ColumnSelection<T_> &a, ColumnSelection<T_> &b) noexcept { a.Swap(b); }
 
-    /// @cond INTERNAL
-    namespace internal {
-        template<class SelectionT_>
-        std::vector<int> UnionIndexLists(const std::vector<int> &l, const std::vector<int> &r) {
-            std::vector<int> result;
-            result.reserve(l.size() + r.size());
-            auto addUnique = [&](const std::vector<int> &src) {
-                for(int idx : src) {
-                    if(std::find(result.begin(), result.end(), idx) == result.end()) {
-                        result.push_back(idx);
-                    }
-                }
-            };
-            addUnique(l);
-            addUnique(r);
-            return result;
-        }
-
-        template<class SelectionT_>
-        std::vector<int> IntersectIndexLists(const std::vector<int> &l, const std::vector<int> &r) {
-            std::vector<int> result;
-            for(int idx : l) {
-                if(std::find(r.begin(), r.end(), idx) != r.end() &&
-                   std::find(result.begin(), result.end(), idx) == result.end()) {
-                    result.push_back(idx);
-                }
-            }
-            return result;
-        }
-
-        template<class SelectionT_>
-        std::vector<int> DifferenceIndexLists(const std::vector<int> &l, const std::vector<int> &r) {
-            std::vector<int> result;
-            for(int idx : l) {
-                if(std::find(r.begin(), r.end(), idx) == r.end() &&
-                   std::find(result.begin(), result.end(), idx) == result.end()) {
-                    result.push_back(idx);
-                }
-            }
-            return result;
-        }
-    }
-    /// @endcond
-
     /// Returns the union of two RowSelections, preserving relative order and removing duplicates.
     template<class T_, class O_,
              std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
@@ -1314,7 +1272,7 @@ namespace Gorgon::Containers {
             useLeft ? left.GetGridSize() : right.GetGridSize(),
             useLeft ? left.GetStride() : right.GetStride(),
             useLeft ? left.GetOrigin() : right.GetOrigin(),
-            internal::UnionIndexLists<RowSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+            internal::UnionIndexLists(left.GetIndices(), right.GetIndices()));
     }
 
     /// Returns the intersection of two RowSelections, preserving left's order without duplicates.
@@ -1328,7 +1286,7 @@ namespace Gorgon::Containers {
                "Cannot combine row selections from different grids");
         return RowSelection<ResultT>(
             const_cast<ResultT *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
-            internal::IntersectIndexLists<RowSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+            internal::IntersectIndexLists(left.GetIndices(), right.GetIndices()));
     }
 
     /// Returns the difference of two RowSelections (left minus right), preserving left's order and mutability.
@@ -1340,7 +1298,7 @@ namespace Gorgon::Containers {
                "Cannot combine row selections from different grids");
         return RowSelection<T_>(
             const_cast<T_ *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
-            internal::DifferenceIndexLists<RowSelection<T_>>(left.GetIndices(), right.GetIndices()));
+            internal::DifferenceIndexLists(left.GetIndices(), right.GetIndices()));
     }
 
     template<class T_, class O_,
@@ -1379,7 +1337,7 @@ namespace Gorgon::Containers {
             useLeft ? left.GetGridSize() : right.GetGridSize(),
             useLeft ? left.GetStride() : right.GetStride(),
             useLeft ? left.GetOrigin() : right.GetOrigin(),
-            internal::UnionIndexLists<ColumnSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+            internal::UnionIndexLists(left.GetIndices(), right.GetIndices()));
     }
 
     /// Returns the intersection of two ColumnSelections, preserving left's order without duplicates.
@@ -1393,7 +1351,7 @@ namespace Gorgon::Containers {
                "Cannot combine column selections from different grids");
         return ColumnSelection<ResultT>(
             const_cast<ResultT *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
-            internal::IntersectIndexLists<ColumnSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+            internal::IntersectIndexLists(left.GetIndices(), right.GetIndices()));
     }
 
     /// Returns the difference of two ColumnSelections (left minus right), preserving left's order and mutability.
@@ -1405,7 +1363,7 @@ namespace Gorgon::Containers {
                "Cannot combine column selections from different grids");
         return ColumnSelection<T_>(
             const_cast<T_ *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
-            internal::DifferenceIndexLists<ColumnSelection<T_>>(left.GetIndices(), right.GetIndices()));
+            internal::DifferenceIndexLists(left.GetIndices(), right.GetIndices()));
     }
 
     template<class T_, class O_,

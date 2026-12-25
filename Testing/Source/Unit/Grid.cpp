@@ -3,9 +3,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Gorgon/Containers/Grid.h>
-#include <Gorgon/Containers/GridIterator.h>
-#include <Gorgon/Containers/GridSelection.h>
-#include <Gorgon/Containers/GridView.h>
 #include <Gorgon/Containers/Image.h>
 #include <algorithm>
 #include <cmath>
@@ -2632,4 +2629,135 @@ TEST_CASE("RowSelection and ColumnSelection", "[Grid][GridSelection][GridAlgorit
             {3, 4}
         });
     }
+}
+
+TEST_CASE("Grid element-wise arithmetic operators", "[Grid][GridView][GridAlgorithms]") {
+    SECTION("Binary Grid/GridView ops and cross-type results") {
+        Grid<int> a = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> b = {
+            {10, 20, 30},
+            {40, 50, 60}
+        };
+        Grid<float> f = {
+            {0.5f, 1.5f, 2.5f},
+            {3.5f, 4.5f, 5.5f}
+        };
+
+        REQUIRE((a + b) == Grid<int>{{11, 22, 33}, {44, 55, 66}});
+        REQUIRE((b - a) == Grid<int>{{9, 18, 27}, {36, 45, 54}});
+        REQUIRE((a * b) == Grid<int>{{10, 40, 90}, {160, 250, 360}});
+        REQUIRE((b / a) == Grid<int>{{10, 10, 10}, {10, 10, 10}});
+        REQUIRE((b % Grid<int>{{3, 3, 3}, {3, 3, 3}}) == Grid<int>{{1, 2, 0}, {1, 2, 0}});
+
+        // Grid + GridView, GridView + Grid, GridView + GridView
+        auto sliceA = a.Slice(1, 0, 2, 2); // {{2,3},{5,6}}
+        auto sliceB = b.Slice(0, 0, 2, 2); // {{10,20},{40,50}}
+        REQUIRE((sliceA + sliceB) == Grid<int>{{12, 23}, {45, 56}});
+        REQUIRE((sliceA + sliceB.ToGrid()) == Grid<int>{{12, 23}, {45, 56}});
+        REQUIRE((sliceA.ToGrid() + sliceB) == Grid<int>{{12, 23}, {45, 56}});
+
+        // Cross-type result deduction
+        auto mixed = a + f;
+        static_assert(std::is_same_v<decltype(mixed), Grid<float>>);
+        REQUIRE(mixed(0, 0) == 1.5f);
+        REQUIRE(mixed(2, 1) == 11.5f);
+
+        // Transposed/strided views
+        Grid<int> sq = {{1, 2}, {3, 4}};
+        REQUIRE((sq + sq.TransposedView()) == Grid<int>{{2, 5}, {5, 8}});
+    }
+
+    SECTION("Scalar left/right and unary operators") {
+        Grid<int> g = {{1, 2}, {3, 4}};
+
+        REQUIRE((g + 5) == Grid<int>{{6, 7}, {8, 9}});
+        REQUIRE((5 + g) == Grid<int>{{6, 7}, {8, 9}});
+        REQUIRE((10 - g) == Grid<int>{{9, 8}, {7, 6}});
+        REQUIRE((g * 3) == Grid<int>{{3, 6}, {9, 12}});
+        REQUIRE((3 * g) == Grid<int>{{3, 6}, {9, 12}});
+        REQUIRE((12 / g) == Grid<int>{{12, 6}, {4, 3}});
+        REQUIRE((g % 3) == Grid<int>{{1, 2}, {0, 1}});
+
+        auto scaled = g * 0.5f;
+        static_assert(std::is_same_v<decltype(scaled), Grid<float>>);
+        REQUIRE(scaled(1, 1) == 2.0f);
+
+        // Unary + and -
+        REQUIRE((+g) == g);
+        REQUIRE((-g) == Grid<int>{{-1, -2}, {-3, -4}});
+        REQUIRE((-g.GetRow(1)) == Grid<int>{{-3, -4}});
+    }
+
+    SECTION("Compound assignment on Grid, GridView, selections, and overlapping self-ops") {
+        Grid<int> g = {{1, 2, 3}, {4, 5, 6}};
+        g += 10;
+        REQUIRE(g == Grid<int>{{11, 12, 13}, {14, 15, 16}});
+        g -= 10;
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}});
+        g *= 2;
+        REQUIRE(g == Grid<int>{{2, 4, 6}, {8, 10, 12}});
+        g /= 2;
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}});
+        g %= 4;
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {0, 1, 2}});
+
+        // Rvalue slice compound assignment
+        g.Slice(1, 0, 2, 2) += 10;
+        REQUIRE(g == Grid<int>{{1, 12, 13}, {0, 11, 12}});
+
+        // GridSelection, RowSelection, ColumnSelection scalar compound assignment
+        g.Neighbors(0, 0) += 100;
+        REQUIRE(g(1, 0) == 112);
+        REQUIRE(g(0, 1) == 100);
+        REQUIRE(g(0, 0) == 1);
+
+        auto rows = g.FindRows(1, MatchMode::Any); // row 0 only
+        rows += 1;
+        REQUIRE(g(0, 0) == 2);
+        REQUIRE(g(0, 1) == 100);
+
+        auto cols = g.FindColumns([](GridView<const int> c) { return c(0, 0) == 2; }); // col 0
+        cols *= 2;
+        REQUIRE(g(0, 0) == 4);
+        REQUIRE(g(0, 1) == 200);
+        REQUIRE(g(1, 0) == 113);
+
+        // Overlapping self-ops: identical, transposed, and shifted slice
+        Grid<int> sq = {{1, 2}, {3, 4}};
+        sq += sq;
+        REQUIRE(sq == Grid<int>{{2, 4}, {6, 8}});
+
+        sq += sq.TransposedView();
+        REQUIRE(sq == Grid<int>{{4, 10}, {10, 16}});
+
+        Grid<int> shift = {{1, 2, 3}, {4, 5, 6}};
+        shift.Slice(1, 0, 2, 2) += shift.Slice(0, 0, 2, 2);
+        REQUIRE(shift == Grid<int>{{1, 3, 5}, {4, 9, 11}});
+    }
+
+    SECTION("Non-numeric types and SFINAE checks") {
+        Grid<Point> pts = {{Point(1, 2), Point(3, 4)}};
+        pts += Point(10, 20);
+        REQUIRE(pts(0, 0) == Point(11, 22));
+        REQUIRE((pts + Point(-1, -2))(1, 0) == Point(12, 22));
+
+        Grid<std::string> strs = {{"a", "b"}};
+        REQUIRE((strs + std::string("!")) == Grid<std::string>{{"a!", "b!"}});
+
+        static_assert(Gorgon::Containers::internal::HasAdd<std::string, std::string>::value);
+        static_assert(!Gorgon::Containers::internal::HasSub<std::string, std::string>::value);
+        static_assert(!Gorgon::Containers::internal::HasMul<std::string, std::string>::value);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on dimension mismatch") {
+        Grid<int> a(2, 2, 1);
+        Grid<int> b(3, 2, 1);
+        REQUIRE_THROWS_AS(a + b, Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(a += b, Gorgon::Utils::AssertationException);
+    }
+#endif
 }

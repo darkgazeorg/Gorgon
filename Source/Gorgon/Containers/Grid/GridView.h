@@ -1,13 +1,14 @@
 #pragma once
 
+#include "GridInternal.h"
 #include "GridIterator.h"
 #include "GridSelection.h"
 
-#include "../Utils/Assert.h"
-#include "../Geometry/Bounds.h"
-#include "../Geometry/Size.h"
-#include "../Geometry/Point.h"
-#include "../Geometry/Rectangle.h"
+#include "../../Utils/Assert.h"
+#include "../../Geometry/Bounds.h"
+#include "../../Geometry/Size.h"
+#include "../../Geometry/Point.h"
+#include "../../Geometry/Rectangle.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -18,82 +19,6 @@
 #include <vector>
 
 namespace Gorgon::Containers {
-    template<class T_>
-    class Grid;
-
-    /// @cond INTERNAL
-    namespace internal {
-        /// Detects whether two types support `a == b` convertible to bool.
-        template<class A_, class B_, class = void>
-        struct IsEqualityComparable : std::false_type {};
-
-        template<class A_, class B_>
-        struct IsEqualityComparable<A_, B_, std::void_t<decltype(static_cast<bool>(std::declval<const A_ &>() == std::declval<const B_ &>()))>>
-            : std::true_type {};
-
-        /// Extracts the return type and validity of a cell converter callable.
-        /// Priority order: (Geometry::Point, const RawSrc&), (int, int, const RawSrc&), (const RawSrc&).
-        template<class Conv_, class RawSrc_,
-                 bool TakesPoint_ = std::is_invocable_v<Conv_ &, Geometry::Point, const RawSrc_ &>,
-                 bool TakesXY_    = std::is_invocable_v<Conv_ &, int, int, const RawSrc_ &>,
-                 bool TakesVal_   = std::is_invocable_v<Conv_ &, const RawSrc_ &>>
-        struct CellConverterTraitsImpl {
-            using ReturnType = void;
-            static constexpr bool IsValid = false;
-        };
-
-        template<class Conv_, class RawSrc_, bool TakesXY_, bool TakesVal_>
-        struct CellConverterTraitsImpl<Conv_, RawSrc_, true, TakesXY_, TakesVal_> {
-            using ReturnType = std::invoke_result_t<Conv_ &, Geometry::Point, const RawSrc_ &>;
-            static constexpr bool IsValid = !std::is_void_v<ReturnType>;
-        };
-
-        template<class Conv_, class RawSrc_, bool TakesVal_>
-        struct CellConverterTraitsImpl<Conv_, RawSrc_, false, true, TakesVal_> {
-            using ReturnType = std::invoke_result_t<Conv_ &, int, int, const RawSrc_ &>;
-            static constexpr bool IsValid = !std::is_void_v<ReturnType>;
-        };
-
-        template<class Conv_, class RawSrc_>
-        struct CellConverterTraitsImpl<Conv_, RawSrc_, false, false, true> {
-            using ReturnType = std::invoke_result_t<Conv_ &, const RawSrc_ &>;
-            static constexpr bool IsValid = !std::is_void_v<ReturnType>;
-        };
-
-        template<class Conv_, class SrcT_>
-        using CellConverterTraits = CellConverterTraitsImpl<std::remove_reference_t<Conv_>, std::remove_const_t<SrcT_>>;
-
-        /// True when conv can convert SrcT_ to a value assignable to DstT_&.
-        template<class Conv_, class SrcT_, class DstT_, bool Valid_ = CellConverterTraits<Conv_, SrcT_>::IsValid>
-        struct IsCellConverterTo : std::false_type {};
-
-        template<class Conv_, class SrcT_, class DstT_>
-        struct IsCellConverterTo<Conv_, SrcT_, DstT_, true>
-            : std::is_assignable<DstT_ &, typename CellConverterTraits<Conv_, SrcT_>::ReturnType> {};
-
-        /// True when conv can convert SrcT_ to a value used to construct DstT_.
-        template<class Conv_, class SrcT_, class DstT_, bool Valid_ = CellConverterTraits<Conv_, SrcT_>::IsValid>
-        struct IsCellConstructibleConverterTo : std::false_type {};
-
-        template<class Conv_, class SrcT_, class DstT_>
-        struct IsCellConstructibleConverterTo<Conv_, SrcT_, DstT_, true>
-            : std::is_constructible<DstT_, typename CellConverterTraits<Conv_, SrcT_>::ReturnType> {};
-
-        /// Invokes a cell converter callable with the highest-priority supported signature.
-        template<class Conv_, class RawSrc_>
-        decltype(auto) InvokeCellConverter(Conv_ &conv, Geometry::Point srcPos, const RawSrc_ &val) {
-            if constexpr (std::is_invocable_v<Conv_ &, Geometry::Point, const RawSrc_ &>) {
-                return conv(srcPos, val);
-            }
-            else if constexpr (std::is_invocable_v<Conv_ &, int, int, const RawSrc_ &>) {
-                return conv(srcPos.X, srcPos.Y, val);
-            }
-            else {
-                return conv(val);
-            }
-        }
-    }
-    /// @endcond
 
     /**
      * GridView is a lightweight view of a 2D grid of values. It does not own the data,

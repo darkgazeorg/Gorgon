@@ -26,53 +26,6 @@ namespace Gorgon::Containers {
 
     /// @cond INTERNAL
     namespace internal {
-        /// Trait identifying GridSelection specializations for SFINAE overload disambiguation.
-        template<class>
-        struct IsGridSelection : std::false_type {};
-
-        template<class U_>
-        struct IsGridSelection<GridSelection<U_>> : std::true_type {};
-
-        /// Trait identifying RowSelection specializations for SFINAE overload disambiguation.
-        template<class>
-        struct IsRowSelection : std::false_type {};
-
-        template<class U_>
-        struct IsRowSelection<RowSelection<U_>> : std::true_type {};
-
-        /// Trait identifying ColumnSelection specializations for SFINAE overload disambiguation.
-        template<class>
-        struct IsColumnSelection : std::false_type {};
-
-        template<class U_>
-        struct IsColumnSelection<ColumnSelection<U_>> : std::true_type {};
-        /// Returns a thread-local default Mersenne Twister RNG for randomized grid algorithms.
-        inline std::mt19937 &DefaultGridRng() {
-            thread_local std::mt19937 rng{std::random_device{}()};
-            return rng;
-        }
-
-        /// Widens 1-byte integral types for MSVC-safe std::uniform_int_distribution.
-        template<class IntT_>
-        using GridUniformIntType = std::conditional_t<
-            (sizeof(IntT_) < sizeof(short)),
-            std::conditional_t<std::is_signed_v<IntT_>, int, unsigned int>,
-            IntT_
-        >;
-
-        /// Dispatches a ForEach callback accepting (Point, T&), (int, int, T&), or (T&).
-        template<class Fn_, class ElemT_>
-        void InvokeForEach(Fn_ &&fn, Geometry::Point p, ElemT_ &value) {
-            if constexpr (std::is_invocable_v<Fn_ &, Geometry::Point, ElemT_ &>) {
-                fn(p, value);
-            }
-            else if constexpr (std::is_invocable_v<Fn_ &, int, int, ElemT_ &>) {
-                fn(p.X, p.Y, value);
-            }
-            else {
-                fn(value);
-            }
-        }
 
         /// Tests whether a row or column matches a cell predicate under the given MatchMode.
         template<class ViewT_, class Pred_>
@@ -101,60 +54,6 @@ namespace Gorgon::Containers {
                     return true;
             }
             return false;
-        }
-
-        /// Fills a range of elements with uniform random values in [min, max].
-        template<class Iter_, class RawT_, class URBG_>
-        void RandomFillRangeImpl(Iter_ begin, Iter_ end, const RawT_ &minVal, const RawT_ &maxVal, URBG_ &&rng) {
-            if(begin == end) {
-                return;
-            }
-
-            if constexpr (std::is_floating_point_v<RawT_>) {
-                std::uniform_real_distribution<RawT_> dist(minVal, maxVal);
-                for(auto it = begin; it != end; ++it) {
-                    *it = dist(rng);
-                }
-            }
-            else {
-                using DistT = GridUniformIntType<RawT_>;
-                std::uniform_int_distribution<DistT> dist{DistT(minVal), DistT(maxVal)};
-                for(auto it = begin; it != end; ++it) {
-                    *it = RawT_(dist(rng));
-                }
-            }
-        }
-
-        /// Fills a range of elements by sampling uniformly from choices.
-        template<class Iter_, class RawT_, class URBG_>
-        void RandomFillChoicesImpl(Iter_ begin, Iter_ end, const std::vector<RawT_> &choices, URBG_ &&rng) {
-            if(begin == end) {
-                return;
-            }
-            ASSERT(!choices.empty(), "Choice list for RandomFill cannot be empty");
-            std::uniform_int_distribution<size_t> dist(0, choices.size() - 1);
-            for(auto it = begin; it != end; ++it) {
-                *it = choices[dist(rng)];
-            }
-        }
-
-        /// Fills a range of elements by invoking gen() for each cell.
-        template<class Iter_, class Gen_>
-        void RandomFillGenImpl(Iter_ begin, Iter_ end, Gen_ &&gen) {
-            for(auto it = begin; it != end; ++it) {
-                *it = gen();
-            }
-        }
-
-        /// Dispatches a FloodFind / FloodFill predicate accepting (Point, const T&) or (const T&).
-        template<class Pred_, class RawT_>
-        bool InvokeCellPred(Pred_ &&pred, Geometry::Point p, const RawT_ &value) {
-            if constexpr (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawT_ &>) {
-                return pred(p, value);
-            }
-            else {
-                return pred(value);
-            }
         }
 
         /// Reverses a contiguous index span along a single column of a GridView.

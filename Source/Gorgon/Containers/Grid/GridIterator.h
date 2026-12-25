@@ -1,8 +1,8 @@
 #pragma once
 
-#include "../Utils/Assert.h"
-#include "../Geometry/Size.h"
-#include "../Geometry/Point.h"
+#include "../../Utils/Assert.h"
+#include "../../Geometry/Size.h"
+#include "../../Geometry/Point.h"
 
 #include <cstddef>
 #include <iterator>

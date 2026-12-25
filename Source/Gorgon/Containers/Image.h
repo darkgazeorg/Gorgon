@@ -11,7 +11,7 @@
 #include "../Graphics/Color.h"
 #include "../IO/Stream.h"
 
-#include "GridView.h"
+#include "Grid/GridView.h"
 
 
 namespace Gorgon :: Containers {
