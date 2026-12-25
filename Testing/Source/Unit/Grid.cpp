@@ -1799,6 +1799,8 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
         REQUIRE(s1.IsCompatible(static_cast<GridView<const int>>(s2)));
         REQUIRE(t1.IsCompatible(t2));
         REQUIRE_FALSE(s1.IsCompatible(t1)); // normal vs transposed (different stride)
+        Grid<int> otherSameSize(6, 5);
+        REQUIRE_FALSE(mat.GetView().IsCompatible(otherSameSize.GetView())); // different buffer, same size/stride
         Grid<int> otherWidth(4, 4);
         REQUIRE_FALSE(s1.IsCompatible(otherWidth.GetView())); // different grid width/stride
         Grid<float> floatGrid(6, 5);
@@ -1807,6 +1809,61 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
         REQUIRE_FALSE(img.GetGridView(0).IsCompatible(img.GetGridView(1))); // different RGBA channel
         REQUIRE_FALSE(s1.IsCompatible(GridView<int>{})); // null view
         REQUIRE_FALSE(GridView<int>{}.IsCompatible(s1));
+
+        // Origin & Bounds propagation across Slice, GetRow, GetColumn, Rows, Columns, TransposedView, Intersect
+        REQUIRE(mat.GetView().GetOrigin() == Point(0, 0));
+        REQUIRE(mat.GetView().GetBounds() == Bounds(0, 0, 6, 5));
+        REQUIRE(s1.GetOrigin() == Point(1, 1));
+        REQUIRE(s1.GetBounds() == Bounds(1, 1, 4, 3));
+        REQUIRE(s1.Slice(1, 1, 2, 1).GetOrigin() == Point(2, 2));
+        REQUIRE(s1.GetRow(1).GetOrigin() == Point(1, 2));
+        REQUIRE(s1.GetColumn(2).GetOrigin() == Point(3, 1));
+        REQUIRE(s1.Rows()[1].GetOrigin() == Point(1, 2));
+        REQUIRE(s1.Columns()[2].GetOrigin() == Point(3, 1));
+        REQUIRE(s1.TransposedView().GetOrigin() == Point(1, 1));
+        REQUIRE(hit.GetOrigin() == Point(2, 2));
+        REQUIRE(hit.GetBounds() == Bounds(2, 2, 4, 3));
+        REQUIRE(mat.GetColumn(4).TransposedView().GetOrigin() == Point(0, 4));
+
+        // Disjoint Union across wrapped coordinates (no wrap-around ambiguity with origin metadata)
+        Grid<int> wide(10, 3);
+        for(int y = 0; y < 3; ++y) {
+            for(int x = 0; x < 10; ++x) {
+                wide(x, y) = y * 10 + x;
+            }
+        }
+        auto wA = wide.Slice(8, 0, 2, 2);
+        auto wB = wide.Slice(1, 1, 2, 2);
+        auto wU = Union(wA, wB);
+        REQUIRE(wU.GetSize() == 8);
+        int wExpected = 0, wActual = 0;
+        for(int v : wA) wExpected += v;
+        for(int v : wB) wExpected += v;
+        for(int v : wU) wActual += v;
+        REQUIRE(wActual == wExpected);
+
+        // Clamped Translate with parent Grid and Size (sliding-window scan)
+        auto win = mat.Slice(0, 0, 2, 2);
+        const size_t initial = win.GetTotalSize();
+        int fullSteps = 0;
+        for(auto cur = win; cur.GetTotalSize() == initial; cur = Translate(cur, 1, 0, mat)) {
+            ++fullSteps;
+        }
+        REQUIRE(fullSteps == 5); // x = 0, 1, 2, 3, 4
+
+        int anySteps = 0;
+        for(auto cur = win; cur.GetTotalSize() > 0; cur = Translate(cur, Point(1, 0), mat.GetSize())) {
+            ++anySteps;
+        }
+        REQUIRE(anySteps == 6); // x = 0..4 full (2x2), x = 5 clipped (1x2)
+
+        auto negClip = Translate(win, -1, -1, mat);
+        REQUIRE(negClip.GetOrigin() == Point(0, 0));
+        REQUIRE(negClip.GetSize() == Size(1, 1));
+        REQUIRE(negClip(0, 0) == mat(0, 0));
+
+        auto outClip = Translate(win, 10, 10, mat);
+        REQUIRE(outClip.GetTotalSize() == 0);
     }
 
     SECTION("Neighbors (4-way and 8-way) at center, edge, corner, 1x1, and out-of-bounds") {

@@ -334,7 +334,7 @@ namespace Gorgon::Containers {
             ASSERT(rect.X >= 0 && rect.Y >= 0 && rect.Width >= 0 && rect.Height >= 0 &&
                    rect.X + rect.Width <= size.Width && rect.Y + rect.Height <= size.Height,
                    "Slice rectangle out of bounds");
-            return {data.data() + rect.X + rect.Y * size.Width, {rect.Width, rect.Height}, {1, size.Width}};
+            return {data.data() + rect.X + rect.Y * size.Width, {rect.Width, rect.Height}, {1, size.Width}, {rect.X, rect.Y}};
         }
 
         /// Returns a view of a sub-region of the grid. The view does not own the data, but provides access to it.
@@ -347,7 +347,7 @@ namespace Gorgon::Containers {
             ASSERT(rect.X >= 0 && rect.Y >= 0 && rect.Width >= 0 && rect.Height >= 0 &&
                    rect.X + rect.Width <= size.Width && rect.Y + rect.Height <= size.Height,
                    "Slice rectangle out of bounds");
-            return {data.data() + rect.X + rect.Y * size.Width, {rect.Width, rect.Height}, {1, size.Width}};
+            return {data.data() + rect.X + rect.Y * size.Width, {rect.Width, rect.Height}, {1, size.Width}, {rect.X, rect.Y}};
         }
 
         /// Returns a view of a sub-region of the grid. The view does not own the data, but provides access to it.
@@ -908,6 +908,23 @@ namespace Gorgon::Containers {
     template<class T_>
     void swap(Grid<T_> &a, Grid<T_> &b) noexcept {
         a.Swap(b);
+    }
+
+    /// Returns a GridView translated by (x, y) cells and clipped to the bounds of parent.
+    /// Useful for sliding-window scans stopping on `GetTotalSize() > 0` or `GetTotalSize() == initialSize`.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int> = 0>
+    GridView<T_> Translate(GridView<T_> view, int x, int y, const Grid<O_> &parent) {
+        ASSERT(view.GetTotalSize() == 0 || view.IsCompatible(parent.GetView()),
+               "View must belong to the given parent grid");
+        return Translate(view, x, y, parent.GetSize());
+    }
+
+    /// Returns a GridView translated by offset cells and clipped to the bounds of parent.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int> = 0>
+    GridView<T_> Translate(GridView<T_> view, Geometry::Point offset, const Grid<O_> &parent) {
+        return Translate(view, offset.X, offset.Y, parent);
     }
 
     /// Compares a GridView with a Grid for size and element-wise equality.

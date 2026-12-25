@@ -1224,7 +1224,7 @@ namespace Gorgon::Containers {
     template<class T_>
     template<class Fn_>
     void GridView<T_>::ForEach(Fn_ &&fn) const {
-        Containers::ForEach(GridView<const T_>(data, size, stride), std::forward<Fn_>(fn));
+        Containers::ForEach(GridView<const T_>(data, size, stride, origin), std::forward<Fn_>(fn));
     }
 
     template<class T_>
@@ -1283,13 +1283,13 @@ namespace Gorgon::Containers {
     template<class T_>
     template<class... Args_>
     std::vector<int> GridView<T_>::FindRows(Args_ &&...args) const {
-        return Containers::FindRows(GridView<const T_>(data, size, stride), std::forward<Args_>(args)...);
+        return Containers::FindRows(GridView<const T_>(data, size, stride, origin), std::forward<Args_>(args)...);
     }
 
     template<class T_>
     template<class... Args_>
     std::vector<int> GridView<T_>::FindColumns(Args_ &&...args) const {
-        return Containers::FindColumns(GridView<const T_>(data, size, stride), std::forward<Args_>(args)...);
+        return Containers::FindColumns(GridView<const T_>(data, size, stride, origin), std::forward<Args_>(args)...);
     }
 
     template<class T_>
@@ -1348,7 +1348,7 @@ namespace Gorgon::Containers {
     template<class T_>
     template<class... Args_>
     GridSelection<const T_> GridView<T_>::FloodFind(Args_ &&...args) const {
-        return Containers::FloodFind(GridView<const T_>(data, size, stride), std::forward<Args_>(args)...);
+        return Containers::FloodFind(GridView<const T_>(data, size, stride, origin), std::forward<Args_>(args)...);
     }
 
     template<class T_>
