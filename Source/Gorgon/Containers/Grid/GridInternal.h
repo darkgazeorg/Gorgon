@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GridTraits.h"
+
 #include "../../Utils/Assert.h"
 #include "../../Geometry/Point.h"
 
@@ -12,11 +14,11 @@
 
 namespace Gorgon::Containers {
 
-    template<class T_> class Grid;
-    template<class T_> class GridView;
-    template<class T_> class GridSelection;
-    template<class T_> class RowSelection;
-    template<class T_> class ColumnSelection;
+    template<class T_, class Traits_ = GridTraits<T_>> class Grid;
+    template<class T_, class Traits_ = GridTraits<std::remove_const_t<T_>>> class GridView;
+    template<class T_, class Traits_ = GridTraits<std::remove_const_t<T_>>> class GridSelection;
+    template<class T_, class Traits_ = GridTraits<std::remove_const_t<T_>>> class RowSelection;
+    template<class T_, class Traits_ = GridTraits<std::remove_const_t<T_>>> class ColumnSelection;
 
     /// @cond INTERNAL
     namespace internal {
@@ -103,32 +105,32 @@ namespace Gorgon::Containers {
         template<class>
         struct IsGridSelection : std::false_type {};
 
-        template<class U_>
-        struct IsGridSelection<GridSelection<U_>> : std::true_type {};
+        template<class U_, class Tr_>
+        struct IsGridSelection<GridSelection<U_, Tr_>> : std::true_type {};
 
         /// Trait identifying RowSelection specializations for SFINAE overload disambiguation.
         template<class>
         struct IsRowSelection : std::false_type {};
 
-        template<class U_>
-        struct IsRowSelection<RowSelection<U_>> : std::true_type {};
+        template<class U_, class Tr_>
+        struct IsRowSelection<RowSelection<U_, Tr_>> : std::true_type {};
 
         /// Trait identifying ColumnSelection specializations for SFINAE overload disambiguation.
         template<class>
         struct IsColumnSelection : std::false_type {};
 
-        template<class U_>
-        struct IsColumnSelection<ColumnSelection<U_>> : std::true_type {};
+        template<class U_, class Tr_>
+        struct IsColumnSelection<ColumnSelection<U_, Tr_>> : std::true_type {};
 
         /// Trait identifying Grid, GridView, GridSelection, RowSelection, or ColumnSelection types.
         template<class>
         struct IsGridLike : std::false_type {};
 
-        template<class U_> struct IsGridLike<Grid<U_>> : std::true_type {};
-        template<class U_> struct IsGridLike<GridView<U_>> : std::true_type {};
-        template<class U_> struct IsGridLike<GridSelection<U_>> : std::true_type {};
-        template<class U_> struct IsGridLike<RowSelection<U_>> : std::true_type {};
-        template<class U_> struct IsGridLike<ColumnSelection<U_>> : std::true_type {};
+        template<class U_, class Tr_> struct IsGridLike<Grid<U_, Tr_>> : std::true_type {};
+        template<class U_, class Tr_> struct IsGridLike<GridView<U_, Tr_>> : std::true_type {};
+        template<class U_, class Tr_> struct IsGridLike<GridSelection<U_, Tr_>> : std::true_type {};
+        template<class U_, class Tr_> struct IsGridLike<RowSelection<U_, Tr_>> : std::true_type {};
+        template<class U_, class Tr_> struct IsGridLike<ColumnSelection<U_, Tr_>> : std::true_type {};
 
         // =====================================================================
         // Element-Wise Arithmetic SFINAE Traits (C++17)

@@ -25,11 +25,13 @@ namespace Gorgon::Containers {
      * but provides access to it in a 2D manner. GridView is used in all algorithms that
      * operate on a grid of values, and can be constructed from a Grid or from raw data.
      */
-    template<class T_>
+    template<class T_, class Traits_>
     class GridView {
     public:
         /// The type of the values in the grid.
         using ValueType = T_;
+        /// Traits controlling empty value, walkability, opacity, and default connectivity.
+        using Traits = Traits_;
 
         /**
          * Random access iterator over the rows of a GridView. Each dereference returns
@@ -71,8 +73,8 @@ namespace Gorgon::Containers {
 
             /// Allows converting a mutable RowIterator to a const RowIterator.
             template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
-            operator typename GridView<const U_>::RowIterator() const {
-                return typename GridView<const U_>::RowIterator(GridView<const U_>(grid), row);
+            operator typename GridView<const U_, Traits_>::RowIterator() const {
+                return typename GridView<const U_, Traits_>::RowIterator(GridView<const U_, Traits_>(grid), row);
             }
 
             /// Returns a GridView representing the current row by value.
@@ -233,8 +235,8 @@ namespace Gorgon::Containers {
 
             /// Allows converting a mutable ColumnIterator to a const ColumnIterator.
             template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
-            operator typename GridView<const U_>::ColumnIterator() const {
-                return typename GridView<const U_>::ColumnIterator(GridView<const U_>(grid), column);
+            operator typename GridView<const U_, Traits_>::ColumnIterator() const {
+                return typename GridView<const U_, Traits_>::ColumnIterator(GridView<const U_, Traits_>(grid), column);
             }
 
             /// Returns a GridView representing the current column by value.
@@ -439,14 +441,28 @@ namespace Gorgon::Containers {
             origin(origin)
         { }
 
-        /// Allows grid view to be implicitly converted to a const view to be used in algorithms that do not modify the grid.
+        /// Allows grid view to be implicitly converted to a const view with the same traits.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
-        operator GridView<const U_>() const {
-            return GridView<const U_>(data, size, stride, origin);
+        operator GridView<const U_, Traits_>() const {
+            return GridView<const U_, Traits_>(data, size, stride, origin);
+        }
+
+        /// Allows converting a mutable view to a mutable GridView with different traits (e.g. plain GridView<T_>).
+        template<class OtherTraits_, class U_ = T_,
+                 std::enable_if_t<!std::is_const_v<U_> && !std::is_same_v<OtherTraits_, Traits_>, int> = 0>
+        operator GridView<U_, OtherTraits_>() {
+            return GridView<U_, OtherTraits_>(data, size, stride, origin);
+        }
+
+        /// Allows converting any view to a const GridView with different traits (e.g. plain GridView<const T_>).
+        template<class OtherTraits_, class RawT_ = std::remove_const_t<T_>,
+                 std::enable_if_t<!std::is_same_v<OtherTraits_, Traits_>, int> = 0>
+        operator GridView<const RawT_, OtherTraits_>() const {
+            return GridView<const RawT_, OtherTraits_>(data, size, stride, origin);
         }
 
         /// Swaps the contents of two grid views.
-        void Swap(GridView<T_> &other) noexcept {
+        void Swap(GridView<T_, Traits_> &other) noexcept {
             using std::swap;
 
             swap(this->data, other.data);
@@ -493,7 +509,7 @@ namespace Gorgon::Containers {
 
         /// Returns the element at the given x and y coordinates. This function will return defaultValue if the given coordinates
         /// are out of bounds. Use operator() if you want to avoid bounds checking.
-        std::remove_const_t<T_> Get(int x, int y, const std::remove_const_t<T_> &defaultValue = std::remove_const_t<T_>{}) const {
+        std::remove_const_t<T_> Get(int x, int y, const std::remove_const_t<T_> &defaultValue = Traits_::EmptyValue()) const {
             if(x<0 || y<0 || x>=size.Width || y>=size.Height) {
                 return defaultValue;
             }
@@ -503,7 +519,7 @@ namespace Gorgon::Containers {
 
         /// Returns the element at the given x and y coordinates. This function will return defaultValue if the given coordinates
         /// are out of bounds. Use operator() if you want to avoid bounds checking.
-        std::remove_const_t<T_> Get(Geometry::Point p, const std::remove_const_t<T_> &defaultValue = std::remove_const_t<T_>{}) const {
+        std::remove_const_t<T_> Get(Geometry::Point p, const std::remove_const_t<T_> &defaultValue = Traits_::EmptyValue()) const {
             return Get(p.X, p.Y, defaultValue);
         }
 
@@ -534,8 +550,8 @@ namespace Gorgon::Containers {
 
         /// Returns true if this view and other have the same underlying value type, stride,
         /// and parent grid base pointer (computed from data, origin, and stride).
-        template<class O_>
-        bool IsCompatible(const GridView<O_> &other) const {
+        template<class O_, class OTraits_>
+        bool IsCompatible(const GridView<O_, OTraits_> &other) const {
             using RawT = std::remove_const_t<T_>;
             using RawO = std::remove_const_t<O_>;
             if constexpr (!std::is_same_v<RawT, RawO>) {
@@ -574,12 +590,18 @@ namespace Gorgon::Containers {
             }
         }
 
+        /// Fills every element in this view with Traits::EmptyValue().
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Clear() {
+            Fill(Traits_::EmptyValue());
+        }
+
         /// Copies elements from source into this view placed so source's top-left lands at destination.
         /// Portions falling outside either view are clipped. Safe for overlapping regions of the same buffer.
-        template<class O_, class U_ = T_,
+        template<class O_, class OTraits_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   std::is_assignable_v<std::remove_const_t<U_> &, const O_ &>, int> = 0>
-        void CopyFrom(GridView<O_> source, Geometry::Point destination = {0, 0}) {
+        void CopyFrom(GridView<O_, OTraits_> source, Geometry::Point destination = {0, 0}) {
             using RawT = std::remove_const_t<U_>;
             using RawO = std::remove_const_t<O_>;
 
@@ -659,33 +681,33 @@ namespace Gorgon::Containers {
 
         /// Copies elements from source into this view placed so source's top-left lands at (x, y).
         /// Portions falling outside either view are clipped. Safe for overlapping regions of the same buffer.
-        template<class O_, class U_ = T_,
+        template<class O_, class OTraits_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   std::is_assignable_v<std::remove_const_t<U_> &, const O_ &>, int> = 0>
-        void CopyFrom(GridView<O_> source, int x, int y) {
+        void CopyFrom(GridView<O_, OTraits_> source, int x, int y) {
             CopyFrom(source, Geometry::Point{x, y});
         }
 
         /// Copies elements from a Grid into this view placed so source's top-left lands at destination.
         /// Portions falling outside either grid are clipped. Safe for overlapping regions of the same buffer.
-        template<class O_, class U_ = T_,
+        template<class O_, class OTraits_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   std::is_assignable_v<std::remove_const_t<U_> &, const O_ &>, int> = 0>
-        void CopyFrom(const Grid<O_> &source, Geometry::Point destination = {0, 0});
+        void CopyFrom(const Grid<O_, OTraits_> &source, Geometry::Point destination = {0, 0});
 
         /// Copies elements from a Grid into this view placed so source's top-left lands at (x, y).
         /// Portions falling outside either grid are clipped. Safe for overlapping regions of the same buffer.
-        template<class O_, class U_ = T_,
+        template<class O_, class OTraits_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   std::is_assignable_v<std::remove_const_t<U_> &, const O_ &>, int> = 0>
-        void CopyFrom(const Grid<O_> &source, int x, int y);
+        void CopyFrom(const Grid<O_, OTraits_> &source, int x, int y);
 
         /// Copies and converts elements from source into this view placed so source's top-left lands at destination.
         /// Supports converters taking `(Geometry::Point srcPos, const O_&)`, `(int x, int y, const O_&)`, or `(const O_&)`.
-        template<class O_, class Conv_, class U_ = T_,
+        template<class O_, class OTraits_, class Conv_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   internal::IsCellConverterTo<Conv_, O_, std::remove_const_t<U_>>::value, int> = 0>
-        void CopyFrom(GridView<O_> source, Geometry::Point destination, Conv_ &&conv) {
+        void CopyFrom(GridView<O_, OTraits_> source, Geometry::Point destination, Conv_ &&conv) {
             using RawT = std::remove_const_t<U_>;
             using RawO = std::remove_const_t<O_>;
 
@@ -751,43 +773,43 @@ namespace Gorgon::Containers {
 
         /// Copies and converts elements from source into this view placed at (0, 0).
         /// Supports converters taking `(Geometry::Point srcPos, const O_&)`, `(int x, int y, const O_&)`, or `(const O_&)`.
-        template<class O_, class Conv_, class U_ = T_,
+        template<class O_, class OTraits_, class Conv_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   internal::IsCellConverterTo<Conv_, O_, std::remove_const_t<U_>>::value, int> = 0>
-        void CopyFrom(GridView<O_> source, Conv_ &&conv) {
+        void CopyFrom(GridView<O_, OTraits_> source, Conv_ &&conv) {
             CopyFrom(source, Geometry::Point{0, 0}, std::forward<Conv_>(conv));
         }
 
         /// Copies and converts elements from source into this view placed so source's top-left lands at (x, y).
         /// Supports converters taking `(Geometry::Point srcPos, const O_&)`, `(int x, int y, const O_&)`, or `(const O_&)`.
-        template<class O_, class Conv_, class U_ = T_,
+        template<class O_, class OTraits_, class Conv_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   internal::IsCellConverterTo<Conv_, O_, std::remove_const_t<U_>>::value, int> = 0>
-        void CopyFrom(GridView<O_> source, int x, int y, Conv_ &&conv) {
+        void CopyFrom(GridView<O_, OTraits_> source, int x, int y, Conv_ &&conv) {
             CopyFrom(source, Geometry::Point{x, y}, std::forward<Conv_>(conv));
         }
 
         /// Copies and converts elements from a Grid into this view placed at (0, 0).
-        template<class O_, class Conv_, class U_ = T_,
+        template<class O_, class OTraits_, class Conv_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   internal::IsCellConverterTo<Conv_, O_, std::remove_const_t<U_>>::value, int> = 0>
-        void CopyFrom(const Grid<O_> &source, Conv_ &&conv);
+        void CopyFrom(const Grid<O_, OTraits_> &source, Conv_ &&conv);
 
         /// Copies and converts elements from a Grid into this view placed so source's top-left lands at destination.
-        template<class O_, class Conv_, class U_ = T_,
+        template<class O_, class OTraits_, class Conv_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   internal::IsCellConverterTo<Conv_, O_, std::remove_const_t<U_>>::value, int> = 0>
-        void CopyFrom(const Grid<O_> &source, Geometry::Point destination, Conv_ &&conv);
+        void CopyFrom(const Grid<O_, OTraits_> &source, Geometry::Point destination, Conv_ &&conv);
 
         /// Copies and converts elements from a Grid into this view placed so source's top-left lands at (x, y).
-        template<class O_, class Conv_, class U_ = T_,
+        template<class O_, class OTraits_, class Conv_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   internal::IsCellConverterTo<Conv_, O_, std::remove_const_t<U_>>::value, int> = 0>
-        void CopyFrom(const Grid<O_> &source, int x, int y, Conv_ &&conv);
+        void CopyFrom(const Grid<O_, OTraits_> &source, int x, int y, Conv_ &&conv);
 
         /// Compares two grid views for size and element-wise equality.
-        template<class O_, std::enable_if_t<internal::IsEqualityComparable<T_, O_>::value, int> = 0>
-        bool operator==(const GridView<O_> &other) const {
+        template<class O_, class OTraits_, std::enable_if_t<internal::IsEqualityComparable<T_, O_>::value, int> = 0>
+        bool operator==(const GridView<O_, OTraits_> &other) const {
             if(size != other.GetSize()) {
                 return false;
             }
@@ -817,18 +839,18 @@ namespace Gorgon::Containers {
         }
 
         /// Compares two grid views for inequality.
-        template<class O_, std::enable_if_t<internal::IsEqualityComparable<T_, O_>::value, int> = 0>
-        bool operator!=(const GridView<O_> &other) const {
+        template<class O_, class OTraits_, std::enable_if_t<internal::IsEqualityComparable<T_, O_>::value, int> = 0>
+        bool operator!=(const GridView<O_, OTraits_> &other) const {
             return !(*this == other);
         }
 
         /// Returns an O(1) zero-copy transposed view swapping X and Y axes, strides, and origin.
-        GridView<T_> TransposedView() {
+        GridView<T_, Traits_> TransposedView() {
             return {data, {size.Height, size.Width}, {stride.Height, stride.Width}, {origin.Y, origin.X}};
         }
 
         /// Returns an O(1) zero-copy const transposed view swapping X and Y axes, strides, and origin.
-        GridView<const T_> TransposedView() const {
+        GridView<const T_, Traits_> TransposedView() const {
             return {data, {size.Height, size.Width}, {stride.Height, stride.Width}, {origin.Y, origin.X}};
         }
 
@@ -906,7 +928,7 @@ namespace Gorgon::Containers {
         }
 
         /// Returns a view of a sub-region of this view. The returned view does not own the data.
-        GridView<T_> Slice(Geometry::Rectangle rect) {
+        GridView<T_, Traits_> Slice(Geometry::Rectangle rect) {
             ASSERT(rect.X >= 0 && rect.Y >= 0 && rect.Width >= 0 && rect.Height >= 0 &&
                    rect.X + rect.Width <= size.Width && rect.Y + rect.Height <= size.Height,
                    "Slice rectangle out of bounds");
@@ -914,12 +936,12 @@ namespace Gorgon::Containers {
         }
 
         /// Returns a view of a sub-region of this view. The returned view does not own the data.
-        GridView<T_> Slice(int x, int y, int width, int height) {
+        GridView<T_, Traits_> Slice(int x, int y, int width, int height) {
             return Slice({x, y, width, height});
         }
 
         /// Returns a const view of a sub-region of this view. The returned view does not own the data.
-        GridView<const T_> Slice(Geometry::Rectangle rect) const {
+        GridView<const T_, Traits_> Slice(Geometry::Rectangle rect) const {
             ASSERT(rect.X >= 0 && rect.Y >= 0 && rect.Width >= 0 && rect.Height >= 0 &&
                    rect.X + rect.Width <= size.Width && rect.Y + rect.Height <= size.Height,
                    "Slice rectangle out of bounds");
@@ -927,36 +949,36 @@ namespace Gorgon::Containers {
         }
 
         /// Returns a const view of a sub-region of this view. The returned view does not own the data.
-        GridView<const T_> Slice(int x, int y, int width, int height) const {
+        GridView<const T_, Traits_> Slice(int x, int y, int width, int height) const {
             return Slice({x, y, width, height});
         }
 
         /// Returns a view of the given row of this view.
-        GridView<T_> GetRow(int row) {
+        GridView<T_, Traits_> GetRow(int row) {
             ASSERT(row >= 0 && row < size.Height, "Row index out of bounds");
             return {data + row * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + row}};
         }
 
         /// Returns a const view of the given row of this view.
-        GridView<const T_> GetRow(int row) const {
+        GridView<const T_, Traits_> GetRow(int row) const {
             ASSERT(row >= 0 && row < size.Height, "Row index out of bounds");
             return {data + row * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + row}};
         }
 
         /// Returns a view of the given column of this view.
-        GridView<T_> GetColumn(int column) {
+        GridView<T_, Traits_> GetColumn(int column) {
             ASSERT(column >= 0 && column < size.Width, "Column index out of bounds");
             return {data + column * stride.Width, {1, size.Height}, stride, {origin.X + column, origin.Y}};
         }
 
         /// Returns a const view of the given column of this view.
-        GridView<const T_> GetColumn(int column) const {
+        GridView<const T_, Traits_> GetColumn(int column) const {
             ASSERT(column >= 0 && column < size.Width, "Column index out of bounds");
             return {data + column * stride.Width, {1, size.Height}, stride, {origin.X + column, origin.Y}};
         }
 
-        /// Materializes this view into a new owning Grid by copying all elements in row-major order.
-        Grid<std::remove_const_t<T_>> ToGrid() const;
+        /// Materializes this view into a new owning Grid preserving this view's traits.
+        Grid<std::remove_const_t<T_>, Traits_> ToGrid() const;
 
         /// Materializes this view into a new owning Grid of type DestT_ by converting each element directly.
         template<class DestT_, std::enable_if_t<std::is_constructible_v<DestT_, const T_ &>, int> = 0>
@@ -975,19 +997,19 @@ namespace Gorgon::Containers {
 
         /// Converts this view into a GridSelection containing all cells in row-major order.
         /// Note: GridSelection is heavier in memory and slower than GridView.
-        GridSelection<T_> ToSelection() {
-            return GridSelection<T_>(*this);
+        GridSelection<T_, Traits_> ToSelection() {
+            return GridSelection<T_, Traits_>(*this);
         }
 
         /// Converts this view into a const GridSelection containing all cells in row-major order.
         /// Note: GridSelection is heavier in memory and slower than GridView.
-        GridSelection<const T_> ToSelection() const {
-            return GridSelection<const T_>(GridView<const T_>(data, size, stride, origin));
+        GridSelection<const T_, Traits_> ToSelection() const {
+            return GridSelection<const T_, Traits_>(GridView<const T_, Traits_>(data, size, stride, origin));
         }
 
         /// Returns a GridSelection containing the valid in-bounds neighbors of p in row-major order.
         /// Note: GridSelection is heavier in memory and slower than GridView.
-        GridSelection<T_> Neighbors(Geometry::Point p, Connectivity connectivity = Connectivity::Four) {
+        GridSelection<T_, Traits_> Neighbors(Geometry::Point p, Connectivity connectivity = Traits_::DefaultConnectivity) {
             std::vector<Geometry::Point> pts;
             pts.reserve(connectivity == Connectivity::Eight ? 8 : 4);
             for(int dy = -1; dy <= 1; ++dy) {
@@ -1004,17 +1026,17 @@ namespace Gorgon::Containers {
                     }
                 }
             }
-            return GridSelection<T_>(data, size, stride, std::move(pts));
+            return GridSelection<T_, Traits_>(data, size, stride, std::move(pts));
         }
 
         /// Returns a GridSelection containing the valid in-bounds neighbors of (x, y) in row-major order.
-        GridSelection<T_> Neighbors(int x, int y, Connectivity connectivity = Connectivity::Four) {
+        GridSelection<T_, Traits_> Neighbors(int x, int y, Connectivity connectivity = Traits_::DefaultConnectivity) {
             return Neighbors(Geometry::Point{x, y}, connectivity);
         }
 
         /// Returns a const GridSelection containing the valid in-bounds neighbors of p in row-major order.
         /// Note: GridSelection is heavier in memory and slower than GridView.
-        GridSelection<const T_> Neighbors(Geometry::Point p, Connectivity connectivity = Connectivity::Four) const {
+        GridSelection<const T_, Traits_> Neighbors(Geometry::Point p, Connectivity connectivity = Traits_::DefaultConnectivity) const {
             std::vector<Geometry::Point> pts;
             pts.reserve(connectivity == Connectivity::Eight ? 8 : 4);
             for(int dy = -1; dy <= 1; ++dy) {
@@ -1031,11 +1053,11 @@ namespace Gorgon::Containers {
                     }
                 }
             }
-            return GridSelection<const T_>(data, size, stride, std::move(pts));
+            return GridSelection<const T_, Traits_>(data, size, stride, std::move(pts));
         }
 
         /// Returns a const GridSelection containing the valid in-bounds neighbors of (x, y) in row-major order.
-        GridSelection<const T_> Neighbors(int x, int y, Connectivity connectivity = Connectivity::Four) const {
+        GridSelection<const T_, Traits_> Neighbors(int x, int y, Connectivity connectivity = Traits_::DefaultConnectivity) const {
             return Neighbors(Geometry::Point{x, y}, connectivity);
         }
 
@@ -1045,8 +1067,8 @@ namespace Gorgon::Containers {
         }
 
         /// Returns a range for iterating over all rows as const GridView values: `for(auto row : view.Rows())`.
-        typename GridView<const T_>::RowRange Rows() const {
-            return typename GridView<const T_>::RowRange(GridView<const T_>(data, size, stride, origin));
+        typename GridView<const T_, Traits_>::RowRange Rows() const {
+            return typename GridView<const T_, Traits_>::RowRange(GridView<const T_, Traits_>(data, size, stride, origin));
         }
 
         /// Returns a range for iterating over all columns as GridView values: `for(auto col : view.Columns())`.
@@ -1055,8 +1077,8 @@ namespace Gorgon::Containers {
         }
 
         /// Returns a range for iterating over all columns as const GridView values: `for(auto col : view.Columns())`.
-        typename GridView<const T_>::ColumnRange Columns() const {
-            return typename GridView<const T_>::ColumnRange(GridView<const T_>(data, size, stride, origin));
+        typename GridView<const T_, Traits_>::ColumnRange Columns() const {
+            return typename GridView<const T_, Traits_>::ColumnRange(GridView<const T_, Traits_>(data, size, stride, origin));
         }
 
         /// Calls fn for every element in this view. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
@@ -1077,19 +1099,19 @@ namespace Gorgon::Containers {
 
         /// Returns a RowSelection containing all rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        RowSelection<T_> FindRows(Args_ &&...args);
+        RowSelection<T_, Traits_> FindRows(Args_ &&...args);
 
         /// Returns a const RowSelection containing all rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        RowSelection<const T_> FindRows(Args_ &&...args) const;
+        RowSelection<const T_, Traits_> FindRows(Args_ &&...args) const;
 
         /// Returns a ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        ColumnSelection<T_> FindColumns(Args_ &&...args);
+        ColumnSelection<T_, Traits_> FindColumns(Args_ &&...args);
 
         /// Returns a const ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        ColumnSelection<const T_> FindColumns(Args_ &&...args) const;
+        ColumnSelection<const T_, Traits_> FindColumns(Args_ &&...args) const;
 
         /// Fills this view randomly using a generator, range, or choice vector.
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -1105,11 +1127,11 @@ namespace Gorgon::Containers {
 
         /// Finds the connected region containing the start cell using iterative BFS.
         template<class... Args_>
-        GridSelection<T_> FloodFind(Args_ &&...args);
+        GridSelection<T_, Traits_> FloodFind(Args_ &&...args);
 
         /// Finds the connected region containing the start cell as a const GridSelection.
         template<class... Args_>
-        GridSelection<const T_> FloodFind(Args_ &&...args) const;
+        GridSelection<const T_, Traits_> FloodFind(Args_ &&...args) const;
 
         /// Flood-fills the connected region containing the start cell and returns the filled count.
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -1117,19 +1139,19 @@ namespace Gorgon::Containers {
 
         /// Shifts all elements upward by amount rows, filling vacated bottom rows with fillValue.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
-        void ShiftUp(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+        void ShiftUp(int amount = 1, const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Shifts all elements downward by amount rows, filling vacated top rows with fillValue.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
-        void ShiftDown(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+        void ShiftDown(int amount = 1, const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Shifts all elements leftward by amount columns, filling vacated right columns with fillValue.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
-        void ShiftLeft(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+        void ShiftLeft(int amount = 1, const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Shifts all elements rightward by amount columns, filling vacated left columns with fillValue.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
-        void ShiftRight(int amount = 1, const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+        void ShiftRight(int amount = 1, const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Rotates all rows upward by amount with wrap-around.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -1150,36 +1172,36 @@ namespace Gorgon::Containers {
         /// Removes a single row and shifts remaining rows in the given direction (Up or Down).
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RemoveRowWithShift(int row, ShiftDirection shift = ShiftDirection::Down,
-                                const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+                                const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Removes multiple rows in a single pass and shifts remaining rows (Up or Down).
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift = ShiftDirection::Down,
-                                 const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+                                 const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Removes all rows referenced by selection and shifts remaining rows (Up or Down).
-        template<class O_, class U_ = T_,
+        template<class O_, class OTraits_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>>, int> = 0>
-        void RemoveRowsWithShift(const RowSelection<O_> &selection, ShiftDirection shift = ShiftDirection::Down,
-                                 const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+        void RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift = ShiftDirection::Down,
+                                 const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Removes a single column and shifts remaining columns in the given direction (Left or Right).
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RemoveColumnWithShift(int column, ShiftDirection shift = ShiftDirection::Left,
-                                   const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+                                   const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Removes multiple columns in a single pass and shifts remaining columns (Left or Right).
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift = ShiftDirection::Left,
-                                    const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+                                    const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Removes all columns referenced by selection and shifts remaining columns (Left or Right).
-        template<class O_, class U_ = T_,
+        template<class O_, class OTraits_, class U_ = T_,
                  std::enable_if_t<!std::is_const_v<U_> &&
                                   std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>>, int> = 0>
-        void RemoveColumnsWithShift(const ColumnSelection<O_> &selection, ShiftDirection shift = ShiftDirection::Left,
-                                    const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+        void RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift = ShiftDirection::Left,
+                                    const std::remove_const_t<U_> &fillValue = Traits_::EmptyValue());
 
         /// Removes cells matching a selection, predicate, or value and shifts remaining cells.
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -1205,21 +1227,21 @@ namespace Gorgon::Containers {
     };
 
     /// Swaps the contents of two grid views.
-    template<class T_>
-    void swap(GridView<T_> &a, GridView<T_> &b) noexcept {
+    template<class T_, class Traits_>
+    void swap(GridView<T_, Traits_> &a, GridView<T_, Traits_> &b) noexcept {
         a.Swap(b);
     }
 
-    template<class T_>
-    GridSelection<T_>::GridSelection(const GridView<T_> &view, Geometry::PointList<Geometry::Point> points) :
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_>::GridSelection(const GridView<T_, Traits_> &view, Geometry::PointList<Geometry::Point> points) :
         data(const_cast<T_ *>(view.GetData())),
         size(view.GetSize()),
         stride(view.GetStride()),
         points(std::move(points))
     { }
 
-    template<class T_>
-    GridSelection<T_>::GridSelection(const GridView<T_> &view) :
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_>::GridSelection(const GridView<T_, Traits_> &view) :
         data(const_cast<T_ *>(view.GetData())),
         size(view.GetSize()),
         stride(view.GetStride())
@@ -1232,58 +1254,58 @@ namespace Gorgon::Containers {
         }
     }
 
-    template<class ElemT_>
-    struct RowSelectionIterator<ElemT_>::ArrowProxy {
-        GridView<ElemT_> view;
-        const GridView<ElemT_> *operator->() const { return &view; }
-        GridView<ElemT_> *operator->() { return &view; }
+    template<class ElemT_, class Traits_>
+    struct RowSelectionIterator<ElemT_, Traits_>::ArrowProxy {
+        GridView<ElemT_, Traits_> view;
+        const GridView<ElemT_, Traits_> *operator->() const { return &view; }
+        GridView<ElemT_, Traits_> *operator->() { return &view; }
     };
 
-    template<class ElemT_>
-    GridView<ElemT_> RowSelectionIterator<ElemT_>::operator*() const {
+    template<class ElemT_, class Traits_>
+    GridView<ElemT_, Traits_> RowSelectionIterator<ElemT_, Traits_>::operator*() const {
         ASSERT(cursor < count, "Row selection iterator out of bounds");
         const int r = indices[cursor];
         ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
-        return GridView<ElemT_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+        return GridView<ElemT_, Traits_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
     }
 
-    template<class ElemT_>
-    typename RowSelectionIterator<ElemT_>::ArrowProxy RowSelectionIterator<ElemT_>::operator->() const {
+    template<class ElemT_, class Traits_>
+    typename RowSelectionIterator<ElemT_, Traits_>::ArrowProxy RowSelectionIterator<ElemT_, Traits_>::operator->() const {
         return {operator*()};
     }
 
-    template<class ElemT_>
-    GridView<ElemT_> RowSelectionIterator<ElemT_>::operator[](difference_type n) const {
+    template<class ElemT_, class Traits_>
+    GridView<ElemT_, Traits_> RowSelectionIterator<ElemT_, Traits_>::operator[](difference_type n) const {
         return *(*this + n);
     }
 
-    template<class ElemT_>
-    struct ColumnSelectionIterator<ElemT_>::ArrowProxy {
-        GridView<ElemT_> view;
-        const GridView<ElemT_> *operator->() const { return &view; }
-        GridView<ElemT_> *operator->() { return &view; }
+    template<class ElemT_, class Traits_>
+    struct ColumnSelectionIterator<ElemT_, Traits_>::ArrowProxy {
+        GridView<ElemT_, Traits_> view;
+        const GridView<ElemT_, Traits_> *operator->() const { return &view; }
+        GridView<ElemT_, Traits_> *operator->() { return &view; }
     };
 
-    template<class ElemT_>
-    GridView<ElemT_> ColumnSelectionIterator<ElemT_>::operator*() const {
+    template<class ElemT_, class Traits_>
+    GridView<ElemT_, Traits_> ColumnSelectionIterator<ElemT_, Traits_>::operator*() const {
         ASSERT(cursor < count, "Column selection iterator out of bounds");
         const int c = indices[cursor];
         ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
-        return GridView<ElemT_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+        return GridView<ElemT_, Traits_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
     }
 
-    template<class ElemT_>
-    typename ColumnSelectionIterator<ElemT_>::ArrowProxy ColumnSelectionIterator<ElemT_>::operator->() const {
+    template<class ElemT_, class Traits_>
+    typename ColumnSelectionIterator<ElemT_, Traits_>::ArrowProxy ColumnSelectionIterator<ElemT_, Traits_>::operator->() const {
         return {operator*()};
     }
 
-    template<class ElemT_>
-    GridView<ElemT_> ColumnSelectionIterator<ElemT_>::operator[](difference_type n) const {
+    template<class ElemT_, class Traits_>
+    GridView<ElemT_, Traits_> ColumnSelectionIterator<ElemT_, Traits_>::operator[](difference_type n) const {
         return *(*this + n);
     }
 
-    template<class T_>
-    RowSelection<T_>::RowSelection(const GridView<T_> &view, std::vector<int> indices) :
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_>::RowSelection(const GridView<T_, Traits_> &view, std::vector<int> indices) :
         data(const_cast<T_ *>(view.GetData())),
         size(view.GetSize()),
         stride(view.GetStride()),
@@ -1291,24 +1313,24 @@ namespace Gorgon::Containers {
         indices(std::move(indices))
     { }
 
-    template<class T_>
-    GridView<T_> RowSelection<T_>::operator[](size_t pos) {
+    template<class T_, class Traits_>
+    GridView<T_, Traits_> RowSelection<T_, Traits_>::operator[](size_t pos) {
         ASSERT(pos < indices.size(), "Row selection index out of bounds");
         const int r = indices[pos];
         ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
-        return GridView<T_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+        return GridView<T_, Traits_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
     }
 
-    template<class T_>
-    GridView<const T_> RowSelection<T_>::operator[](size_t pos) const {
+    template<class T_, class Traits_>
+    GridView<const T_, Traits_> RowSelection<T_, Traits_>::operator[](size_t pos) const {
         ASSERT(pos < indices.size(), "Row selection index out of bounds");
         const int r = indices[pos];
         ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
-        return GridView<const T_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+        return GridView<const T_, Traits_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
     }
 
-    template<class T_>
-    ColumnSelection<T_>::ColumnSelection(const GridView<T_> &view, std::vector<int> indices) :
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_>::ColumnSelection(const GridView<T_, Traits_> &view, std::vector<int> indices) :
         data(const_cast<T_ *>(view.GetData())),
         size(view.GetSize()),
         stride(view.GetStride()),
@@ -1316,47 +1338,47 @@ namespace Gorgon::Containers {
         indices(std::move(indices))
     { }
 
-    template<class T_>
-    GridView<T_> ColumnSelection<T_>::operator[](size_t pos) {
+    template<class T_, class Traits_>
+    GridView<T_, Traits_> ColumnSelection<T_, Traits_>::operator[](size_t pos) {
         ASSERT(pos < indices.size(), "Column selection index out of bounds");
         const int c = indices[pos];
         ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
-        return GridView<T_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+        return GridView<T_, Traits_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
     }
 
-    template<class T_>
-    GridView<const T_> ColumnSelection<T_>::operator[](size_t pos) const {
+    template<class T_, class Traits_>
+    GridView<const T_, Traits_> ColumnSelection<T_, Traits_>::operator[](size_t pos) const {
         ASSERT(pos < indices.size(), "Column selection index out of bounds");
         const int c = indices[pos];
         ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
-        return GridView<const T_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+        return GridView<const T_, Traits_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
     }
 
     /// Returns a GridView translated by (x, y) cells using its stride and updating its origin.
     /// Caller must ensure the resulting view remains within the underlying buffer.
-    template<class T_>
-    GridView<T_> Translate(GridView<T_> view, int x, int y) {
+    template<class T_, class Traits_>
+    GridView<T_, Traits_> Translate(GridView<T_, Traits_> view, int x, int y) {
         const auto stride = view.GetStride();
         const auto origin = view.GetOrigin();
         T_ *newData = view.GetData() ? (view.GetData() + std::ptrdiff_t(x) * stride.Width + std::ptrdiff_t(y) * stride.Height) : nullptr;
-        return GridView<T_>(newData, view.GetSize(), stride, {origin.X + x, origin.Y + y});
+        return GridView<T_, Traits_>(newData, view.GetSize(), stride, {origin.X + x, origin.Y + y});
     }
 
     /// Returns a GridView translated by offset cells using its stride and updating its origin.
     /// Caller must ensure the resulting view remains within the underlying buffer.
-    template<class T_>
-    GridView<T_> Translate(GridView<T_> view, Geometry::Point offset) {
+    template<class T_, class Traits_>
+    GridView<T_, Traits_> Translate(GridView<T_, Traits_> view, Geometry::Point offset) {
         return Translate(view, offset.X, offset.Y);
     }
 
     /// Returns a GridView translated by (x, y) cells and clipped to [0, parentSize).
     /// Useful for sliding-window scans stopping on `GetTotalSize() > 0` or `GetTotalSize() == initialSize`.
-    template<class T_>
-    GridView<T_> Translate(GridView<T_> view, int x, int y, Geometry::Size parentSize) {
+    template<class T_, class Traits_>
+    GridView<T_, Traits_> Translate(GridView<T_, Traits_> view, int x, int y, Geometry::Size parentSize) {
         const auto stride = view.GetStride();
         const auto origin = view.GetOrigin();
         if(!view.GetData() || view.GetTotalSize() == 0) {
-            return GridView<T_>(nullptr, {0, 0}, stride, {origin.X + x, origin.Y + y});
+            return GridView<T_, Traits_>(nullptr, {0, 0}, stride, {origin.X + x, origin.Y + y});
         }
 
         const int x0 = std::max(0, origin.X + x);
@@ -1364,32 +1386,32 @@ namespace Gorgon::Containers {
         const int x1 = std::min(parentSize.Width, origin.X + x + view.GetWidth());
         const int y1 = std::min(parentSize.Height, origin.Y + y + view.GetHeight());
         if(x0 >= x1 || y0 >= y1) {
-            return GridView<T_>(nullptr, {0, 0}, stride, {x0, y0});
+            return GridView<T_, Traits_>(nullptr, {0, 0}, stride, {x0, y0});
         }
 
         const int dataDx = x0 - origin.X;
         const int dataDy = y0 - origin.Y;
         T_ *newData = view.GetData() + std::ptrdiff_t(dataDx) * stride.Width + std::ptrdiff_t(dataDy) * stride.Height;
-        return GridView<T_>(newData, {x1 - x0, y1 - y0}, stride, {x0, y0});
+        return GridView<T_, Traits_>(newData, {x1 - x0, y1 - y0}, stride, {x0, y0});
     }
 
     /// Returns a GridView translated by offset cells and clipped to [0, parentSize).
-    template<class T_>
-    GridView<T_> Translate(GridView<T_> view, Geometry::Point offset, Geometry::Size parentSize) {
+    template<class T_, class Traits_>
+    GridView<T_, Traits_> Translate(GridView<T_, Traits_> view, Geometry::Point offset, Geometry::Size parentSize) {
         return Translate(view, offset.X, offset.Y, parentSize);
     }
 
     /// Returns a GridView covering the overlapping region of two compatible GridViews.
     /// Returns an empty GridView if the views are empty, disjoint, or incompatible.
-    /// Result element type is const if either input view is const.
-    template<class T_, class O_,
+    /// Result element type is const if either input view is const; preserves left's traits.
+    template<class T_, class Traits_, class O_, class OTraits_,
              std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
-    auto Intersect(GridView<T_> left, GridView<O_> right) {
+    auto Intersect(GridView<T_, Traits_> left, GridView<O_, OTraits_> right) {
         using RawT = std::remove_const_t<T_>;
         using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
 
         if(left.GetTotalSize() == 0 || right.GetTotalSize() == 0 || !left.IsCompatible(right)) {
-            return GridView<ResultT>{};
+            return GridView<ResultT, Traits_>{};
         }
 
         const auto lOrigin = left.GetOrigin();
@@ -1399,22 +1421,22 @@ namespace Gorgon::Containers {
         const int x1 = std::min(lOrigin.X + left.GetWidth(), rOrigin.X + right.GetWidth());
         const int y1 = std::min(lOrigin.Y + left.GetHeight(), rOrigin.Y + right.GetHeight());
         if(x0 >= x1 || y0 >= y1) {
-            return GridView<ResultT>{};
+            return GridView<ResultT, Traits_>{};
         }
 
         const auto stride = left.GetStride();
         ResultT *resData = const_cast<ResultT *>(left.GetData()) +
                            std::ptrdiff_t(x0 - lOrigin.X) * stride.Width +
                            std::ptrdiff_t(y0 - lOrigin.Y) * stride.Height;
-        return GridView<ResultT>(resData, {x1 - x0, y1 - y0}, stride, {x0, y0});
+        return GridView<ResultT, Traits_>(resData, {x1 - x0, y1 - y0}, stride, {x0, y0});
     }
 
     /// Returns a GridSelection containing all cells of left that do not overlap with right.
-    template<class T_, class O_,
+    template<class T_, class Traits_, class O_, class OTraits_,
              std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
-    GridSelection<T_> Difference(GridView<T_> left, GridView<O_> right) {
+    GridSelection<T_, Traits_> Difference(GridView<T_, Traits_> left, GridView<O_, OTraits_> right) {
         if(left.GetTotalSize() == 0 || right.GetTotalSize() == 0 || !left.IsCompatible(right)) {
-            return GridSelection<T_>(left);
+            return GridSelection<T_, Traits_>(left);
         }
 
         const auto lOrigin = left.GetOrigin();
@@ -1424,7 +1446,7 @@ namespace Gorgon::Containers {
         const int x1 = std::min(lOrigin.X + left.GetWidth(), rOrigin.X + right.GetWidth());
         const int y1 = std::min(lOrigin.Y + left.GetHeight(), rOrigin.Y + right.GetHeight());
         if(x0 >= x1 || y0 >= y1) {
-            return GridSelection<T_>(left);
+            return GridSelection<T_, Traits_>(left);
         }
 
         // Convert overlap bounds to left-local coordinates
@@ -1443,23 +1465,23 @@ namespace Gorgon::Containers {
                 }
             }
         }
-        return GridSelection<T_>(left.GetData(), left.GetSize(), left.GetStride(), std::move(pts));
+        return GridSelection<T_, Traits_>(left.GetData(), left.GetSize(), left.GetStride(), std::move(pts));
     }
 
     /// Returns a GridSelection containing the deduplicated union of cells from two compatible GridViews.
-    /// Result element type is const if either view is const.
-    template<class T_, class O_,
+    /// Result element type is const if either view is const; preserves left's traits.
+    template<class T_, class Traits_, class O_, class OTraits_,
              std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
-    auto Union(GridView<T_> left, GridView<O_> right) {
+    auto Union(GridView<T_, Traits_> left, GridView<O_, OTraits_> right) {
         using RawT = std::remove_const_t<T_>;
         using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
 
         if(left.GetTotalSize() == 0) {
-            return GridSelection<ResultT>(GridView<ResultT>(
+            return GridSelection<ResultT, Traits_>(GridView<ResultT, Traits_>(
                 const_cast<ResultT *>(right.GetData()), right.GetSize(), right.GetStride(), right.GetOrigin()));
         }
         if(right.GetTotalSize() == 0) {
-            return GridSelection<ResultT>(GridView<ResultT>(
+            return GridSelection<ResultT, Traits_>(GridView<ResultT, Traits_>(
                 const_cast<ResultT *>(left.GetData()), left.GetSize(), left.GetStride(), left.GetOrigin()));
         }
 
@@ -1498,7 +1520,7 @@ namespace Gorgon::Containers {
                 }
             }
         }
-        return GridSelection<ResultT>(resData, resSize, stride, std::move(pts));
+        return GridSelection<ResultT, Traits_>(resData, resSize, stride, std::move(pts));
     }
 
 }

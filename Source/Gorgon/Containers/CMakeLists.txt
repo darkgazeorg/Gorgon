@@ -12,6 +12,7 @@ target_sources(Gorgon
 		Grid/GridIterator.h
 		Grid/GridOperators.h
 		Grid/GridSelection.h
+		Grid/GridTraits.h
 		Grid/GridView.h
 		Hashmap.h
 		Image.h

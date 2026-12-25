@@ -2761,3 +2761,208 @@ TEST_CASE("Grid element-wise arithmetic operators", "[Grid][GridView][GridAlgori
     }
 #endif
 }
+
+namespace {
+    struct DungeonTraits : GridTraits<int, DungeonTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::Eight;
+        static int EmptyValue() { return -99; }
+        static bool IsWalkable(int cell) { return cell == 0 || cell > 0; }
+        static bool IsOpaque(int cell) { return cell == -2; }
+    };
+}
+
+TEST_CASE("GridTraits, custom traits propagation, Clear, and default connectivity", "[Grid][GridTraits]") {
+    SECTION("Default GridTraits<int> semantics and Clear") {
+        using DefaultTraits = GridTraits<int>;
+        static_assert(std::is_same_v<DefaultTraits::ValueType, int>);
+        static_assert(DefaultTraits::DefaultConnectivity == Connectivity::Four);
+        REQUIRE(DefaultTraits::EmptyValue() == 0);
+        REQUIRE(DefaultTraits::IsEmpty(0));
+        REQUIRE(!DefaultTraits::IsEmpty(5));
+        REQUIRE(DefaultTraits::IsWalkable(0));
+        REQUIRE(!DefaultTraits::IsWalkable(5));
+        REQUIRE(DefaultTraits::MoveCost(0) == 1.0f);
+        REQUIRE(!DefaultTraits::IsOpaque(0));
+        REQUIRE(DefaultTraits::IsOpaque(5));
+
+        Grid<int> g = {{1, 2}, {3, 4}};
+        static_assert(std::is_same_v<decltype(g)::Traits, GridTraits<int>>);
+        REQUIRE(g.Get(-1, -1) == 0);
+
+        g.Clear();
+        REQUIRE(g == Grid<int>{{0, 0}, {0, 0}});
+    }
+
+    SECTION("Custom DungeonTraits defaults on Grid") {
+        Grid<int, DungeonTraits> dungeon(3, 3);
+        static_assert(std::is_same_v<decltype(dungeon)::Traits, DungeonTraits>);
+        for(int v : dungeon) {
+            REQUIRE(v == -99);
+        }
+
+        // Semantic helpers
+        REQUIRE(DungeonTraits::IsEmpty(-99));
+        REQUIRE(!DungeonTraits::IsEmpty(0));
+        REQUIRE(DungeonTraits::IsWalkable(0));
+        REQUIRE(DungeonTraits::IsWalkable(3));
+        REQUIRE(!DungeonTraits::IsWalkable(-2));
+        REQUIRE(DungeonTraits::IsOpaque(-2));
+        REQUIRE(!DungeonTraits::IsOpaque(0));
+
+        // Get defaults to EmptyValue()
+        REQUIRE(dungeon.Get(-1, 0) == -99);
+        REQUIRE(dungeon.Get(Point{10, 10}) == -99);
+        REQUIRE(dungeon.GetView().Get(-1, 0) == -99);
+
+        // Resize / Recreate / ResizeCanvas default to EmptyValue()
+        dungeon.Resize(4, 3);
+        REQUIRE(dungeon(3, 0) == -99);
+        dungeon.ResizeCanvas(5, 4, 1, 1);
+        REQUIRE(dungeon(0, 0) == -99);
+        REQUIRE(dungeon(4, 3) == -99);
+        dungeon.Recreate(3, 3);
+        for(int v : dungeon) {
+            REQUIRE(v == -99);
+        }
+    }
+
+    SECTION("Clear across all 5 grid-like types") {
+        Grid<int, DungeonTraits> dungeon = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+
+        auto sel = dungeon.Neighbors(1, 1, Connectivity::Four);
+        sel.Clear();
+        REQUIRE(dungeon(1, 0) == -99);
+        REQUIRE(dungeon(0, 1) == -99);
+        REQUIRE(dungeon(2, 1) == -99);
+        REQUIRE(dungeon(1, 2) == -99);
+        REQUIRE(dungeon(1, 1) == 5);
+
+        auto rows = dungeon.FindRows(5, MatchMode::Any);
+        static_assert(std::is_same_v<decltype(rows)::Traits, DungeonTraits>);
+        rows.Clear();
+        REQUIRE(dungeon(0, 1) == -99);
+        REQUIRE(dungeon(1, 1) == -99);
+        REQUIRE(dungeon(2, 1) == -99);
+        REQUIRE(dungeon(0, 0) == 1);
+
+        auto cols = dungeon.FindColumns(7, MatchMode::Any);
+        static_assert(std::is_same_v<decltype(cols)::Traits, DungeonTraits>);
+        cols.Clear();
+        REQUIRE(dungeon(0, 0) == -99);
+        REQUIRE(dungeon(0, 2) == -99);
+        REQUIRE(dungeon(2, 2) == 9);
+
+        auto sub = dungeon.Slice(1, 0, 2, 1);
+        static_assert(std::is_same_v<decltype(sub)::Traits, DungeonTraits>);
+        sub.Clear();
+        REQUIRE(dungeon(1, 0) == -99);
+        REQUIRE(dungeon(2, 0) == -99);
+        REQUIRE(dungeon(2, 2) == 9);
+
+        dungeon.Clear();
+        for(int v : dungeon) {
+            REQUIRE(v == -99);
+        }
+    }
+
+    SECTION("Default connectivity (Eight) in Neighbors, FloodFind, FloodFill") {
+        Grid<int, DungeonTraits> map = {
+            {1, 0, 0},
+            {0, 1, 0},
+            {0, 0, 1}
+        };
+
+        // Center has 8 neighbors by default (DungeonTraits::DefaultConnectivity == Eight)
+        auto nb = map.Neighbors(1, 1);
+        static_assert(std::is_same_v<decltype(nb)::Traits, DungeonTraits>);
+        REQUIRE(nb.GetCount() == 8);
+        REQUIRE(map.GetView().Neighbors(1, 1).GetCount() == 8);
+        // Explicit override to Four still works
+        REQUIRE(map.Neighbors(1, 1, Connectivity::Four).GetCount() == 4);
+
+        // Diagonal 1s connect under default Eight connectivity
+        auto found = map.FloodFind(0, 0);
+        static_assert(std::is_same_v<decltype(found)::Traits, DungeonTraits>);
+        REQUIRE(found.GetCount() == 3);
+        REQUIRE(map.FloodFind(0, 0, Connectivity::Four).GetCount() == 1);
+
+        size_t filled = map.FloodFill(0, 0, 7);
+        REQUIRE(filled == 3);
+        REQUIRE(map(0, 0) == 7);
+        REQUIRE(map(1, 1) == 7);
+        REQUIRE(map(2, 2) == 7);
+        REQUIRE(map(1, 0) == 0);
+    }
+
+    SECTION("Shift and RemoveWithShift default fillValue uses EmptyValue()") {
+        Grid<int, DungeonTraits> g = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        g.ShiftUp(1);
+        REQUIRE(g == Grid<int>{{4, 5, 6}, {7, 8, 9}, {-99, -99, -99}});
+
+        g.RemoveRowWithShift(1, ShiftDirection::Down);
+        REQUIRE(g == Grid<int>{{-99, -99, -99}, {4, 5, 6}, {-99, -99, -99}});
+
+        g.RemoveColumnWithShift(0, ShiftDirection::Left);
+        REQUIRE(g(2, 1) == -99);
+        REQUIRE(g(0, 1) == 5);
+        REQUIRE(g(1, 1) == 6);
+    }
+
+    SECTION("Traits propagation, plain GridView conversion, and arithmetic traits preservation") {
+        Grid<int, DungeonTraits> dungeon = {
+            {1, 2},
+            {3, 4}
+        };
+
+        auto v = dungeon.GetView();
+        auto sv = dungeon.Slice(0, 0, 2, 1);
+        auto sel = dungeon.Neighbors(0, 0);
+        auto rows = dungeon.FindRows(1, MatchMode::Any);
+        auto cols = dungeon.FindColumns(2, MatchMode::Any);
+        auto copy = dungeon.ToGrid();
+        auto viewCopy = v.ToGrid();
+
+        static_assert(std::is_same_v<decltype(v)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(sv)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(sel)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(rows)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(cols)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(copy)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(viewCopy)::Traits, DungeonTraits>);
+
+        // Implicit conversion of custom-traits GridView to plain GridView<const int>
+        auto sumPlain = [](GridView<const int> plain) {
+            int s = 0;
+            for(int x : plain) s += x;
+            return s;
+        };
+        REQUIRE(sumPlain(v) == 10);
+        REQUIRE(sumPlain(static_cast<const decltype(dungeon) &>(dungeon).GetView()) == 10);
+        static_assert(std::is_convertible_v<GridView<int, DungeonTraits>, GridView<int>>);
+        static_assert(std::is_convertible_v<GridView<int, DungeonTraits>, GridView<const int>>);
+        static_assert(std::is_convertible_v<const GridView<int, DungeonTraits>, GridView<const int>>);
+        static_assert(std::is_convertible_v<GridView<const int, DungeonTraits>, GridView<const int>>);
+
+        // Arithmetic preserves traits when result type matches A_
+        auto plusOne = dungeon + 1;
+        static_assert(std::is_same_v<decltype(plusOne)::Traits, DungeonTraits>);
+        REQUIRE(plusOne == Grid<int>{{2, 3}, {4, 5}});
+
+        auto plusDouble = dungeon + 0.5;
+        static_assert(std::is_same_v<decltype(plusDouble)::Traits, GridTraits<double>>);
+        REQUIRE(plusDouble(0, 0) == 1.5);
+
+        // Cross-traits comparison and CopyFrom
+        Grid<int> plain = {{2, 3}, {4, 5}};
+        REQUIRE(plusOne == plain);
+        REQUIRE(dungeon != plain);
+    }
+}

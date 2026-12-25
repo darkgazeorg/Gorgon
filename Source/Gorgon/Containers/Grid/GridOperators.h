@@ -14,13 +14,15 @@ namespace Gorgon::Containers {
     namespace internal {
 
         /// Applies a binary element-wise operation across two equal-sized GridViews, returning a new Grid.
-        template<class A_, class B_, class Op_>
-        auto BinaryGridOp(GridView<const A_> lhs, GridView<const B_> rhs, Op_ op) {
+        /// Preserves lhs's traits when the result element type matches A_.
+        template<class A_, class ATraits_, class B_, class BTraits_, class Op_>
+        auto BinaryGridOp(GridView<const A_, ATraits_> lhs, GridView<const B_, BTraits_> rhs, Op_ op) {
             ASSERT(lhs.GetSize() == rhs.GetSize(), "Grid dimensions must match for element-wise operation");
             using ResultT = std::decay_t<decltype(op(std::declval<const A_ &>(), std::declval<const B_ &>()))>;
+            using ResultTraits = std::conditional_t<std::is_same_v<ResultT, std::remove_const_t<A_>>, ATraits_, GridTraits<ResultT>>;
             const Geometry::Size size = lhs.GetSize();
             const size_t total = lhs.GetTotalSize();
-            Grid<ResultT> result;
+            Grid<ResultT, ResultTraits> result;
             std::vector<ResultT> vec;
             vec.reserve(total);
 
@@ -54,8 +56,8 @@ namespace Gorgon::Containers {
 
         /// Applies a compound binary element-wise operation in place on lhs from equal-sized rhs.
         /// Buffers rhs when lhs and rhs share the same underlying type and overlap non-identically.
-        template<class A_, class B_, class Op_>
-        void BinaryGridAssignOp(GridView<A_> lhs, GridView<const B_> rhs, Op_ op) {
+        template<class A_, class ATraits_, class B_, class BTraits_, class Op_>
+        void BinaryGridAssignOp(GridView<A_, ATraits_> lhs, GridView<const B_, BTraits_> rhs, Op_ op) {
             ASSERT(lhs.GetSize() == rhs.GetSize(), "Grid dimensions must match for element-wise operation");
             const Geometry::Size size = lhs.GetSize();
             const size_t total = lhs.GetTotalSize();
@@ -124,12 +126,14 @@ namespace Gorgon::Containers {
         }
 
         /// Applies a right-hand scalar binary operation to every cell in lhs, returning a new Grid.
-        template<class A_, class S_, class Op_>
-        auto ScalarRightGridOp(GridView<const A_> lhs, const S_ &scalar, Op_ op) {
+        /// Preserves lhs's traits when the result element type matches A_.
+        template<class A_, class ATraits_, class S_, class Op_>
+        auto ScalarRightGridOp(GridView<const A_, ATraits_> lhs, const S_ &scalar, Op_ op) {
             using ResultT = std::decay_t<decltype(op(std::declval<const A_ &>(), scalar))>;
+            using ResultTraits = std::conditional_t<std::is_same_v<ResultT, std::remove_const_t<A_>>, ATraits_, GridTraits<ResultT>>;
             const Geometry::Size size = lhs.GetSize();
             const size_t total = lhs.GetTotalSize();
-            Grid<ResultT> result;
+            Grid<ResultT, ResultTraits> result;
             std::vector<ResultT> vec;
             vec.reserve(total);
 
@@ -157,12 +161,14 @@ namespace Gorgon::Containers {
         }
 
         /// Applies a left-hand scalar binary operation to every cell in rhs, returning a new Grid.
-        template<class S_, class A_, class Op_>
-        auto ScalarLeftGridOp(const S_ &scalar, GridView<const A_> rhs, Op_ op) {
+        /// Preserves rhs's traits when the result element type matches A_.
+        template<class S_, class A_, class ATraits_, class Op_>
+        auto ScalarLeftGridOp(const S_ &scalar, GridView<const A_, ATraits_> rhs, Op_ op) {
             using ResultT = std::decay_t<decltype(op(scalar, std::declval<const A_ &>()))>;
+            using ResultTraits = std::conditional_t<std::is_same_v<ResultT, std::remove_const_t<A_>>, ATraits_, GridTraits<ResultT>>;
             const Geometry::Size size = rhs.GetSize();
             const size_t total = rhs.GetTotalSize();
-            Grid<ResultT> result;
+            Grid<ResultT, ResultTraits> result;
             std::vector<ResultT> vec;
             vec.reserve(total);
 
@@ -190,8 +196,8 @@ namespace Gorgon::Containers {
         }
 
         /// Applies a compound scalar operation in place to every cell in lhs.
-        template<class A_, class S_, class Op_>
-        void ScalarGridAssignOp(GridView<A_> lhs, const S_ &scalar, Op_ op) {
+        template<class A_, class ATraits_, class S_, class Op_>
+        void ScalarGridAssignOp(GridView<A_, ATraits_> lhs, const S_ &scalar, Op_ op) {
             const Geometry::Size size = lhs.GetSize();
             const size_t total = lhs.GetTotalSize();
             if(total == 0) {
@@ -217,12 +223,14 @@ namespace Gorgon::Containers {
         }
 
         /// Applies a unary operation to every cell in view, returning a new Grid.
-        template<class A_, class Op_>
-        auto UnaryGridOp(GridView<const A_> view, Op_ op) {
+        /// Preserves view's traits when the result element type matches A_.
+        template<class A_, class ATraits_, class Op_>
+        auto UnaryGridOp(GridView<const A_, ATraits_> view, Op_ op) {
             using ResultT = std::decay_t<decltype(op(std::declval<const A_ &>()))>;
+            using ResultTraits = std::conditional_t<std::is_same_v<ResultT, std::remove_const_t<A_>>, ATraits_, GridTraits<ResultT>>;
             const Geometry::Size size = view.GetSize();
             const size_t total = view.GetTotalSize();
-            Grid<ResultT> result;
+            Grid<ResultT, ResultTraits> result;
             std::vector<ResultT> vec;
             vec.reserve(total);
 
@@ -257,152 +265,156 @@ namespace Gorgon::Containers {
     // =========================================================================
 
 #define GORGON_GRID_DEFINE_BINARY_OP(OP, TRAIT)                                                              \
-    template<class A_, class B_, std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                  \
-    auto operator OP(GridView<A_> lhs, GridView<B_> rhs) {                                                   \
-        return internal::BinaryGridOp(GridView<const std::remove_const_t<A_>>(lhs),                          \
-                                      GridView<const std::remove_const_t<B_>>(rhs),                          \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                                      \
+    auto operator OP(GridView<A_, ATraits_> lhs, GridView<B_, BTraits_> rhs) {                               \
+        return internal::BinaryGridOp(GridView<const std::remove_const_t<A_>, ATraits_>(lhs),                \
+                                      GridView<const std::remove_const_t<B_>, BTraits_>(rhs),                \
                                       [](const auto &a, const auto &b) { return a OP b; });                  \
     }                                                                                                        \
-    template<class A_, class B_, std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                  \
-    auto operator OP(const Grid<A_> &lhs, const Grid<B_> &rhs) {                                             \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                                      \
+    auto operator OP(const Grid<A_, ATraits_> &lhs, const Grid<B_, BTraits_> &rhs) {                         \
         return internal::BinaryGridOp(lhs.GetView(), rhs.GetView(),                                          \
                                       [](const auto &a, const auto &b) { return a OP b; });                  \
     }                                                                                                        \
-    template<class A_, class B_, std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                  \
-    auto operator OP(const Grid<A_> &lhs, GridView<B_> rhs) {                                                \
-        return internal::BinaryGridOp(lhs.GetView(), GridView<const std::remove_const_t<B_>>(rhs),           \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                                      \
+    auto operator OP(const Grid<A_, ATraits_> &lhs, GridView<B_, BTraits_> rhs) {                            \
+        return internal::BinaryGridOp(lhs.GetView(), GridView<const std::remove_const_t<B_>, BTraits_>(rhs), \
                                       [](const auto &a, const auto &b) { return a OP b; });                  \
     }                                                                                                        \
-    template<class A_, class B_, std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                  \
-    auto operator OP(GridView<A_> lhs, const Grid<B_> &rhs) {                                                \
-        return internal::BinaryGridOp(GridView<const std::remove_const_t<A_>>(lhs), rhs.GetView(),           \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<internal::TRAIT<A_, B_>::value, int> = 0>                                      \
+    auto operator OP(GridView<A_, ATraits_> lhs, const Grid<B_, BTraits_> &rhs) {                            \
+        return internal::BinaryGridOp(GridView<const std::remove_const_t<A_>, ATraits_>(lhs), rhs.GetView(), \
                                       [](const auto &a, const auto &b) { return a OP b; });                  \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    auto operator OP(GridView<A_> lhs, const S_ &scalar) {                                                   \
-        return internal::ScalarRightGridOp(GridView<const std::remove_const_t<A_>>(lhs), scalar,             \
+    auto operator OP(GridView<A_, ATraits_> lhs, const S_ &scalar) {                                         \
+        return internal::ScalarRightGridOp(GridView<const std::remove_const_t<A_>, ATraits_>(lhs), scalar,   \
                                            [](const auto &a, const auto &s) { return a OP s; });             \
     }                                                                                                        \
-    template<class S_, class A_,                                                                             \
+    template<class S_, class A_, class ATraits_,                                                             \
              std::enable_if_t<!internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<S_, A_>::value, int> = 0>                                      \
-    auto operator OP(const S_ &scalar, GridView<A_> rhs) {                                                   \
-        return internal::ScalarLeftGridOp(scalar, GridView<const std::remove_const_t<A_>>(rhs),              \
+    auto operator OP(const S_ &scalar, GridView<A_, ATraits_> rhs) {                                         \
+        return internal::ScalarLeftGridOp(scalar, GridView<const std::remove_const_t<A_>, ATraits_>(rhs),    \
                                           [](const auto &s, const auto &a) { return s OP a; });              \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    auto operator OP(const Grid<A_> &lhs, const S_ &scalar) {                                                \
+    auto operator OP(const Grid<A_, ATraits_> &lhs, const S_ &scalar) {                                      \
         return internal::ScalarRightGridOp(lhs.GetView(), scalar,                                            \
                                            [](const auto &a, const auto &s) { return a OP s; });             \
     }                                                                                                        \
-    template<class S_, class A_,                                                                             \
+    template<class S_, class A_, class ATraits_,                                                             \
              std::enable_if_t<!internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<S_, A_>::value, int> = 0>                                      \
-    auto operator OP(const S_ &scalar, const Grid<A_> &rhs) {                                                \
+    auto operator OP(const S_ &scalar, const Grid<A_, ATraits_> &rhs) {                                      \
         return internal::ScalarLeftGridOp(scalar, rhs.GetView(),                                             \
                                           [](const auto &s, const auto &a) { return s OP a; });              \
     }
 
 #define GORGON_GRID_DEFINE_ASSIGN_OP(OP, TRAIT)                                                              \
-    template<class A_, class B_,                                                                             \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
              std::enable_if_t<!std::is_const_v<A_> && internal::TRAIT<A_, B_>::value, int> = 0>              \
-    Grid<A_> &operator OP(Grid<A_> &lhs, const Grid<B_> &rhs) {                                              \
+    Grid<A_, ATraits_> &operator OP(Grid<A_, ATraits_> &lhs, const Grid<B_, BTraits_> &rhs) {                \
         internal::BinaryGridAssignOp(lhs.GetView(), rhs.GetView(),                                           \
                                      [](auto &a, const auto &b) { a OP b; });                                \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class B_,                                                                             \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
              std::enable_if_t<!std::is_const_v<A_> && internal::TRAIT<A_, B_>::value, int> = 0>              \
-    Grid<A_> &operator OP(Grid<A_> &lhs, GridView<B_> rhs) {                                                 \
-        internal::BinaryGridAssignOp(lhs.GetView(), GridView<const std::remove_const_t<B_>>(rhs),            \
+    Grid<A_, ATraits_> &operator OP(Grid<A_, ATraits_> &lhs, GridView<B_, BTraits_> rhs) {                   \
+        internal::BinaryGridAssignOp(lhs.GetView(), GridView<const std::remove_const_t<B_>, BTraits_>(rhs),  \
                                      [](auto &a, const auto &b) { a OP b; });                                \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class B_,                                                                             \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
              std::enable_if_t<!std::is_const_v<A_> && internal::TRAIT<A_, B_>::value, int> = 0>              \
-    GridView<A_> operator OP(GridView<A_> lhs, const Grid<B_> &rhs) {                                        \
+    GridView<A_, ATraits_> operator OP(GridView<A_, ATraits_> lhs, const Grid<B_, BTraits_> &rhs) {          \
         internal::BinaryGridAssignOp(lhs, rhs.GetView(),                                                     \
                                      [](auto &a, const auto &b) { a OP b; });                                \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class B_,                                                                             \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
              std::enable_if_t<!std::is_const_v<A_> && internal::TRAIT<A_, B_>::value, int> = 0>              \
-    GridView<A_> operator OP(GridView<A_> lhs, GridView<B_> rhs) {                                           \
-        internal::BinaryGridAssignOp(lhs, GridView<const std::remove_const_t<B_>>(rhs),                      \
+    GridView<A_, ATraits_> operator OP(GridView<A_, ATraits_> lhs, GridView<B_, BTraits_> rhs) {             \
+        internal::BinaryGridAssignOp(lhs, GridView<const std::remove_const_t<B_>, BTraits_>(rhs),            \
                                      [](auto &a, const auto &b) { a OP b; });                                \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    Grid<A_> &operator OP(Grid<A_> &lhs, const S_ &scalar) {                                                 \
+    Grid<A_, ATraits_> &operator OP(Grid<A_, ATraits_> &lhs, const S_ &scalar) {                             \
         internal::ScalarGridAssignOp(lhs.GetView(), scalar,                                                  \
                                      [](auto &a, const auto &s) { a OP s; });                                \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    GridView<A_> operator OP(GridView<A_> lhs, const S_ &scalar) {                                           \
+    GridView<A_, ATraits_> operator OP(GridView<A_, ATraits_> lhs, const S_ &scalar) {                       \
         internal::ScalarGridAssignOp(lhs, scalar,                                                            \
                                      [](auto &a, const auto &s) { a OP s; });                                \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    GridSelection<A_> &operator OP(GridSelection<A_> &lhs, const S_ &scalar) {                               \
+    GridSelection<A_, ATraits_> &operator OP(GridSelection<A_, ATraits_> &lhs, const S_ &scalar) {           \
         for(auto &cell : lhs) { cell OP scalar; }                                                            \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    void operator OP(GridSelection<A_> &&lhs, const S_ &scalar) {                                            \
+    void operator OP(GridSelection<A_, ATraits_> &&lhs, const S_ &scalar) {                                  \
         for(auto &cell : lhs) { cell OP scalar; }                                                            \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    RowSelection<A_> &operator OP(RowSelection<A_> &lhs, const S_ &scalar) {                                 \
+    RowSelection<A_, ATraits_> &operator OP(RowSelection<A_, ATraits_> &lhs, const S_ &scalar) {             \
         for(auto row : lhs) {                                                                                \
             internal::ScalarGridAssignOp(row, scalar, [](auto &a, const auto &s) { a OP s; });               \
         }                                                                                                    \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    void operator OP(RowSelection<A_> &&lhs, const S_ &scalar) {                                             \
+    void operator OP(RowSelection<A_, ATraits_> &&lhs, const S_ &scalar) {                                   \
         for(auto row : lhs) {                                                                                \
             internal::ScalarGridAssignOp(row, scalar, [](auto &a, const auto &s) { a OP s; });               \
         }                                                                                                    \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    ColumnSelection<A_> &operator OP(ColumnSelection<A_> &lhs, const S_ &scalar) {                           \
+    ColumnSelection<A_, ATraits_> &operator OP(ColumnSelection<A_, ATraits_> &lhs, const S_ &scalar) {       \
         for(auto col : lhs) {                                                                                \
             internal::ScalarGridAssignOp(col, scalar, [](auto &a, const auto &s) { a OP s; });               \
         }                                                                                                    \
         return lhs;                                                                                          \
     }                                                                                                        \
-    template<class A_, class S_,                                                                             \
+    template<class A_, class ATraits_, class S_,                                                             \
              std::enable_if_t<!std::is_const_v<A_> &&                                                        \
                               !internal::IsGridLike<std::decay_t<S_>>::value &&                              \
                               internal::TRAIT<A_, S_>::value, int> = 0>                                      \
-    void operator OP(ColumnSelection<A_> &&lhs, const S_ &scalar) {                                          \
+    void operator OP(ColumnSelection<A_, ATraits_> &&lhs, const S_ &scalar) {                                \
         for(auto col : lhs) {                                                                                \
             internal::ScalarGridAssignOp(col, scalar, [](auto &a, const auto &s) { a OP s; });               \
         }                                                                                                    \
@@ -424,28 +436,28 @@ namespace Gorgon::Containers {
 #undef GORGON_GRID_DEFINE_ASSIGN_OP
 
     /// Unary plus applied element-wise to a GridView, returning a new Grid.
-    template<class A_, std::enable_if_t<internal::HasUnaryPlus<A_>::value, int> = 0>
-    auto operator+(GridView<A_> view) {
-        return internal::UnaryGridOp(GridView<const std::remove_const_t<A_>>(view),
+    template<class A_, class ATraits_, std::enable_if_t<internal::HasUnaryPlus<A_>::value, int> = 0>
+    auto operator+(GridView<A_, ATraits_> view) {
+        return internal::UnaryGridOp(GridView<const std::remove_const_t<A_>, ATraits_>(view),
                                      [](const auto &a) { return +a; });
     }
 
     /// Unary plus applied element-wise to a Grid, returning a new Grid.
-    template<class A_, std::enable_if_t<internal::HasUnaryPlus<A_>::value, int> = 0>
-    auto operator+(const Grid<A_> &grid) {
+    template<class A_, class ATraits_, std::enable_if_t<internal::HasUnaryPlus<A_>::value, int> = 0>
+    auto operator+(const Grid<A_, ATraits_> &grid) {
         return internal::UnaryGridOp(grid.GetView(), [](const auto &a) { return +a; });
     }
 
     /// Unary minus applied element-wise to a GridView, returning a new Grid.
-    template<class A_, std::enable_if_t<internal::HasUnaryMinus<A_>::value, int> = 0>
-    auto operator-(GridView<A_> view) {
-        return internal::UnaryGridOp(GridView<const std::remove_const_t<A_>>(view),
+    template<class A_, class ATraits_, std::enable_if_t<internal::HasUnaryMinus<A_>::value, int> = 0>
+    auto operator-(GridView<A_, ATraits_> view) {
+        return internal::UnaryGridOp(GridView<const std::remove_const_t<A_>, ATraits_>(view),
                                      [](const auto &a) { return -a; });
     }
 
     /// Unary minus applied element-wise to a Grid, returning a new Grid.
-    template<class A_, std::enable_if_t<internal::HasUnaryMinus<A_>::value, int> = 0>
-    auto operator-(const Grid<A_> &grid) {
+    template<class A_, class ATraits_, std::enable_if_t<internal::HasUnaryMinus<A_>::value, int> = 0>
+    auto operator-(const Grid<A_, ATraits_> &grid) {
         return internal::UnaryGridOp(grid.GetView(), [](const auto &a) { return -a; });
     }
 
