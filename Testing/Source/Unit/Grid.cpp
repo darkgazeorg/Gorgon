@@ -1942,20 +1942,20 @@ TEST_CASE("Grid algorithms: ForEach, FindRows/FindColumns, RandomFill, Shuffle",
             {0, 0, 0}
         };
 
-        REQUIRE(g.FindRows(1, MatchMode::All) == std::vector<int>{0});
-        REQUIRE(g.FindRows(1, MatchMode::Any) == std::vector<int>{0, 2});
-        REQUIRE(g.FindRows(1, MatchMode::None) == std::vector<int>{1, 3});
-        REQUIRE(g.FindRows([](int v) { return v == 0; }, MatchMode::All) == std::vector<int>{3});
+        REQUIRE(g.FindRows(1, MatchMode::All).GetIndices() == std::vector<int>{0});
+        REQUIRE(g.FindRows(1, MatchMode::Any).GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(g.FindRows(1, MatchMode::None).GetIndices() == std::vector<int>{1, 3});
+        REQUIRE(g.FindRows([](int v) { return v == 0; }, MatchMode::All).GetIndices() == std::vector<int>{3});
         REQUIRE(g.FindRows([](GridView<const int> row) {
             int s = 0;
             for(int v : row) s += v;
             return s >= 2;
-        }) == std::vector<int>{0, 1, 2});
+        }).GetIndices() == std::vector<int>{0, 1, 2});
 
-        REQUIRE(g.FindColumns(0, MatchMode::Any) == std::vector<int>{0, 1, 2});
-        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::Any) == std::vector<int>{1});
-        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::None) == std::vector<int>{0, 2});
-        REQUIRE(g.FindColumns([](GridView<const int> col) { return col(0, 0) == 1 && col(0, 2) == 1; }) == std::vector<int>{0, 2});
+        REQUIRE(g.FindColumns(0, MatchMode::Any).GetIndices() == std::vector<int>{0, 1, 2});
+        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::Any).GetIndices() == std::vector<int>{1});
+        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::None).GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(g.FindColumns([](GridView<const int> col) { return col(0, 0) == 1 && col(0, 2) == 1; }).GetIndices() == std::vector<int>{0, 2});
     }
 
     SECTION("RandomFill (generator, int, Byte, float, choices, GridSelection)") {
@@ -2200,7 +2200,7 @@ TEST_CASE("Grid Shift, Rotate, and RemoveWithShift", "[Grid][GridView][GridAlgor
         };
 
         auto fullRows = board.FindRows([](int v) { return v != 0; }, MatchMode::All);
-        REQUIRE(fullRows == std::vector<int>{1, 3});
+        REQUIRE(fullRows.GetIndices() == std::vector<int>{1, 3});
         board.RemoveRowsWithShift(fullRows, ShiftDirection::Down, 0);
         REQUIRE(board == Grid<int>{
             {0, 0, 0},
@@ -2477,5 +2477,159 @@ TEST_CASE("Grid::TransposedView and cross-type operations", "[Grid][GridView]") 
         REQUIRE(explicitTiles.GetSize() == Size(2, 2));
         REQUIRE(explicitTiles(0, 0) == TestTile{2, 0, 0});
         REQUIRE(explicitTiles(1, 1) == TestTile{6, 1, 1});
+    }
+}
+
+TEST_CASE("RowSelection and ColumnSelection", "[Grid][GridSelection][GridAlgorithms]") {
+    using RowSelIt = RowSelection<int>::Iterator;
+    using ColSelIt = ColumnSelection<int>::Iterator;
+    static_assert(std::is_same_v<std::iterator_traits<RowSelIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ColSelIt>::iterator_category, std::random_access_iterator_tag>);
+
+    SECTION("RowSelection Tetris workflow: FindRows, GetTotalSize, Fill, RemoveRowsWithShift") {
+        Grid<int> board = {
+            {0, 1, 0},
+            {9, 9, 9},
+            {2, 0, 3},
+            {8, 8, 8}
+        };
+
+        auto found = board.FindRows([](int v) { return v != 0; }, MatchMode::All);
+        REQUIRE(found.GetCount() == 2);
+        REQUIRE(found.GetTotalSize() == 6);
+        REQUIRE(found.Contains(1));
+        REQUIRE(found.Contains(3));
+        REQUIRE_FALSE(found.Contains(2));
+
+        size_t score = 0;
+        score += found.GetTotalSize();
+        found.Fill(0);
+        REQUIRE(score == 6);
+        REQUIRE(board(1, 1) == 0);
+        REQUIRE(board(2, 3) == 0);
+        REQUIRE(board(0, 2) == 2);
+
+        board.RemoveRowsWithShift(found, ShiftDirection::Down, -1);
+        REQUIRE(board == Grid<int>{
+            {-1, -1, -1},
+            {-1, -1, -1},
+            {0, 1, 0},
+            {2, 0, 3}
+        });
+    }
+
+    SECTION("RowSelection iteration, ForEach, RandomFill, Shuffle, set ops, Translate, and GridSelection conversion") {
+        Grid<int> g = {
+            {10, 11, 12},
+            {20, 21, 22},
+            {30, 31, 32},
+            {40, 41, 42}
+        };
+
+        RowSelection<int> rA(g.GetView(), {0, 2});
+        RowSelection<const int> rB(g.GetView(), {2, 3});
+
+        // Iteration and origin preservation
+        std::vector<int> firstCells;
+        for(auto row : rA) {
+            firstCells.push_back(row(0, 0));
+        }
+        REQUIRE(firstCells == std::vector<int>{10, 30});
+        REQUIRE(rA[1].GetOrigin() == Point(0, 2));
+
+        // Convert to GridSelection (explicit and implicit)
+        GridSelection<int> gs = rA;
+        REQUIRE(gs.GetSize() == 6);
+        REQUIRE(gs.Contains(2, 0));
+        REQUIRE(gs.Contains(1, 2));
+        REQUIRE_FALSE(gs.Contains(0, 1));
+        GridSelection<const int> cgs = rB.ToSelection();
+        REQUIRE(cgs.GetSize() == 6);
+
+        // Set ops
+        auto rU = rA | rB;
+        static_assert(std::is_same_v<decltype(rU), RowSelection<const int>>);
+        REQUIRE(rU.GetIndices() == std::vector<int>{0, 2, 3});
+        REQUIRE((rA & rB).GetIndices() == std::vector<int>{2});
+        REQUIRE((rA - rB).GetIndices() == std::vector<int>{0});
+
+        // Translate with clipping
+        RowSelection<int> rCopy = rA;
+        Translate(rCopy, 2); // {0, 2} -> {2, 4 (clipped)}
+        REQUIRE(rCopy.GetIndices() == std::vector<int>{2});
+
+        // ForEach, RandomFill, Shuffle
+        int sum = 0;
+        rA.ForEach([&](int v) { sum += v; });
+        REQUIRE(sum == (10 + 11 + 12 + 30 + 31 + 32));
+
+        std::mt19937 rng(99);
+        rA.Shuffle(rng);
+        REQUIRE((g(0, 0) == 10 || g(0, 0) == 30));
+        REQUIRE(g(0, 1) == 20); // unselected row untouched
+
+        rA.RandomFill({7, 8}, rng);
+        for(auto row : rA) {
+            for(int v : row) {
+                REQUIRE((v == 7 || v == 8));
+            }
+        }
+        REQUIRE(g(0, 1) == 20);
+    }
+
+    SECTION("ColumnSelection ops, RemoveColumnsWithShift, RemoveWithShift, and GridSelection conversion") {
+        Grid<int> g = {
+            {1, 2, 3, 4},
+            {5, 6, 7, 8},
+            {9, 10, 11, 12}
+        };
+
+        auto cols = g.FindColumns([](GridView<const int> c) { return c(0, 0) % 2 == 0; }); // cols 1, 3
+        REQUIRE(cols.GetIndices() == std::vector<int>{1, 3});
+        REQUIRE(cols.GetCount() == 2);
+        REQUIRE(cols.GetTotalSize() == 6);
+        REQUIRE(cols[0].GetOrigin() == Point(1, 0));
+
+        // Conversion to GridSelection
+        auto gs = cols.ToGridSelection();
+        REQUIRE(gs.GetSize() == 6);
+        REQUIRE(gs.Contains(1, 2));
+        REQUIRE(gs.Contains(3, 0));
+        REQUIRE_FALSE(gs.Contains(0, 0));
+
+        // Set ops and Translate
+        ColumnSelection<int> cOther(g.GetView(), {0, 1});
+        REQUIRE(Union(cols, cOther).GetIndices() == std::vector<int>{1, 3, 0});
+        REQUIRE(Intersect(cols, cOther).GetIndices() == std::vector<int>{1});
+        REQUIRE(Difference(cols, cOther).GetIndices() == std::vector<int>{3});
+        Translate(cOther, -1); // {0, 1} -> {-1 (clipped), 0}
+        REQUIRE(cOther.GetIndices() == std::vector<int>{0});
+
+        // Fill & RemoveColumnsWithShift
+        cols.Fill(0);
+        REQUIRE(g(1, 1) == 0);
+        REQUIRE(g(3, 2) == 0);
+        REQUIRE(g(0, 0) == 1);
+
+        g.RemoveColumnsWithShift(cols, ShiftDirection::Left, -1);
+        REQUIRE(g == Grid<int>{
+            {1, 3, -1, -1},
+            {5, 7, -1, -1},
+            {9, 11, -1, -1}
+        });
+
+        // RemoveWithShift accepting RowSelection directly
+        Grid<int> r = {
+            {1, 2},
+            {9, 9},
+            {3, 4}
+        };
+        auto matchRows = r.FindRows(9, MatchMode::All);
+        REQUIRE(r.RemoveWithShift(matchRows, ShiftDirection::Down, 0) == 2);
+        REQUIRE(r == Grid<int>{
+            {0, 0},
+            {1, 2},
+            {3, 4}
+        });
     }
 }

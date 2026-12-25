@@ -1150,13 +1150,21 @@ namespace Gorgon::Containers {
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle();
 
-        /// Returns indices of all rows matching the given view predicate, cell predicate, or value.
+        /// Returns a RowSelection containing all rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        std::vector<int> FindRows(Args_ &&...args) const;
+        RowSelection<T_> FindRows(Args_ &&...args);
 
-        /// Returns indices of all columns matching the given view predicate, cell predicate, or value.
+        /// Returns a const RowSelection containing all rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        std::vector<int> FindColumns(Args_ &&...args) const;
+        RowSelection<const T_> FindRows(Args_ &&...args) const;
+
+        /// Returns a ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        ColumnSelection<T_> FindColumns(Args_ &&...args);
+
+        /// Returns a const ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        ColumnSelection<const T_> FindColumns(Args_ &&...args) const;
 
         /// Fills this view randomly using a generator, range, or choice vector.
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -1224,6 +1232,13 @@ namespace Gorgon::Containers {
         void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift = ShiftDirection::Down,
                                  const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
 
+        /// Removes all rows referenced by selection and shifts remaining rows (Up or Down).
+        template<class O_, class U_ = T_,
+                 std::enable_if_t<!std::is_const_v<U_> &&
+                                  std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>>, int> = 0>
+        void RemoveRowsWithShift(const RowSelection<O_> &selection, ShiftDirection shift = ShiftDirection::Down,
+                                 const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
         /// Removes a single column and shifts remaining columns in the given direction (Left or Right).
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RemoveColumnWithShift(int column, ShiftDirection shift = ShiftDirection::Left,
@@ -1232,6 +1247,13 @@ namespace Gorgon::Containers {
         /// Removes multiple columns in a single pass and shifts remaining columns (Left or Right).
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift = ShiftDirection::Left,
+                                    const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
+
+        /// Removes all columns referenced by selection and shifts remaining columns (Left or Right).
+        template<class O_, class U_ = T_,
+                 std::enable_if_t<!std::is_const_v<U_> &&
+                                  std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>>, int> = 0>
+        void RemoveColumnsWithShift(const ColumnSelection<O_> &selection, ShiftDirection shift = ShiftDirection::Left,
                                     const std::remove_const_t<U_> &fillValue = std::remove_const_t<U_>{});
 
         /// Removes cells matching a selection, predicate, or value and shifts remaining cells.
@@ -1283,6 +1305,106 @@ namespace Gorgon::Containers {
                 points.Push({x, y});
             }
         }
+    }
+
+    template<class ElemT_>
+    struct RowSelectionIterator<ElemT_>::ArrowProxy {
+        GridView<ElemT_> view;
+        const GridView<ElemT_> *operator->() const { return &view; }
+        GridView<ElemT_> *operator->() { return &view; }
+    };
+
+    template<class ElemT_>
+    GridView<ElemT_> RowSelectionIterator<ElemT_>::operator*() const {
+        ASSERT(cursor < count, "Row selection iterator out of bounds");
+        const int r = indices[cursor];
+        ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
+        return GridView<ElemT_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+    }
+
+    template<class ElemT_>
+    typename RowSelectionIterator<ElemT_>::ArrowProxy RowSelectionIterator<ElemT_>::operator->() const {
+        return {operator*()};
+    }
+
+    template<class ElemT_>
+    GridView<ElemT_> RowSelectionIterator<ElemT_>::operator[](difference_type n) const {
+        return *(*this + n);
+    }
+
+    template<class ElemT_>
+    struct ColumnSelectionIterator<ElemT_>::ArrowProxy {
+        GridView<ElemT_> view;
+        const GridView<ElemT_> *operator->() const { return &view; }
+        GridView<ElemT_> *operator->() { return &view; }
+    };
+
+    template<class ElemT_>
+    GridView<ElemT_> ColumnSelectionIterator<ElemT_>::operator*() const {
+        ASSERT(cursor < count, "Column selection iterator out of bounds");
+        const int c = indices[cursor];
+        ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
+        return GridView<ElemT_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+    }
+
+    template<class ElemT_>
+    typename ColumnSelectionIterator<ElemT_>::ArrowProxy ColumnSelectionIterator<ElemT_>::operator->() const {
+        return {operator*()};
+    }
+
+    template<class ElemT_>
+    GridView<ElemT_> ColumnSelectionIterator<ElemT_>::operator[](difference_type n) const {
+        return *(*this + n);
+    }
+
+    template<class T_>
+    RowSelection<T_>::RowSelection(const GridView<T_> &view, std::vector<int> indices) :
+        data(const_cast<T_ *>(view.GetData())),
+        size(view.GetSize()),
+        stride(view.GetStride()),
+        origin(view.GetOrigin()),
+        indices(std::move(indices))
+    { }
+
+    template<class T_>
+    GridView<T_> RowSelection<T_>::operator[](size_t pos) {
+        ASSERT(pos < indices.size(), "Row selection index out of bounds");
+        const int r = indices[pos];
+        ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
+        return GridView<T_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+    }
+
+    template<class T_>
+    GridView<const T_> RowSelection<T_>::operator[](size_t pos) const {
+        ASSERT(pos < indices.size(), "Row selection index out of bounds");
+        const int r = indices[pos];
+        ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
+        return GridView<const T_>(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+    }
+
+    template<class T_>
+    ColumnSelection<T_>::ColumnSelection(const GridView<T_> &view, std::vector<int> indices) :
+        data(const_cast<T_ *>(view.GetData())),
+        size(view.GetSize()),
+        stride(view.GetStride()),
+        origin(view.GetOrigin()),
+        indices(std::move(indices))
+    { }
+
+    template<class T_>
+    GridView<T_> ColumnSelection<T_>::operator[](size_t pos) {
+        ASSERT(pos < indices.size(), "Column selection index out of bounds");
+        const int c = indices[pos];
+        ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
+        return GridView<T_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+    }
+
+    template<class T_>
+    GridView<const T_> ColumnSelection<T_>::operator[](size_t pos) const {
+        ASSERT(pos < indices.size(), "Column selection index out of bounds");
+        const int c = indices[pos];
+        ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
+        return GridView<const T_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
     }
 
     /// Returns a GridView translated by (x, y) cells using its stride and updating its origin.

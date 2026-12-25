@@ -679,6 +679,756 @@ namespace Gorgon::Containers {
         Translate(selection, offset.X, offset.Y);
     }
 
+    // =========================================================================
+    // RowSelection / ColumnSelection
+    // =========================================================================
+
+    /**
+     * Random access iterator over the rows selected by a RowSelection.
+     * Dereferencing returns a lightweight GridView representing one row by value.
+     */
+    template<class ElemT_>
+    class RowSelectionIterator {
+        template<class> friend class RowSelectionIterator;
+    public:
+        struct ArrowProxy;
+
+        using iterator_category = std::random_access_iterator_tag;
+        using value_type        = GridView<ElemT_>;
+        using difference_type   = std::ptrdiff_t;
+        using pointer           = ArrowProxy;
+        using reference         = GridView<ElemT_>;
+
+        /// Default constructor.
+        RowSelectionIterator() = default;
+
+        /// Constructs a RowSelectionIterator targeting the given buffer, geometry, index array, and cursor.
+        RowSelectionIterator(ElemT_ *data, Geometry::Size size, Geometry::Size stride, Geometry::Point origin,
+                             const int *indices, size_t cursor, size_t count) :
+            data(data), size(size), stride(stride), origin(origin), indices(indices), cursor(cursor), count(count)
+        { }
+
+        /// Allows converting a mutable RowSelectionIterator to a const RowSelectionIterator.
+        template<class U_ = ElemT_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        operator RowSelectionIterator<const U_>() const {
+            return RowSelectionIterator<const U_>(data, size, stride, origin, indices, cursor, count);
+        }
+
+        /// Returns a GridView representing the currently selected row by value.
+        GridView<ElemT_> operator*() const;
+
+        /// Returns a proxy allowing member access on the current row GridView.
+        ArrowProxy operator->() const;
+
+        /// Returns a GridView for the selected row at offset n.
+        GridView<ElemT_> operator[](difference_type n) const;
+
+        /// Returns the row index in the underlying grid.
+        int GetRow() const {
+            ASSERT(cursor < count, "Row selection iterator out of bounds");
+            return indices[cursor];
+        }
+
+        /// Returns the row index in the underlying grid.
+        int GetIndex() const {
+            return GetRow();
+        }
+
+        RowSelectionIterator &operator++() { ++cursor; return *this; }
+        RowSelectionIterator operator++(int) { RowSelectionIterator tmp = *this; ++(*this); return tmp; }
+        RowSelectionIterator &operator--() { --cursor; return *this; }
+        RowSelectionIterator operator--(int) { RowSelectionIterator tmp = *this; --(*this); return tmp; }
+        RowSelectionIterator &operator+=(difference_type n) { cursor = size_t(difference_type(cursor) + n); return *this; }
+        RowSelectionIterator &operator-=(difference_type n) { cursor = size_t(difference_type(cursor) - n); return *this; }
+        RowSelectionIterator operator+(difference_type n) const { RowSelectionIterator tmp = *this; tmp += n; return tmp; }
+        friend RowSelectionIterator operator+(difference_type n, const RowSelectionIterator &it) { return it + n; }
+        RowSelectionIterator operator-(difference_type n) const { RowSelectionIterator tmp = *this; tmp -= n; return tmp; }
+        difference_type operator-(const RowSelectionIterator &other) const { return difference_type(cursor) - difference_type(other.cursor); }
+        bool operator==(const RowSelectionIterator &other) const { return indices == other.indices && cursor == other.cursor; }
+        bool operator!=(const RowSelectionIterator &other) const { return !(*this == other); }
+        bool operator<(const RowSelectionIterator &other) const { return cursor < other.cursor; }
+        bool operator<=(const RowSelectionIterator &other) const { return cursor <= other.cursor; }
+        bool operator>(const RowSelectionIterator &other) const { return cursor > other.cursor; }
+        bool operator>=(const RowSelectionIterator &other) const { return cursor >= other.cursor; }
+
+    private:
+        ElemT_ *data = nullptr;
+        Geometry::Size size = {0, 0};
+        Geometry::Size stride = {0, 0};
+        Geometry::Point origin = {0, 0};
+        const int *indices = nullptr;
+        size_t cursor = 0;
+        size_t count = 0;
+    };
+
+    /**
+     * Random access iterator over the columns selected by a ColumnSelection.
+     * Dereferencing returns a lightweight GridView representing one column by value.
+     */
+    template<class ElemT_>
+    class ColumnSelectionIterator {
+        template<class> friend class ColumnSelectionIterator;
+    public:
+        struct ArrowProxy;
+
+        using iterator_category = std::random_access_iterator_tag;
+        using value_type        = GridView<ElemT_>;
+        using difference_type   = std::ptrdiff_t;
+        using pointer           = ArrowProxy;
+        using reference         = GridView<ElemT_>;
+
+        /// Default constructor.
+        ColumnSelectionIterator() = default;
+
+        /// Constructs a ColumnSelectionIterator targeting the given buffer, geometry, index array, and cursor.
+        ColumnSelectionIterator(ElemT_ *data, Geometry::Size size, Geometry::Size stride, Geometry::Point origin,
+                                const int *indices, size_t cursor, size_t count) :
+            data(data), size(size), stride(stride), origin(origin), indices(indices), cursor(cursor), count(count)
+        { }
+
+        /// Allows converting a mutable ColumnSelectionIterator to a const ColumnSelectionIterator.
+        template<class U_ = ElemT_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        operator ColumnSelectionIterator<const U_>() const {
+            return ColumnSelectionIterator<const U_>(data, size, stride, origin, indices, cursor, count);
+        }
+
+        /// Returns a GridView representing the currently selected column by value.
+        GridView<ElemT_> operator*() const;
+
+        /// Returns a proxy allowing member access on the current column GridView.
+        ArrowProxy operator->() const;
+
+        /// Returns a GridView for the selected column at offset n.
+        GridView<ElemT_> operator[](difference_type n) const;
+
+        /// Returns the column index in the underlying grid.
+        int GetColumn() const {
+            ASSERT(cursor < count, "Column selection iterator out of bounds");
+            return indices[cursor];
+        }
+
+        /// Returns the column index in the underlying grid.
+        int GetIndex() const {
+            return GetColumn();
+        }
+
+        ColumnSelectionIterator &operator++() { ++cursor; return *this; }
+        ColumnSelectionIterator operator++(int) { ColumnSelectionIterator tmp = *this; ++(*this); return tmp; }
+        ColumnSelectionIterator &operator--() { --cursor; return *this; }
+        ColumnSelectionIterator operator--(int) { ColumnSelectionIterator tmp = *this; --(*this); return tmp; }
+        ColumnSelectionIterator &operator+=(difference_type n) { cursor = size_t(difference_type(cursor) + n); return *this; }
+        ColumnSelectionIterator &operator-=(difference_type n) { cursor = size_t(difference_type(cursor) - n); return *this; }
+        ColumnSelectionIterator operator+(difference_type n) const { ColumnSelectionIterator tmp = *this; tmp += n; return tmp; }
+        friend ColumnSelectionIterator operator+(difference_type n, const ColumnSelectionIterator &it) { return it + n; }
+        ColumnSelectionIterator operator-(difference_type n) const { ColumnSelectionIterator tmp = *this; tmp -= n; return tmp; }
+        difference_type operator-(const ColumnSelectionIterator &other) const { return difference_type(cursor) - difference_type(other.cursor); }
+        bool operator==(const ColumnSelectionIterator &other) const { return indices == other.indices && cursor == other.cursor; }
+        bool operator!=(const ColumnSelectionIterator &other) const { return !(*this == other); }
+        bool operator<(const ColumnSelectionIterator &other) const { return cursor < other.cursor; }
+        bool operator<=(const ColumnSelectionIterator &other) const { return cursor <= other.cursor; }
+        bool operator>(const ColumnSelectionIterator &other) const { return cursor > other.cursor; }
+        bool operator>=(const ColumnSelectionIterator &other) const { return cursor >= other.cursor; }
+
+    private:
+        ElemT_ *data = nullptr;
+        Geometry::Size size = {0, 0};
+        Geometry::Size stride = {0, 0};
+        Geometry::Point origin = {0, 0};
+        const int *indices = nullptr;
+        size_t cursor = 0;
+        size_t count = 0;
+    };
+
+    /**
+     * RowSelection is a non-owning view over an ordered list of row indices inside a Grid or GridView.
+     * Supports iteration over row views, Fill, ForEach, RandomFill, Shuffle, set operations,
+     * removal via RemoveRowsWithShift/RemoveWithShift, and conversion to GridSelection.
+     */
+    template<class T_>
+    class RowSelection {
+        template<class> friend class RowSelection;
+        template<class> friend class GridView;
+    public:
+        using ValueType = T_;
+        using RawType = std::remove_const_t<T_>;
+        using Iterator = RowSelectionIterator<T_>;
+        using ConstIterator = RowSelectionIterator<const T_>;
+
+        /// Default constructor.
+        RowSelection() = default;
+
+        /// Constructs a RowSelection from raw grid metadata and selected row indices.
+        RowSelection(T_ *data, Geometry::Size size, Geometry::Size stride, Geometry::Point origin,
+                     std::vector<int> indices = {}) :
+            data(data), size(size), stride(stride), origin(origin), indices(std::move(indices))
+        { }
+
+        /// Constructs a RowSelection from raw grid metadata assuming origin {0, 0}.
+        RowSelection(T_ *data, Geometry::Size size, Geometry::Size stride, std::vector<int> indices = {}) :
+            data(data), size(size), stride(stride), origin{0, 0}, indices(std::move(indices))
+        { }
+
+        /// Constructs a RowSelection targeting the specified row indices within view.
+        RowSelection(const GridView<T_> &view, std::vector<int> indices);
+
+        RowSelection(const RowSelection &) = default;
+        RowSelection(RowSelection &&) noexcept = default;
+        RowSelection &operator=(const RowSelection &) = default;
+        RowSelection &operator=(RowSelection &&) noexcept = default;
+
+        /// Returns a duplicate of this RowSelection referencing the same backing grid.
+        RowSelection Duplicate() const {
+            return *this;
+        }
+
+        /// Allows converting a mutable RowSelection to a const RowSelection.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        operator RowSelection<const U_>() const {
+            return RowSelection<const U_>(data, size, stride, origin, indices);
+        }
+
+        /// Swaps the selected row lists of two RowSelections.
+        void Swap(RowSelection &other) noexcept {
+            using std::swap;
+            swap(data, other.data);
+            swap(size, other.size);
+            swap(stride, other.stride);
+            swap(origin, other.origin);
+            swap(indices, other.indices);
+        }
+
+        /// Returns the number of selected rows.
+        size_t GetCount() const { return indices.size(); }
+
+        /// Returns the number of selected rows.
+        size_t GetSize() const { return indices.size(); }
+
+        /// Returns the total number of cells covered by the selected rows.
+        size_t GetTotalSize() const { return indices.size() * size_t(size.Width); }
+
+        /// Returns true if no rows are selected.
+        bool IsEmpty() const { return indices.empty(); }
+
+        /// Returns the dimensions of the referenced view/grid.
+        Geometry::Size GetGridSize() const { return size; }
+
+        /// Returns the stride of the referenced view/grid.
+        Geometry::Size GetStride() const { return stride; }
+
+        /// Returns the origin of the referenced view/grid within its parent grid.
+        Geometry::Point GetOrigin() const { return origin; }
+
+        /// Returns the underlying raw data pointer.
+        T_ *GetData() { return data; }
+
+        /// Returns a const pointer to the underlying raw data.
+        const T_ *GetData() const { return data; }
+
+        /// Returns a mutable reference to the selected row index list.
+        std::vector<int> &GetIndices() { return indices; }
+
+        /// Returns a const reference to the selected row index list.
+        const std::vector<int> &GetIndices() const { return indices; }
+
+        /// Returns the row index at the specified selection position.
+        int GetIndex(size_t pos) const {
+            ASSERT(pos < indices.size(), "Row selection index out of bounds");
+            return indices[pos];
+        }
+
+        /// Returns true if row index is in this selection.
+        bool Contains(int row) const {
+            return std::find(indices.begin(), indices.end(), row) != indices.end();
+        }
+
+        /// Returns a GridView representing the row at the specified selection position.
+        GridView<T_> operator[](size_t pos);
+
+        /// Returns a const GridView representing the row at the specified selection position.
+        GridView<const T_> operator[](size_t pos) const;
+
+        /// Fills every cell in all selected rows with value.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Fill(const std::remove_const_t<U_> &value) {
+            for(int r : indices) {
+                ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
+                T_ *rowPtr = data + std::ptrdiff_t(r) * stride.Height;
+                for(int x = 0; x < size.Width; ++x) {
+                    rowPtr[std::ptrdiff_t(x) * stride.Width] = value;
+                }
+            }
+        }
+
+        /// Calls fn for every cell in all selected rows. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn);
+
+        /// Calls fn for every cell in all selected rows of a const selection.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn) const;
+
+        /// Randomly shuffles the selected rows (swapping entire rows) using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle(URBG_ &&rng);
+
+        /// Randomly shuffles the selected rows using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle();
+
+        /// Fills cells in all selected rows randomly using a generator, range, or choice vector.
+        template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(Args_ &&...args);
+
+        /// Fills cells in all selected rows from an initializer list using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<RawType> choices, URBG_ &&rng);
+
+        /// Fills cells in all selected rows from an initializer list using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<RawType> choices);
+
+        /// Expands this RowSelection into a GridSelection containing all cells of the selected rows.
+        GridSelection<T_> ToGridSelection() {
+            std::vector<Geometry::Point> pts;
+            pts.reserve(GetTotalSize());
+            for(int r : indices) {
+                ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
+                for(int x = 0; x < size.Width; ++x) {
+                    pts.push_back({x, r});
+                }
+            }
+            return GridSelection<T_>(data, size, stride, std::move(pts));
+        }
+
+        /// Expands this const RowSelection into a const GridSelection containing all cells of the selected rows.
+        GridSelection<const T_> ToGridSelection() const {
+            std::vector<Geometry::Point> pts;
+            pts.reserve(GetTotalSize());
+            for(int r : indices) {
+                ASSERT(r >= 0 && r < size.Height, "Selected row out of grid bounds");
+                for(int x = 0; x < size.Width; ++x) {
+                    pts.push_back({x, r});
+                }
+            }
+            return GridSelection<const T_>(data, size, stride, std::move(pts));
+        }
+
+        /// Alias for ToGridSelection().
+        GridSelection<T_> ToSelection() { return ToGridSelection(); }
+
+        /// Alias for ToGridSelection() const.
+        GridSelection<const T_> ToSelection() const { return ToGridSelection(); }
+
+        /// Implicitly converts this RowSelection to a GridSelection.
+        operator GridSelection<T_>() { return ToGridSelection(); }
+
+        /// Implicitly converts this RowSelection to a const GridSelection.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        operator GridSelection<const U_>() const { return ToGridSelection(); }
+
+        /// Implicitly converts a const RowSelection<const T_> to GridSelection<const T_>.
+        template<class U_ = T_, std::enable_if_t<std::is_const_v<U_>, int> = 0>
+        operator GridSelection<U_>() const { return ToGridSelection(); }
+
+        Iterator begin() { return Iterator(data, size, stride, origin, indices.data(), 0, indices.size()); }
+        ConstIterator begin() const { return ConstIterator(data, size, stride, origin, indices.data(), 0, indices.size()); }
+        Iterator end() { return Iterator(data, size, stride, origin, indices.data(), indices.size(), indices.size()); }
+        ConstIterator end() const { return ConstIterator(data, size, stride, origin, indices.data(), indices.size(), indices.size()); }
+
+    private:
+        T_ *data = nullptr;
+        Geometry::Size size = {0, 0};
+        Geometry::Size stride = {0, 0};
+        Geometry::Point origin = {0, 0};
+        std::vector<int> indices;
+    };
+
+    /**
+     * ColumnSelection is a non-owning view over an ordered list of column indices inside a Grid or GridView.
+     * Supports iteration over column views, Fill, ForEach, RandomFill, Shuffle, set operations,
+     * removal via RemoveColumnsWithShift/RemoveWithShift, and conversion to GridSelection.
+     */
+    template<class T_>
+    class ColumnSelection {
+        template<class> friend class ColumnSelection;
+        template<class> friend class GridView;
+    public:
+        using ValueType = T_;
+        using RawType = std::remove_const_t<T_>;
+        using Iterator = ColumnSelectionIterator<T_>;
+        using ConstIterator = ColumnSelectionIterator<const T_>;
+
+        /// Default constructor.
+        ColumnSelection() = default;
+
+        /// Constructs a ColumnSelection from raw grid metadata and selected column indices.
+        ColumnSelection(T_ *data, Geometry::Size size, Geometry::Size stride, Geometry::Point origin,
+                        std::vector<int> indices = {}) :
+            data(data), size(size), stride(stride), origin(origin), indices(std::move(indices))
+        { }
+
+        /// Constructs a ColumnSelection from raw grid metadata assuming origin {0, 0}.
+        ColumnSelection(T_ *data, Geometry::Size size, Geometry::Size stride, std::vector<int> indices = {}) :
+            data(data), size(size), stride(stride), origin{0, 0}, indices(std::move(indices))
+        { }
+
+        /// Constructs a ColumnSelection targeting the specified column indices within view.
+        ColumnSelection(const GridView<T_> &view, std::vector<int> indices);
+
+        ColumnSelection(const ColumnSelection &) = default;
+        ColumnSelection(ColumnSelection &&) noexcept = default;
+        ColumnSelection &operator=(const ColumnSelection &) = default;
+        ColumnSelection &operator=(ColumnSelection &&) noexcept = default;
+
+        /// Returns a duplicate of this ColumnSelection referencing the same backing grid.
+        ColumnSelection Duplicate() const {
+            return *this;
+        }
+
+        /// Allows converting a mutable ColumnSelection to a const ColumnSelection.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        operator ColumnSelection<const U_>() const {
+            return ColumnSelection<const U_>(data, size, stride, origin, indices);
+        }
+
+        /// Swaps the selected column lists of two ColumnSelections.
+        void Swap(ColumnSelection &other) noexcept {
+            using std::swap;
+            swap(data, other.data);
+            swap(size, other.size);
+            swap(stride, other.stride);
+            swap(origin, other.origin);
+            swap(indices, other.indices);
+        }
+
+        /// Returns the number of selected columns.
+        size_t GetCount() const { return indices.size(); }
+
+        /// Returns the number of selected columns.
+        size_t GetSize() const { return indices.size(); }
+
+        /// Returns the total number of cells covered by the selected columns.
+        size_t GetTotalSize() const { return indices.size() * size_t(size.Height); }
+
+        /// Returns true if no columns are selected.
+        bool IsEmpty() const { return indices.empty(); }
+
+        /// Returns the dimensions of the referenced view/grid.
+        Geometry::Size GetGridSize() const { return size; }
+
+        /// Returns the stride of the referenced view/grid.
+        Geometry::Size GetStride() const { return stride; }
+
+        /// Returns the origin of the referenced view/grid within its parent grid.
+        Geometry::Point GetOrigin() const { return origin; }
+
+        /// Returns the underlying raw data pointer.
+        T_ *GetData() { return data; }
+
+        /// Returns a const pointer to the underlying raw data.
+        const T_ *GetData() const { return data; }
+
+        /// Returns a mutable reference to the selected column index list.
+        std::vector<int> &GetIndices() { return indices; }
+
+        /// Returns a const reference to the selected column index list.
+        const std::vector<int> &GetIndices() const { return indices; }
+
+        /// Returns the column index at the specified selection position.
+        int GetIndex(size_t pos) const {
+            ASSERT(pos < indices.size(), "Column selection index out of bounds");
+            return indices[pos];
+        }
+
+        /// Returns true if column index is in this selection.
+        bool Contains(int column) const {
+            return std::find(indices.begin(), indices.end(), column) != indices.end();
+        }
+
+        /// Returns a GridView representing the column at the specified selection position.
+        GridView<T_> operator[](size_t pos);
+
+        /// Returns a const GridView representing the column at the specified selection position.
+        GridView<const T_> operator[](size_t pos) const;
+
+        /// Fills every cell in all selected columns with value.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Fill(const std::remove_const_t<U_> &value) {
+            for(int c : indices) {
+                ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
+                T_ *colPtr = data + std::ptrdiff_t(c) * stride.Width;
+                for(int y = 0; y < size.Height; ++y) {
+                    colPtr[std::ptrdiff_t(y) * stride.Height] = value;
+                }
+            }
+        }
+
+        /// Calls fn for every cell in all selected columns. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn);
+
+        /// Calls fn for every cell in all selected columns of a const selection.
+        template<class Fn_>
+        void ForEach(Fn_ &&fn) const;
+
+        /// Randomly shuffles the selected columns (swapping entire columns) using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle(URBG_ &&rng);
+
+        /// Randomly shuffles the selected columns using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void Shuffle();
+
+        /// Fills cells in all selected columns randomly using a generator, range, or choice vector.
+        template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(Args_ &&...args);
+
+        /// Fills cells in all selected columns from an initializer list using the given RNG.
+        template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<RawType> choices, URBG_ &&rng);
+
+        /// Fills cells in all selected columns from an initializer list using the default RNG.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        void RandomFill(std::initializer_list<RawType> choices);
+
+        /// Expands this ColumnSelection into a GridSelection containing all cells of the selected columns.
+        GridSelection<T_> ToGridSelection() {
+            std::vector<Geometry::Point> pts;
+            pts.reserve(GetTotalSize());
+            for(int c : indices) {
+                ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
+                for(int y = 0; y < size.Height; ++y) {
+                    pts.push_back({c, y});
+                }
+            }
+            return GridSelection<T_>(data, size, stride, std::move(pts));
+        }
+
+        /// Expands this const ColumnSelection into a const GridSelection containing all cells of the selected columns.
+        GridSelection<const T_> ToGridSelection() const {
+            std::vector<Geometry::Point> pts;
+            pts.reserve(GetTotalSize());
+            for(int c : indices) {
+                ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
+                for(int y = 0; y < size.Height; ++y) {
+                    pts.push_back({c, y});
+                }
+            }
+            return GridSelection<const T_>(data, size, stride, std::move(pts));
+        }
+
+        /// Alias for ToGridSelection().
+        GridSelection<T_> ToSelection() { return ToGridSelection(); }
+
+        /// Alias for ToGridSelection() const.
+        GridSelection<const T_> ToSelection() const { return ToGridSelection(); }
+
+        /// Implicitly converts this ColumnSelection to a GridSelection.
+        operator GridSelection<T_>() { return ToGridSelection(); }
+
+        /// Implicitly converts this ColumnSelection to a const GridSelection.
+        template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
+        operator GridSelection<const U_>() const { return ToGridSelection(); }
+
+        /// Implicitly converts a const ColumnSelection<const T_> to GridSelection<const T_>.
+        template<class U_ = T_, std::enable_if_t<std::is_const_v<U_>, int> = 0>
+        operator GridSelection<U_>() const { return ToGridSelection(); }
+
+        Iterator begin() { return Iterator(data, size, stride, origin, indices.data(), 0, indices.size()); }
+        ConstIterator begin() const { return ConstIterator(data, size, stride, origin, indices.data(), 0, indices.size()); }
+        Iterator end() { return Iterator(data, size, stride, origin, indices.data(), indices.size(), indices.size()); }
+        ConstIterator end() const { return ConstIterator(data, size, stride, origin, indices.data(), indices.size(), indices.size()); }
+
+    private:
+        T_ *data = nullptr;
+        Geometry::Size size = {0, 0};
+        Geometry::Size stride = {0, 0};
+        Geometry::Point origin = {0, 0};
+        std::vector<int> indices;
+    };
+
+    /// Swaps the contents of two RowSelections.
+    template<class T_>
+    void swap(RowSelection<T_> &a, RowSelection<T_> &b) noexcept { a.Swap(b); }
+
+    /// Swaps the contents of two ColumnSelections.
+    template<class T_>
+    void swap(ColumnSelection<T_> &a, ColumnSelection<T_> &b) noexcept { a.Swap(b); }
+
+    /// @cond INTERNAL
+    namespace internal {
+        template<class SelectionT_>
+        std::vector<int> UnionIndexLists(const std::vector<int> &l, const std::vector<int> &r) {
+            std::vector<int> result;
+            result.reserve(l.size() + r.size());
+            auto addUnique = [&](const std::vector<int> &src) {
+                for(int idx : src) {
+                    if(std::find(result.begin(), result.end(), idx) == result.end()) {
+                        result.push_back(idx);
+                    }
+                }
+            };
+            addUnique(l);
+            addUnique(r);
+            return result;
+        }
+
+        template<class SelectionT_>
+        std::vector<int> IntersectIndexLists(const std::vector<int> &l, const std::vector<int> &r) {
+            std::vector<int> result;
+            for(int idx : l) {
+                if(std::find(r.begin(), r.end(), idx) != r.end() &&
+                   std::find(result.begin(), result.end(), idx) == result.end()) {
+                    result.push_back(idx);
+                }
+            }
+            return result;
+        }
+
+        template<class SelectionT_>
+        std::vector<int> DifferenceIndexLists(const std::vector<int> &l, const std::vector<int> &r) {
+            std::vector<int> result;
+            for(int idx : l) {
+                if(std::find(r.begin(), r.end(), idx) == r.end() &&
+                   std::find(result.begin(), result.end(), idx) == result.end()) {
+                    result.push_back(idx);
+                }
+            }
+            return result;
+        }
+    }
+    /// @endcond
+
+    /// Returns the union of two RowSelections, preserving relative order and removing duplicates.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Union(const RowSelection<T_> &left, const RowSelection<O_> &right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+        ASSERT(!left.GetData() || !right.GetData() || left.IsEmpty() || right.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine row selections from different grids");
+        const bool useLeft = left.GetData() != nullptr;
+        return RowSelection<ResultT>(
+            useLeft ? const_cast<ResultT *>(left.GetData()) : const_cast<ResultT *>(right.GetData()),
+            useLeft ? left.GetGridSize() : right.GetGridSize(),
+            useLeft ? left.GetStride() : right.GetStride(),
+            useLeft ? left.GetOrigin() : right.GetOrigin(),
+            internal::UnionIndexLists<RowSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+    }
+
+    /// Returns the intersection of two RowSelections, preserving left's order without duplicates.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Intersect(const RowSelection<T_> &left, const RowSelection<O_> &right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+        ASSERT(!left.GetData() || !right.GetData() || left.IsEmpty() || right.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine row selections from different grids");
+        return RowSelection<ResultT>(
+            const_cast<ResultT *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
+            internal::IntersectIndexLists<RowSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+    }
+
+    /// Returns the difference of two RowSelections (left minus right), preserving left's order and mutability.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    RowSelection<T_> Difference(const RowSelection<T_> &left, const RowSelection<O_> &right) {
+        ASSERT(!left.GetData() || !right.GetData() || left.IsEmpty() || right.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine row selections from different grids");
+        return RowSelection<T_>(
+            const_cast<T_ *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
+            internal::DifferenceIndexLists<RowSelection<T_>>(left.GetIndices(), right.GetIndices()));
+    }
+
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto operator|(const RowSelection<T_> &left, const RowSelection<O_> &right) { return Union(left, right); }
+
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto operator&(const RowSelection<T_> &left, const RowSelection<O_> &right) { return Intersect(left, right); }
+
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    RowSelection<T_> operator-(const RowSelection<T_> &left, const RowSelection<O_> &right) { return Difference(left, right); }
+
+    /// Translates all selected row indices in place by delta and removes any falling outside [0, Height).
+    template<class T_>
+    void Translate(RowSelection<T_> &selection, int delta) {
+        const int h = selection.GetGridSize().Height;
+        auto &vec = selection.GetIndices();
+        for(int &r : vec) { r += delta; }
+        vec.erase(std::remove_if(vec.begin(), vec.end(), [h](int r) { return r < 0 || r >= h; }), vec.end());
+    }
+
+    /// Returns the union of two ColumnSelections, preserving relative order and removing duplicates.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Union(const ColumnSelection<T_> &left, const ColumnSelection<O_> &right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+        ASSERT(!left.GetData() || !right.GetData() || left.IsEmpty() || right.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine column selections from different grids");
+        const bool useLeft = left.GetData() != nullptr;
+        return ColumnSelection<ResultT>(
+            useLeft ? const_cast<ResultT *>(left.GetData()) : const_cast<ResultT *>(right.GetData()),
+            useLeft ? left.GetGridSize() : right.GetGridSize(),
+            useLeft ? left.GetStride() : right.GetStride(),
+            useLeft ? left.GetOrigin() : right.GetOrigin(),
+            internal::UnionIndexLists<ColumnSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+    }
+
+    /// Returns the intersection of two ColumnSelections, preserving left's order without duplicates.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Intersect(const ColumnSelection<T_> &left, const ColumnSelection<O_> &right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+        ASSERT(!left.GetData() || !right.GetData() || left.IsEmpty() || right.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine column selections from different grids");
+        return ColumnSelection<ResultT>(
+            const_cast<ResultT *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
+            internal::IntersectIndexLists<ColumnSelection<ResultT>>(left.GetIndices(), right.GetIndices()));
+    }
+
+    /// Returns the difference of two ColumnSelections (left minus right), preserving left's order and mutability.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    ColumnSelection<T_> Difference(const ColumnSelection<T_> &left, const ColumnSelection<O_> &right) {
+        ASSERT(!left.GetData() || !right.GetData() || left.IsEmpty() || right.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine column selections from different grids");
+        return ColumnSelection<T_>(
+            const_cast<T_ *>(left.GetData()), left.GetGridSize(), left.GetStride(), left.GetOrigin(),
+            internal::DifferenceIndexLists<ColumnSelection<T_>>(left.GetIndices(), right.GetIndices()));
+    }
+
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto operator|(const ColumnSelection<T_> &left, const ColumnSelection<O_> &right) { return Union(left, right); }
+
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto operator&(const ColumnSelection<T_> &left, const ColumnSelection<O_> &right) { return Intersect(left, right); }
+
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    ColumnSelection<T_> operator-(const ColumnSelection<T_> &left, const ColumnSelection<O_> &right) { return Difference(left, right); }
+
+    /// Translates all selected column indices in place by delta and removes any falling outside [0, Width).
+    template<class T_>
+    void Translate(ColumnSelection<T_> &selection, int delta) {
+        const int w = selection.GetGridSize().Width;
+        auto &vec = selection.GetIndices();
+        for(int &c : vec) { c += delta; }
+        vec.erase(std::remove_if(vec.begin(), vec.end(), [w](int c) { return c < 0 || c >= w; }), vec.end());
+    }
+
 }
 
 #include "GridView.h"

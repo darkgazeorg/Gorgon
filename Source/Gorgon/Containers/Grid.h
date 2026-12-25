@@ -432,13 +432,21 @@ namespace Gorgon::Containers {
         /// Randomly shuffles all elements in this grid using the default RNG.
         void Shuffle();
 
-        /// Returns indices of all rows matching the given view predicate, cell predicate, or value.
+        /// Returns a RowSelection containing all rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        std::vector<int> FindRows(Args_ &&...args) const;
+        RowSelection<T_> FindRows(Args_ &&...args);
 
-        /// Returns indices of all columns matching the given view predicate, cell predicate, or value.
+        /// Returns a const RowSelection containing all rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        std::vector<int> FindColumns(Args_ &&...args) const;
+        RowSelection<const T_> FindRows(Args_ &&...args) const;
+
+        /// Returns a ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        ColumnSelection<T_> FindColumns(Args_ &&...args);
+
+        /// Returns a const ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
+        template<class... Args_>
+        ColumnSelection<const T_> FindColumns(Args_ &&...args) const;
 
         /// Fills this grid randomly using a generator, range, or choice vector.
         template<class... Args_>
@@ -493,11 +501,19 @@ namespace Gorgon::Containers {
         /// Removes multiple rows in a single pass and shifts remaining rows (Up or Down).
         void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift = ShiftDirection::Down, const T_ &fillValue = T_{});
 
+        /// Removes all rows referenced by selection and shifts remaining rows (Up or Down).
+        template<class O_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int> = 0>
+        void RemoveRowsWithShift(const RowSelection<O_> &selection, ShiftDirection shift = ShiftDirection::Down, const T_ &fillValue = T_{});
+
         /// Removes a single column and shifts remaining columns in the given direction (Left or Right).
         void RemoveColumnWithShift(int column, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = T_{});
 
         /// Removes multiple columns in a single pass and shifts remaining columns (Left or Right).
         void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = T_{});
+
+        /// Removes all columns referenced by selection and shifts remaining columns (Left or Right).
+        template<class O_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int> = 0>
+        void RemoveColumnsWithShift(const ColumnSelection<O_> &selection, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = T_{});
 
         /// Removes cells matching a selection, predicate, or value and shifts remaining cells.
         template<class... Args_>

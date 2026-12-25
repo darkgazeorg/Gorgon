@@ -32,6 +32,20 @@ namespace Gorgon::Containers {
 
         template<class U_>
         struct IsGridSelection<GridSelection<U_>> : std::true_type {};
+
+        /// Trait identifying RowSelection specializations for SFINAE overload disambiguation.
+        template<class>
+        struct IsRowSelection : std::false_type {};
+
+        template<class U_>
+        struct IsRowSelection<RowSelection<U_>> : std::true_type {};
+
+        /// Trait identifying ColumnSelection specializations for SFINAE overload disambiguation.
+        template<class>
+        struct IsColumnSelection : std::false_type {};
+
+        template<class U_>
+        struct IsColumnSelection<ColumnSelection<U_>> : std::true_type {};
         /// Returns a thread-local default Mersenne Twister RNG for randomized grid algorithms.
         inline std::mt19937 &DefaultGridRng() {
             thread_local std::mt19937 rng{std::random_device{}()};
@@ -303,14 +317,70 @@ namespace Gorgon::Containers {
         }
     }
 
+    /// Calls fn for every cell in all rows referenced by selection. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+    template<class T_, class Fn_>
+    void ForEach(RowSelection<T_> &selection, Fn_ &&fn) {
+        const int w = selection.GetGridSize().Width;
+        for(int r : selection.GetIndices()) {
+            auto row = GridView<T_>(selection.GetData() + std::ptrdiff_t(r) * selection.GetStride().Height,
+                                    {w, 1}, selection.GetStride(),
+                                    {selection.GetOrigin().X, selection.GetOrigin().Y + r});
+            for(int x = 0; x < w; ++x) {
+                internal::InvokeForEach(fn, Geometry::Point{x, r}, row(x, 0));
+            }
+        }
+    }
+
+    /// Calls fn for every cell in all rows referenced by a const RowSelection.
+    template<class T_, class Fn_>
+    void ForEach(const RowSelection<T_> &selection, Fn_ &&fn) {
+        const int w = selection.GetGridSize().Width;
+        for(int r : selection.GetIndices()) {
+            auto row = GridView<const T_>(selection.GetData() + std::ptrdiff_t(r) * selection.GetStride().Height,
+                                          {w, 1}, selection.GetStride(),
+                                          {selection.GetOrigin().X, selection.GetOrigin().Y + r});
+            for(int x = 0; x < w; ++x) {
+                internal::InvokeForEach(fn, Geometry::Point{x, r}, row(x, 0));
+            }
+        }
+    }
+
+    /// Calls fn for every cell in all columns referenced by selection. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+    template<class T_, class Fn_>
+    void ForEach(ColumnSelection<T_> &selection, Fn_ &&fn) {
+        const int h = selection.GetGridSize().Height;
+        for(int c : selection.GetIndices()) {
+            auto col = GridView<T_>(selection.GetData() + std::ptrdiff_t(c) * selection.GetStride().Width,
+                                    {1, h}, selection.GetStride(),
+                                    {selection.GetOrigin().X + c, selection.GetOrigin().Y});
+            for(int y = 0; y < h; ++y) {
+                internal::InvokeForEach(fn, Geometry::Point{c, y}, col(0, y));
+            }
+        }
+    }
+
+    /// Calls fn for every cell in all columns referenced by a const ColumnSelection.
+    template<class T_, class Fn_>
+    void ForEach(const ColumnSelection<T_> &selection, Fn_ &&fn) {
+        const int h = selection.GetGridSize().Height;
+        for(int c : selection.GetIndices()) {
+            auto col = GridView<const T_>(selection.GetData() + std::ptrdiff_t(c) * selection.GetStride().Width,
+                                          {1, h}, selection.GetStride(),
+                                          {selection.GetOrigin().X + c, selection.GetOrigin().Y});
+            for(int y = 0; y < h; ++y) {
+                internal::InvokeForEach(fn, Geometry::Point{c, y}, col(0, y));
+            }
+        }
+    }
+
     // =========================================================================
     // FindRows / FindColumns
     // =========================================================================
 
-    /// Returns indices of all rows for which the row-view predicate returns true.
+    /// Returns a RowSelection containing all rows for which the row-view predicate returns true.
     template<class T_, class Pred_,
              std::enable_if_t<std::is_invocable_r_v<bool, Pred_, GridView<const std::remove_const_t<T_>>>, int> = 0>
-    std::vector<int> FindRows(GridView<T_> view, Pred_ &&pred) {
+    RowSelection<T_> FindRows(GridView<T_> view, Pred_ &&pred) {
         std::vector<int> result;
         const int h = view.GetHeight();
         for(int y = 0; y < h; ++y) {
@@ -318,14 +388,14 @@ namespace Gorgon::Containers {
                 result.push_back(y);
             }
         }
-        return result;
+        return RowSelection<T_>(view, std::move(result));
     }
 
-    /// Returns indices of all rows matching the cell predicate under the given MatchMode.
+    /// Returns a RowSelection containing all rows matching the cell predicate under the given MatchMode.
     template<class T_, class Pred_,
              std::enable_if_t<!std::is_invocable_r_v<bool, Pred_, GridView<const std::remove_const_t<T_>>> &&
                               std::is_invocable_r_v<bool, Pred_, const std::remove_const_t<T_> &>, int> = 0>
-    std::vector<int> FindRows(GridView<T_> view, Pred_ &&pred, MatchMode mode = MatchMode::All) {
+    RowSelection<T_> FindRows(GridView<T_> view, Pred_ &&pred, MatchMode mode = MatchMode::All) {
         std::vector<int> result;
         const int h = view.GetHeight();
         for(int y = 0; y < h; ++y) {
@@ -333,23 +403,23 @@ namespace Gorgon::Containers {
                 result.push_back(y);
             }
         }
-        return result;
+        return RowSelection<T_>(view, std::move(result));
     }
 
-    /// Returns indices of all rows matching the target value under the given MatchMode.
+    /// Returns a RowSelection containing all rows matching the target value under the given MatchMode.
     template<class T_, class Val_,
              std::enable_if_t<!std::is_invocable_v<Val_, GridView<const std::remove_const_t<T_>>> &&
                               !std::is_invocable_v<Val_, const std::remove_const_t<T_> &> &&
                               std::is_convertible_v<Val_, const std::remove_const_t<T_> &>, int> = 0>
-    std::vector<int> FindRows(GridView<T_> view, const Val_ &value, MatchMode mode = MatchMode::All) {
+    RowSelection<T_> FindRows(GridView<T_> view, const Val_ &value, MatchMode mode = MatchMode::All) {
         const std::remove_const_t<T_> target = value;
         return FindRows(view, [&](const std::remove_const_t<T_> &cell) { return cell == target; }, mode);
     }
 
-    /// Returns indices of all columns for which the column-view predicate returns true.
+    /// Returns a ColumnSelection containing all columns for which the column-view predicate returns true.
     template<class T_, class Pred_,
              std::enable_if_t<std::is_invocable_r_v<bool, Pred_, GridView<const std::remove_const_t<T_>>>, int> = 0>
-    std::vector<int> FindColumns(GridView<T_> view, Pred_ &&pred) {
+    ColumnSelection<T_> FindColumns(GridView<T_> view, Pred_ &&pred) {
         std::vector<int> result;
         const int w = view.GetWidth();
         for(int x = 0; x < w; ++x) {
@@ -357,14 +427,14 @@ namespace Gorgon::Containers {
                 result.push_back(x);
             }
         }
-        return result;
+        return ColumnSelection<T_>(view, std::move(result));
     }
 
-    /// Returns indices of all columns matching the cell predicate under the given MatchMode.
+    /// Returns a ColumnSelection containing all columns matching the cell predicate under the given MatchMode.
     template<class T_, class Pred_,
              std::enable_if_t<!std::is_invocable_r_v<bool, Pred_, GridView<const std::remove_const_t<T_>>> &&
                               std::is_invocable_r_v<bool, Pred_, const std::remove_const_t<T_> &>, int> = 0>
-    std::vector<int> FindColumns(GridView<T_> view, Pred_ &&pred, MatchMode mode = MatchMode::All) {
+    ColumnSelection<T_> FindColumns(GridView<T_> view, Pred_ &&pred, MatchMode mode = MatchMode::All) {
         std::vector<int> result;
         const int w = view.GetWidth();
         for(int x = 0; x < w; ++x) {
@@ -372,15 +442,15 @@ namespace Gorgon::Containers {
                 result.push_back(x);
             }
         }
-        return result;
+        return ColumnSelection<T_>(view, std::move(result));
     }
 
-    /// Returns indices of all columns matching the target value under the given MatchMode.
+    /// Returns a ColumnSelection containing all columns matching the target value under the given MatchMode.
     template<class T_, class Val_,
              std::enable_if_t<!std::is_invocable_v<Val_, GridView<const std::remove_const_t<T_>>> &&
                               !std::is_invocable_v<Val_, const std::remove_const_t<T_> &> &&
                               std::is_convertible_v<Val_, const std::remove_const_t<T_> &>, int> = 0>
-    std::vector<int> FindColumns(GridView<T_> view, const Val_ &value, MatchMode mode = MatchMode::All) {
+    ColumnSelection<T_> FindColumns(GridView<T_> view, const Val_ &value, MatchMode mode = MatchMode::All) {
         const std::remove_const_t<T_> target = value;
         return FindColumns(view, [&](const std::remove_const_t<T_> &cell) { return cell == target; }, mode);
     }
@@ -488,6 +558,112 @@ namespace Gorgon::Containers {
     void RandomFill(GridSelection<T_> &selection, std::initializer_list<T_> choices) {
         std::vector<T_> vec(choices);
         internal::RandomFillChoicesImpl(selection.begin(), selection.end(), vec, internal::DefaultGridRng());
+    }
+
+    /// Fills all cells in selected rows by invoking the generator callable for each cell.
+    template<class T_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && std::is_invocable_v<Gen_>, int> = 0>
+    void RandomFill(RowSelection<T_> &selection, Gen_ &&gen) {
+        for(auto row : selection) {
+            internal::RandomFillGenImpl(row.begin(), row.end(), gen);
+        }
+    }
+
+    /// Fills all cells in selected rows with uniformly distributed random values in [minVal, maxVal].
+    template<class T_, class URBG_,
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+    void RandomFill(RowSelection<T_> &selection, const T_ &minVal, const T_ &maxVal, URBG_ &&rng) {
+        for(auto row : selection) {
+            internal::RandomFillRangeImpl(row.begin(), row.end(), minVal, maxVal, rng);
+        }
+    }
+
+    /// Fills all cells in selected rows with uniformly distributed random values in [minVal, maxVal] using default RNG.
+    template<class T_,
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+    void RandomFill(RowSelection<T_> &selection, const T_ &minVal, const T_ &maxVal) {
+        RandomFill(selection, minVal, maxVal, internal::DefaultGridRng());
+    }
+
+    /// Fills all cells in selected rows by sampling uniformly from choices using the given RNG.
+    template<class T_, class URBG_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(RowSelection<T_> &selection, const std::vector<T_> &choices, URBG_ &&rng) {
+        for(auto row : selection) {
+            internal::RandomFillChoicesImpl(row.begin(), row.end(), choices, rng);
+        }
+    }
+
+    /// Fills all cells in selected rows by sampling uniformly from choices using the default RNG.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(RowSelection<T_> &selection, const std::vector<T_> &choices) {
+        RandomFill(selection, choices, internal::DefaultGridRng());
+    }
+
+    /// Fills all cells in selected rows by sampling uniformly from an initializer list using the given RNG.
+    template<class T_, class URBG_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(RowSelection<T_> &selection, std::initializer_list<T_> choices, URBG_ &&rng) {
+        std::vector<T_> vec(choices);
+        RandomFill(selection, vec, rng);
+    }
+
+    /// Fills all cells in selected rows by sampling uniformly from an initializer list using the default RNG.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(RowSelection<T_> &selection, std::initializer_list<T_> choices) {
+        std::vector<T_> vec(choices);
+        RandomFill(selection, vec, internal::DefaultGridRng());
+    }
+
+    /// Fills all cells in selected columns by invoking the generator callable for each cell.
+    template<class T_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && std::is_invocable_v<Gen_>, int> = 0>
+    void RandomFill(ColumnSelection<T_> &selection, Gen_ &&gen) {
+        for(auto col : selection) {
+            internal::RandomFillGenImpl(col.begin(), col.end(), gen);
+        }
+    }
+
+    /// Fills all cells in selected columns with uniformly distributed random values in [minVal, maxVal].
+    template<class T_, class URBG_,
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+    void RandomFill(ColumnSelection<T_> &selection, const T_ &minVal, const T_ &maxVal, URBG_ &&rng) {
+        for(auto col : selection) {
+            internal::RandomFillRangeImpl(col.begin(), col.end(), minVal, maxVal, rng);
+        }
+    }
+
+    /// Fills all cells in selected columns with uniformly distributed random values in [minVal, maxVal] using default RNG.
+    template<class T_,
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+    void RandomFill(ColumnSelection<T_> &selection, const T_ &minVal, const T_ &maxVal) {
+        RandomFill(selection, minVal, maxVal, internal::DefaultGridRng());
+    }
+
+    /// Fills all cells in selected columns by sampling uniformly from choices using the given RNG.
+    template<class T_, class URBG_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(ColumnSelection<T_> &selection, const std::vector<T_> &choices, URBG_ &&rng) {
+        for(auto col : selection) {
+            internal::RandomFillChoicesImpl(col.begin(), col.end(), choices, rng);
+        }
+    }
+
+    /// Fills all cells in selected columns by sampling uniformly from choices using the default RNG.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(ColumnSelection<T_> &selection, const std::vector<T_> &choices) {
+        RandomFill(selection, choices, internal::DefaultGridRng());
+    }
+
+    /// Fills all cells in selected columns by sampling uniformly from an initializer list using the given RNG.
+    template<class T_, class URBG_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(ColumnSelection<T_> &selection, std::initializer_list<T_> choices, URBG_ &&rng) {
+        std::vector<T_> vec(choices);
+        RandomFill(selection, vec, rng);
+    }
+
+    /// Fills all cells in selected columns by sampling uniformly from an initializer list using the default RNG.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void RandomFill(ColumnSelection<T_> &selection, std::initializer_list<T_> choices) {
+        std::vector<T_> vec(choices);
+        RandomFill(selection, vec, internal::DefaultGridRng());
     }
 
     // =========================================================================
@@ -598,6 +774,62 @@ namespace Gorgon::Containers {
     /// Randomly shuffles the values at the coordinates referenced by a temporary selection using the default RNG.
     template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
     void Shuffle(GridSelection<T_> &&selection) {
+        Shuffle(selection, internal::DefaultGridRng());
+    }
+
+    /// Randomly shuffles the selected rows (swapping entire rows) using Fisher-Yates and the given RNG.
+    template<class T_, class URBG_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void Shuffle(RowSelection<T_> &selection, URBG_ &&rng) {
+        const size_t count = selection.GetCount();
+        if(count <= 1) {
+            return;
+        }
+        using std::swap;
+        for(size_t i = count - 1; i > 0; --i) {
+            std::uniform_int_distribution<size_t> dist{0, i};
+            const size_t j = dist(rng);
+            if(i != j) {
+                auto rowI = selection[i];
+                auto rowJ = selection[j];
+                const int w = rowI.GetWidth();
+                for(int x = 0; x < w; ++x) {
+                    swap(rowI(x, 0), rowJ(x, 0));
+                }
+            }
+        }
+    }
+
+    /// Randomly shuffles the selected rows using the default RNG.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void Shuffle(RowSelection<T_> &selection) {
+        Shuffle(selection, internal::DefaultGridRng());
+    }
+
+    /// Randomly shuffles the selected columns (swapping entire columns) using Fisher-Yates and the given RNG.
+    template<class T_, class URBG_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void Shuffle(ColumnSelection<T_> &selection, URBG_ &&rng) {
+        const size_t count = selection.GetCount();
+        if(count <= 1) {
+            return;
+        }
+        using std::swap;
+        for(size_t i = count - 1; i > 0; --i) {
+            std::uniform_int_distribution<size_t> dist{0, i};
+            const size_t j = dist(rng);
+            if(i != j) {
+                auto colI = selection[i];
+                auto colJ = selection[j];
+                const int h = colI.GetHeight();
+                for(int y = 0; y < h; ++y) {
+                    swap(colI(0, y), colJ(0, y));
+                }
+            }
+        }
+    }
+
+    /// Randomly shuffles the selected columns using the default RNG.
+    template<class T_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
+    void Shuffle(ColumnSelection<T_> &selection) {
         Shuffle(selection, internal::DefaultGridRng());
     }
 
@@ -1118,11 +1350,65 @@ namespace Gorgon::Containers {
         return internal::CompactWithMask(view, mask, removed, shift, fillValue);
     }
 
+    /// Removes all rows referenced by selection and shifts remaining rows in shift direction (Up or Down).
+    template<class T_, class O_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    void RemoveRowsWithShift(GridView<T_> view, const RowSelection<O_> &selection,
+                             ShiftDirection shift = ShiftDirection::Down,
+                             const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        if(selection.IsEmpty()) {
+            return;
+        }
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "RowSelection must reference the same grid view");
+        RemoveRowsWithShift(view, selection.GetIndices(), shift, fillValue);
+    }
+
+    /// Removes all columns referenced by selection and shifts remaining columns in shift direction (Left or Right).
+    template<class T_, class O_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_> view, const ColumnSelection<O_> &selection,
+                                ShiftDirection shift = ShiftDirection::Left,
+                                const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        if(selection.IsEmpty()) {
+            return;
+        }
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "ColumnSelection must reference the same grid view");
+        RemoveColumnsWithShift(view, selection.GetIndices(), shift, fillValue);
+    }
+
+    /// Removes all cells in rows referenced by RowSelection and compacts remaining cells in shift direction.
+    /// Returns the number of unique cells removed.
+    template<class T_, class O_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    size_t RemoveWithShift(GridView<T_> view, const RowSelection<O_> &selection,
+                           ShiftDirection shift = ShiftDirection::Down,
+                           const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, fillValue);
+    }
+
+    /// Removes all cells in columns referenced by ColumnSelection and compacts remaining cells in shift direction.
+    /// Returns the number of unique cells removed.
+    template<class T_, class O_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    size_t RemoveWithShift(GridView<T_> view, const ColumnSelection<O_> &selection,
+                           ShiftDirection shift = ShiftDirection::Left,
+                           const std::remove_const_t<T_> &fillValue = std::remove_const_t<T_>{}) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, fillValue);
+    }
+
     /// Removes all cells matching pred (accepting `(Point, const T&)` or `(const T&)`) and shifts
     /// remaining cells in shift direction. Returns the number of removed cells.
     template<class T_, class Pred_,
              std::enable_if_t<!std::is_const_v<T_> &&
                               !internal::IsGridSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Pred_>>::value &&
                               (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
                                std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>), int> = 0>
     size_t RemoveWithShift(GridView<T_> view, Pred_ &&pred,
@@ -1153,6 +1439,8 @@ namespace Gorgon::Containers {
     template<class T_, class Val_,
              std::enable_if_t<!std::is_const_v<T_> &&
                               !internal::IsGridSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Val_>>::value &&
                               !std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
                               !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
                               std::is_convertible_v<const Val_ &, std::remove_const_t<T_>>, int> = 0>
@@ -1177,6 +1465,90 @@ namespace Gorgon::Containers {
     template<class Fn_>
     void GridSelection<T_>::ForEach(Fn_ &&fn) const {
         Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_>
+    template<class Fn_>
+    void RowSelection<T_>::ForEach(Fn_ &&fn) {
+        Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_>
+    template<class Fn_>
+    void RowSelection<T_>::ForEach(Fn_ &&fn) const {
+        Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_>
+    template<class URBG_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void RowSelection<T_>::Shuffle(URBG_ &&rng) {
+        Containers::Shuffle(*this, std::forward<URBG_>(rng));
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void RowSelection<T_>::Shuffle() {
+        Containers::Shuffle(*this);
+    }
+
+    template<class T_>
+    template<class... Args_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void RowSelection<T_>::RandomFill(Args_ &&...args) {
+        Containers::RandomFill(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class URBG_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void RowSelection<T_>::RandomFill(std::initializer_list<RawType> choices, URBG_ &&rng) {
+        Containers::RandomFill(*this, choices, std::forward<URBG_>(rng));
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void RowSelection<T_>::RandomFill(std::initializer_list<RawType> choices) {
+        Containers::RandomFill(*this, choices);
+    }
+
+    template<class T_>
+    template<class Fn_>
+    void ColumnSelection<T_>::ForEach(Fn_ &&fn) {
+        Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_>
+    template<class Fn_>
+    void ColumnSelection<T_>::ForEach(Fn_ &&fn) const {
+        Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_>
+    template<class URBG_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void ColumnSelection<T_>::Shuffle(URBG_ &&rng) {
+        Containers::Shuffle(*this, std::forward<URBG_>(rng));
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void ColumnSelection<T_>::Shuffle() {
+        Containers::Shuffle(*this);
+    }
+
+    template<class T_>
+    template<class... Args_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void ColumnSelection<T_>::RandomFill(Args_ &&...args) {
+        Containers::RandomFill(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class URBG_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void ColumnSelection<T_>::RandomFill(std::initializer_list<RawType> choices, URBG_ &&rng) {
+        Containers::RandomFill(*this, choices, std::forward<URBG_>(rng));
+    }
+
+    template<class T_>
+    template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
+    void ColumnSelection<T_>::RandomFill(std::initializer_list<RawType> choices) {
+        Containers::RandomFill(*this, choices);
     }
 
     template<class T_>
@@ -1282,13 +1654,25 @@ namespace Gorgon::Containers {
 
     template<class T_>
     template<class... Args_>
-    std::vector<int> GridView<T_>::FindRows(Args_ &&...args) const {
+    RowSelection<T_> GridView<T_>::FindRows(Args_ &&...args) {
+        return Containers::FindRows(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    RowSelection<const T_> GridView<T_>::FindRows(Args_ &&...args) const {
         return Containers::FindRows(GridView<const T_>(data, size, stride, origin), std::forward<Args_>(args)...);
     }
 
     template<class T_>
     template<class... Args_>
-    std::vector<int> GridView<T_>::FindColumns(Args_ &&...args) const {
+    ColumnSelection<T_> GridView<T_>::FindColumns(Args_ &&...args) {
+        return Containers::FindColumns(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    ColumnSelection<const T_> GridView<T_>::FindColumns(Args_ &&...args) const {
         return Containers::FindColumns(GridView<const T_>(data, size, stride, origin), std::forward<Args_>(args)...);
     }
 
@@ -1312,13 +1696,25 @@ namespace Gorgon::Containers {
 
     template<class T_>
     template<class... Args_>
-    std::vector<int> Grid<T_>::FindRows(Args_ &&...args) const {
+    RowSelection<T_> Grid<T_>::FindRows(Args_ &&...args) {
         return Containers::FindRows(GetView(), std::forward<Args_>(args)...);
     }
 
     template<class T_>
     template<class... Args_>
-    std::vector<int> Grid<T_>::FindColumns(Args_ &&...args) const {
+    RowSelection<const T_> Grid<T_>::FindRows(Args_ &&...args) const {
+        return Containers::FindRows(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    ColumnSelection<T_> Grid<T_>::FindColumns(Args_ &&...args) {
+        return Containers::FindColumns(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_>
+    template<class... Args_>
+    ColumnSelection<const T_> Grid<T_>::FindColumns(Args_ &&...args) const {
         return Containers::FindColumns(GetView(), std::forward<Args_>(args)...);
     }
 
@@ -1436,6 +1832,14 @@ namespace Gorgon::Containers {
     }
 
     template<class T_>
+    template<class O_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>>, int>>
+    void GridView<T_>::RemoveRowsWithShift(const RowSelection<O_> &selection, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
+        Containers::RemoveRowsWithShift(*this, selection, shift, fillValue);
+    }
+
+    template<class T_>
     template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
     void GridView<T_>::RemoveColumnWithShift(int column, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
         Containers::RemoveColumnWithShift(*this, column, shift, fillValue);
@@ -1445,6 +1849,14 @@ namespace Gorgon::Containers {
     template<class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
     void GridView<T_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
         Containers::RemoveColumnsWithShift(*this, std::move(columns), shift, fillValue);
+    }
+
+    template<class T_>
+    template<class O_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>>, int>>
+    void GridView<T_>::RemoveColumnsWithShift(const ColumnSelection<O_> &selection, ShiftDirection shift, const std::remove_const_t<U_> &fillValue) {
+        Containers::RemoveColumnsWithShift(*this, selection, shift, fillValue);
     }
 
     template<class T_>
@@ -1504,6 +1916,12 @@ namespace Gorgon::Containers {
     }
 
     template<class T_>
+    template<class O_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int>>
+    void Grid<T_>::RemoveRowsWithShift(const RowSelection<O_> &selection, ShiftDirection shift, const T_ &fillValue) {
+        Containers::RemoveRowsWithShift(GetView(), selection, shift, fillValue);
+    }
+
+    template<class T_>
     void Grid<T_>::RemoveColumnWithShift(int column, ShiftDirection shift, const T_ &fillValue) {
         Containers::RemoveColumnWithShift(GetView(), column, shift, fillValue);
     }
@@ -1511,6 +1929,12 @@ namespace Gorgon::Containers {
     template<class T_>
     void Grid<T_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const T_ &fillValue) {
         Containers::RemoveColumnsWithShift(GetView(), std::move(columns), shift, fillValue);
+    }
+
+    template<class T_>
+    template<class O_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int>>
+    void Grid<T_>::RemoveColumnsWithShift(const ColumnSelection<O_> &selection, ShiftDirection shift, const T_ &fillValue) {
+        Containers::RemoveColumnsWithShift(GetView(), selection, shift, fillValue);
     }
 
     template<class T_>
