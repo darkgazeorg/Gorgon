@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <type_traits>
@@ -90,6 +91,122 @@ namespace Gorgon::Containers {
             else {
                 return conv(val);
             }
+        }
+
+        /// Result of resolving the relative 2D offset between two GridViews sharing a stride lattice.
+        struct GridViewRelativeOffset {
+            bool valid = false;
+            bool overlaps = false;
+            int dx = 0;
+            int dy = 0;
+        };
+
+        /// Resolves (dx, dy) of view B relative to view A on a shared row-major or column-major stride lattice.
+        /// Uses uintptr_t arithmetic to avoid UB on unrelated buffers.
+        template<class T_, class O_>
+        GridViewRelativeOffset ResolveGridViewOverlap(const T_ *dataA, Geometry::Size sizeA,
+                                                      const O_ *dataB, Geometry::Size sizeB,
+                                                      Geometry::Size stride) {
+            using RawT = std::remove_const_t<T_>;
+            if(!dataA || !dataB) {
+                return {};
+            }
+
+            const std::uintptr_t addrA = reinterpret_cast<std::uintptr_t>(dataA);
+            const std::uintptr_t addrB = reinterpret_cast<std::uintptr_t>(dataB);
+            const std::uintptr_t byteDiff = (addrB >= addrA) ? (addrB - addrA) : (addrA - addrB);
+            if(byteDiff % sizeof(RawT) != 0) {
+                return {};
+            }
+
+            const std::ptrdiff_t mag = static_cast<std::ptrdiff_t>(byteDiff / sizeof(RawT));
+            const std::ptrdiff_t diff = (addrB >= addrA) ? mag : -mag;
+
+            const std::ptrdiff_t sx = stride.Width;
+            const std::ptrdiff_t sy = stride.Height;
+
+            auto checkCandidate = [&](std::ptrdiff_t dx, std::ptrdiff_t dy) -> bool {
+                return dx > -static_cast<std::ptrdiff_t>(sizeB.Width) &&
+                       dx < static_cast<std::ptrdiff_t>(sizeA.Width) &&
+                       dy > -static_cast<std::ptrdiff_t>(sizeB.Height) &&
+                       dy < static_cast<std::ptrdiff_t>(sizeA.Height);
+            };
+
+            if(sx > 0 && sy >= sx && sy % sx == 0) {
+                // Row-major (or standard sliced) layout
+                if(diff % sx != 0) {
+                    return {};
+                }
+                const std::ptrdiff_t linear = diff / sx;
+                const std::ptrdiff_t majorDim = sy / sx;
+                std::ptrdiff_t q = linear / majorDim;
+                std::ptrdiff_t r = linear % majorDim;
+                if(r < 0) {
+                    r += majorDim;
+                    --q;
+                }
+                if(checkCandidate(r, q)) {
+                    return {true, true, int(r), int(q)};
+                }
+                if(checkCandidate(r - majorDim, q + 1)) {
+                    return {true, true, int(r - majorDim), int(q + 1)};
+                }
+                return {true, false, 0, 0};
+            }
+
+            if(sy > 0 && sx >= sy && sx % sy == 0) {
+                // Column-major / transposed layout
+                if(diff % sy != 0) {
+                    return {};
+                }
+                const std::ptrdiff_t linear = diff / sy;
+                const std::ptrdiff_t majorDim = sx / sy;
+                std::ptrdiff_t q = linear / majorDim;
+                std::ptrdiff_t r = linear % majorDim;
+                if(r < 0) {
+                    r += majorDim;
+                    --q;
+                }
+                if(checkCandidate(q, r)) {
+                    return {true, true, int(q), int(r)};
+                }
+                if(checkCandidate(q + 1, r - majorDim)) {
+                    return {true, true, int(q + 1), int(r - majorDim)};
+                }
+                return {true, false, 0, 0};
+            }
+
+            return {};
+        }
+
+        /// Decomposes a non-negative element delta into non-negative (dx, dy) on a shared stride lattice.
+        inline bool DecomposeNonNegativeOffset(std::ptrdiff_t diff, Geometry::Size stride, int &dx, int &dy) {
+            const std::ptrdiff_t sx = stride.Width;
+            const std::ptrdiff_t sy = stride.Height;
+
+            if(sx > 0 && sy >= sx && sy % sx == 0) {
+                if(diff % sx != 0) {
+                    return false;
+                }
+                const std::ptrdiff_t linear = diff / sx;
+                const std::ptrdiff_t majorDim = sy / sx;
+                dx = int(linear % majorDim);
+                dy = int(linear / majorDim);
+                return true;
+            }
+
+            if(sy > 0 && sx >= sy && sx % sy == 0) {
+                if(diff % sy != 0) {
+                    return false;
+                }
+                const std::ptrdiff_t linear = diff / sy;
+                const std::ptrdiff_t majorDim = sx / sy;
+                dy = int(linear % majorDim);
+                dx = int(linear / majorDim);
+                return true;
+            }
+
+            return false;
         }
     }
     /// @endcond
@@ -592,6 +709,23 @@ namespace Gorgon::Containers {
         /// Returns the stride in elements for the X (Width) and Y (Height) axes.
         Geometry::Size GetStride() const {
             return stride;
+        }
+
+        /// Returns true if this view and other have the same underlying value type, stride,
+        /// and stride-lattice / channel alignment (so they can be combined with Intersect,
+        /// Union, or Difference). Note that GridView does not track allocation bounds, so
+        /// callers must still ensure both views actually reference the same backing buffer.
+        template<class O_>
+        bool IsCompatible(const GridView<O_> &other) const {
+            if constexpr (!std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>) {
+                return false;
+            }
+            else {
+                if(!data || !other.GetData() || stride != other.GetStride()) {
+                    return false;
+                }
+                return internal::ResolveGridViewOverlap(data, size, other.GetData(), other.GetSize(), stride).valid;
+            }
         }
 
         /// Fills every element in this view with the given value.
@@ -1230,7 +1364,7 @@ namespace Gorgon::Containers {
     }
 
     template<class T_>
-    GridSelection<T_>::GridSelection(const GridView<T_> &view, std::vector<Geometry::Point> points) :
+    GridSelection<T_>::GridSelection(const GridView<T_> &view, Geometry::PointList<Geometry::Point> points) :
         data(const_cast<T_ *>(view.GetData())),
         size(view.GetSize()),
         stride(view.GetStride()),
@@ -1243,12 +1377,185 @@ namespace Gorgon::Containers {
         size(view.GetSize()),
         stride(view.GetStride())
     {
-        points.reserve(view.GetTotalSize());
+        points.Points.reserve(view.GetTotalSize());
         for(int y = 0; y < size.Height; ++y) {
             for(int x = 0; x < size.Width; ++x) {
-                points.push_back({x, y});
+                points.Push({x, y});
             }
         }
+    }
+
+    /// Returns a GridView translated by (x, y) cells using its stride.
+    /// Caller must ensure the resulting view remains within the underlying buffer.
+    template<class T_>
+    GridView<T_> Translate(GridView<T_> view, int x, int y) {
+        const auto stride = view.GetStride();
+        return GridView<T_>(view.GetData() + x * stride.Width + y * stride.Height, view.GetSize(), stride);
+    }
+
+    /// Returns a GridView translated by offset cells using its stride.
+    /// Caller must ensure the resulting view remains within the underlying buffer.
+    template<class T_>
+    GridView<T_> Translate(GridView<T_> view, Geometry::Point offset) {
+        return Translate(view, offset.X, offset.Y);
+    }
+
+    /// Returns a GridView covering the overlapping region of two GridViews sharing the same buffer and stride.
+    /// Returns an empty GridView if the views are empty, disjoint, or incompatible.
+    /// Result element type is const if either input view is const.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Intersect(GridView<T_> left, GridView<O_> right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+
+        if(left.GetTotalSize() == 0 || right.GetTotalSize() == 0 || left.GetStride() != right.GetStride()) {
+            return GridView<ResultT>{};
+        }
+
+        const auto rel = internal::ResolveGridViewOverlap(
+            left.GetData(), left.GetSize(), right.GetData(), right.GetSize(), left.GetStride());
+        if(!rel.valid || !rel.overlaps) {
+            return GridView<ResultT>{};
+        }
+
+        const int x0 = std::max(0, rel.dx);
+        const int y0 = std::max(0, rel.dy);
+        const int x1 = std::min(left.GetWidth(), rel.dx + right.GetWidth());
+        const int y1 = std::min(left.GetHeight(), rel.dy + right.GetHeight());
+        if(x0 >= x1 || y0 >= y1) {
+            return GridView<ResultT>{};
+        }
+
+        const auto stride = left.GetStride();
+        ResultT *resData = const_cast<ResultT *>(left.GetData()) + x0 * stride.Width + y0 * stride.Height;
+        return GridView<ResultT>(resData, {x1 - x0, y1 - y0}, stride);
+    }
+
+    /// Returns a GridSelection containing all cells of left that do not overlap with right.
+    /// Both views must share the same stride lattice when non-empty.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    GridSelection<T_> Difference(GridView<T_> left, GridView<O_> right) {
+        if(left.GetTotalSize() == 0 || right.GetTotalSize() == 0) {
+            return GridSelection<T_>(left);
+        }
+
+        if(left.GetStride() != right.GetStride()) {
+            return GridSelection<T_>(left);
+        }
+
+        const auto rel = internal::ResolveGridViewOverlap(
+            left.GetData(), left.GetSize(), right.GetData(), right.GetSize(), left.GetStride());
+        if(!rel.valid || !rel.overlaps) {
+            return GridSelection<T_>(left);
+        }
+
+        const int x0 = std::max(0, rel.dx);
+        const int y0 = std::max(0, rel.dy);
+        const int x1 = std::min(left.GetWidth(), rel.dx + right.GetWidth());
+        const int y1 = std::min(left.GetHeight(), rel.dy + right.GetHeight());
+
+        std::vector<Geometry::Point> pts;
+        const int overlapW = std::max(0, x1 - x0);
+        const int overlapH = std::max(0, y1 - y0);
+        pts.reserve(left.GetTotalSize() - size_t(overlapW) * overlapH);
+
+        for(int y = 0; y < left.GetHeight(); ++y) {
+            for(int x = 0; x < left.GetWidth(); ++x) {
+                if(x < x0 || x >= x1 || y < y0 || y >= y1) {
+                    pts.push_back({x, y});
+                }
+            }
+        }
+        return GridSelection<T_>(left.GetData(), left.GetSize(), left.GetStride(), std::move(pts));
+    }
+
+    /// Returns a GridSelection containing the deduplicated union of cells from two GridViews
+    /// sharing the same buffer and stride lattice. Result element type is const if either view is const.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Union(GridView<T_> left, GridView<O_> right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+
+        if(left.GetTotalSize() == 0) {
+            return GridSelection<ResultT>(GridView<ResultT>(const_cast<ResultT *>(right.GetData()), right.GetSize(), right.GetStride()));
+        }
+        if(right.GetTotalSize() == 0) {
+            return GridSelection<ResultT>(GridView<ResultT>(const_cast<ResultT *>(left.GetData()), left.GetSize(), left.GetStride()));
+        }
+
+        ASSERT(left.GetStride() == right.GetStride(), "Cannot take union of GridViews with different strides");
+
+        const auto stride = left.GetStride();
+        const auto rel = internal::ResolveGridViewOverlap(
+            left.GetData(), left.GetSize(), right.GetData(), right.GetSize(), stride);
+        ASSERT(rel.valid, "Cannot take union of GridViews from incompatible buffers or channels");
+
+        if(rel.overlaps) {
+            const int minX = std::min(0, rel.dx);
+            const int minY = std::min(0, rel.dy);
+            const int maxX = std::max(left.GetWidth(), rel.dx + right.GetWidth());
+            const int maxY = std::max(left.GetHeight(), rel.dy + right.GetHeight());
+
+            ResultT *resData = const_cast<ResultT *>(left.GetData()) + minX * stride.Width + minY * stride.Height;
+            const Geometry::Size resSize{maxX - minX, maxY - minY};
+
+            std::vector<Geometry::Point> pts;
+            pts.reserve(left.GetTotalSize() + right.GetTotalSize());
+            for(int y = 0; y < left.GetHeight(); ++y) {
+                for(int x = 0; x < left.GetWidth(); ++x) {
+                    pts.push_back({x - minX, y - minY});
+                }
+            }
+            for(int y = 0; y < right.GetHeight(); ++y) {
+                const int lx = rel.dx;
+                const int ly = rel.dy + y;
+                for(int x = 0; x < right.GetWidth(); ++x) {
+                    const int px = lx + x;
+                    if(px < 0 || px >= left.GetWidth() || ly < 0 || ly >= left.GetHeight()) {
+                        pts.push_back({px - minX, ly - minY});
+                    }
+                }
+            }
+            return GridSelection<ResultT>(resData, resSize, stride, std::move(pts));
+        }
+
+        // Disjoint views on the same stride lattice: anchor at the lower address to avoid negative offsets
+        const std::uintptr_t addrL = reinterpret_cast<std::uintptr_t>(left.GetData());
+        const std::uintptr_t addrR = reinterpret_cast<std::uintptr_t>(right.GetData());
+        const bool leftFirst = addrL <= addrR;
+        const std::ptrdiff_t diff = static_cast<std::ptrdiff_t>((leftFirst ? (addrR - addrL) : (addrL - addrR)) / sizeof(RawT));
+        int ox = 0;
+        int oy = 0;
+        const bool ok = internal::DecomposeNonNegativeOffset(diff, stride, ox, oy);
+        ASSERT(ok, "Cannot decompose offset between disjoint GridViews");
+        (void)ok;
+
+        ResultT *resData = const_cast<ResultT *>(leftFirst ? left.GetData() : right.GetData());
+        const int leftOffX = leftFirst ? 0 : ox;
+        const int leftOffY = leftFirst ? 0 : oy;
+        const int rightOffX = leftFirst ? ox : 0;
+        const int rightOffY = leftFirst ? oy : 0;
+        const Geometry::Size resSize{
+            std::max(leftOffX + left.GetWidth(), rightOffX + right.GetWidth()),
+            std::max(leftOffY + left.GetHeight(), rightOffY + right.GetHeight())
+        };
+
+        std::vector<Geometry::Point> pts;
+        pts.reserve(left.GetTotalSize() + right.GetTotalSize());
+        for(int y = 0; y < left.GetHeight(); ++y) {
+            for(int x = 0; x < left.GetWidth(); ++x) {
+                pts.push_back({leftOffX + x, leftOffY + y});
+            }
+        }
+        for(int y = 0; y < right.GetHeight(); ++y) {
+            for(int x = 0; x < right.GetWidth(); ++x) {
+                pts.push_back({rightOffX + x, rightOffY + y});
+            }
+        }
+        return GridSelection<ResultT>(resData, resSize, stride, std::move(pts));
     }
 
 }

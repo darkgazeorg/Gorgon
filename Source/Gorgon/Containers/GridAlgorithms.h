@@ -289,7 +289,7 @@ namespace Gorgon::Containers {
     template<class T_, class Fn_>
     void ForEach(GridSelection<T_> &selection, Fn_ &&fn) {
         const auto &pts = selection.GetPoints();
-        for(size_t i = 0; i < pts.size(); ++i) {
+        for(size_t i = 0; i < pts.GetSize(); ++i) {
             internal::InvokeForEach(fn, pts[i], selection[i]);
         }
     }
@@ -298,7 +298,7 @@ namespace Gorgon::Containers {
     template<class T_, class Fn_>
     void ForEach(const GridSelection<T_> &selection, Fn_ &&fn) {
         const auto &pts = selection.GetPoints();
-        for(size_t i = 0; i < pts.size(); ++i) {
+        for(size_t i = 0; i < pts.GetSize(); ++i) {
             internal::InvokeForEach(fn, pts[i], selection[i]);
         }
     }

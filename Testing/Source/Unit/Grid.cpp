@@ -1659,18 +1659,39 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
         REQUIRE(img(0, 0, 0) == 0);
     }
 
-    SECTION("Union, Intersection, and Difference (small and large > 32 points)") {
+    SECTION("Union, Intersect, and Difference (small and large > 32 points)") {
         GridSelection<int> a(g.GetView(), {{0, 0}, {1, 0}, {2, 0}, {1, 0}}); // includes dup
         GridSelection<const int> b(g.GetView(), {{1, 0}, {3, 0}, {2, 0}});
 
         auto u = a | b;
-        REQUIRE(u.GetPoints() == std::vector<Point>{{0, 0}, {1, 0}, {2, 0}, {3, 0}});
+        static_assert(std::is_same_v<decltype(u), GridSelection<const int>>);
+        REQUIRE(u.GetPoints().Points == std::vector<Point>{{0, 0}, {1, 0}, {2, 0}, {3, 0}});
 
         auto inter = a & b;
-        REQUIRE(inter.GetPoints() == std::vector<Point>{{1, 0}, {2, 0}});
+        static_assert(std::is_same_v<decltype(inter), GridSelection<const int>>);
+        REQUIRE(inter.GetPoints().Points == std::vector<Point>{{1, 0}, {2, 0}});
 
         auto diff = a - b;
-        REQUIRE(diff.GetPoints() == std::vector<Point>{{0, 0}});
+        static_assert(std::is_same_v<decltype(diff), GridSelection<int>>);
+        REQUIRE(diff.GetPoints().Points == std::vector<Point>{{0, 0}});
+
+        // PointList copy construction, copy assignment, Duplicate, and non-member Translate with clipping
+        GridSelection<int> copiedCtor(a);
+        GridSelection<int> copiedAssign;
+        copiedAssign = a;
+        REQUIRE(copiedCtor.GetPoints().Points == a.GetPoints().Points);
+        REQUIRE(copiedAssign.GetPoints().Points == a.GetPoints().Points);
+        Translate(copiedCtor, 1, 0);
+        REQUIRE(copiedCtor.GetPoints().Points != a.GetPoints().Points);
+
+        auto copy = a.Duplicate();
+        REQUIRE(copy.GetPoints().Points == a.GetPoints().Points);
+        Translate(copy, 2, 1);
+        // (0,0)->(2,1), (1,0)->(3,1), (2,0)->(4,1 out of bounds), (1,0)->(3,1)
+        REQUIRE(copy.GetPoints().Points == std::vector<Point>{{2, 1}, {3, 1}, {3, 1}});
+        Translate(copy, Point(-3, 0));
+        // Only (3,1)->(0,1) remains inside [0,4) x [0,3)
+        REQUIRE(copy.GetPoints().Points == std::vector<Point>{{0, 1}, {0, 1}});
 
         // Large selections (> 32 points)
         Grid<int> big(10, 10, 0);
@@ -1683,17 +1704,117 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
         }
         GridSelection<int> la(big.GetView(), std::move(ptsA));
         GridSelection<int> lb(big.GetView(), std::move(ptsB));
-        REQUIRE(la.Union(lb).GetSize() == 90);
-        REQUIRE(la.Intersection(lb).GetSize() == 20);
-        REQUIRE(la.Difference(lb).GetSize() == 40);
+        REQUIRE(Union(la, lb).GetSize() == 90);
+        REQUIRE(Intersect(la, lb).GetSize() == 20);
+        REQUIRE(Difference(la, lb).GetSize() == 40);
+    }
+
+    SECTION("GridView Translate, Intersect, Difference, and Union") {
+        Grid<int> mat(6, 5);
+        for(int y = 0; y < 5; ++y) {
+            for(int x = 0; x < 6; ++x) {
+                mat(x, y) = y * 10 + x;
+            }
+        }
+
+        // Translate
+        auto s1 = mat.Slice(1, 1, 3, 2); // (1,1)..(3,2)
+        auto s1Moved = Translate(s1, 1, 1); // (2,2)..(4,3)
+        REQUIRE(s1Moved.GetSize() == Size(3, 2));
+        REQUIRE(s1Moved(0, 0) == mat(2, 2));
+        REQUIRE(s1Moved(2, 1) == mat(4, 3));
+        auto s1Back = Translate(s1Moved, Point(-1, -1));
+        REQUIRE(s1Back.GetData() == s1.GetData());
+
+        // Intersect overlapping (mutable + mutable, mutable + const, symmetric)
+        auto s2 = mat.Slice(2, 2, 3, 2); // (2,2)..(4,3)
+        auto hit = Intersect(s1, s2);
+        REQUIRE(hit.GetSize() == Size(2, 1));
+        REQUIRE(hit(0, 0) == mat(2, 2));
+        REQUIRE(hit(1, 0) == mat(3, 2));
+
+        auto hitSym = Intersect(s2, static_cast<GridView<const int>>(s1));
+        static_assert(std::is_same_v<decltype(hitSym), GridView<const int>>);
+        REQUIRE(hitSym.GetSize() == Size(2, 1));
+        REQUIRE(hitSym(0, 0) == mat(2, 2));
+
+        // Intersect disjoint -> empty GridView
+        auto sDisjoint = mat.Slice(4, 3, 2, 2);
+        auto noHit = Intersect(mat.Slice(0, 0, 2, 2), sDisjoint);
+        REQUIRE(noHit.GetTotalSize() == 0);
+
+        // Intersect on transposed views
+        auto t1 = mat.TransposedView().Slice(1, 1, 2, 3);
+        auto t2 = mat.TransposedView().Slice(2, 2, 2, 3);
+        auto tHit = Intersect(t1, t2);
+        REQUIRE(tHit.GetSize() == Size(1, 2));
+        REQUIRE(tHit(0, 0) == mat.TransposedView()(2, 2));
+        REQUIRE(tHit(0, 1) == mat.TransposedView()(2, 3));
+
+        // Intersect on different image channels -> empty (non-overlapping stride lattice)
+        Image img(Size(4, 4), ColorMode::RGBA);
+        REQUIRE(Intersect(img.GetGridView(0), img.GetGridView(1)).GetTotalSize() == 0);
+
+        // Difference (partial overlap, full containment, disjoint)
+        auto diff = Difference(s1, s2);
+        REQUIRE(diff.GetSize() == 4); // 6 - 2
+        int diffSum = 0;
+        for(int v : diff) {
+            diffSum += v;
+        }
+        REQUIRE(diffSum == mat(1, 1) + mat(2, 1) + mat(3, 1) + mat(1, 2));
+        REQUIRE(Difference(s1, mat.GetView()).IsEmpty());
+        REQUIRE(Difference(mat.Slice(0, 0, 2, 2), sDisjoint).GetSize() == 4);
+
+        // Union (overlapping positive offset, negative offset, disjoint, empty, mutable+const)
+        auto uPos = Union(s1, s2);
+        REQUIRE(uPos.GetSize() == 10); // 6 + 6 - 2
+        auto uNeg = Union(s2, static_cast<GridView<const int>>(s1));
+        static_assert(std::is_same_v<decltype(uNeg), GridSelection<const int>>);
+        REQUIRE(uNeg.GetSize() == 10);
+
+        int uPosSum = 0, uNegSum = 0;
+        for(int v : uPos) uPosSum += v;
+        for(int v : uNeg) uNegSum += v;
+        REQUIRE(uPosSum == uNegSum);
+
+        // Disjoint union preserves both regions' exact cells
+        auto dA = mat.Slice(0, 0, 2, 2);
+        auto dB = mat.Slice(4, 3, 2, 2);
+        auto uDisj = Union(dA, dB);
+        REQUIRE(uDisj.GetSize() == 8);
+        int expectedDisj = 0;
+        for(int v : dA) expectedDisj += v;
+        for(int v : dB) expectedDisj += v;
+        int actualDisj = 0;
+        for(int v : uDisj) actualDisj += v;
+        REQUIRE(actualDisj == expectedDisj);
+
+        // Empty union
+        auto uEmpty = Union(GridView<int>{}, dA);
+        REQUIRE(uEmpty.GetSize() == 4);
+
+        // GridView::IsCompatible checks
+        REQUIRE(s1.IsCompatible(s2));
+        REQUIRE(s1.IsCompatible(static_cast<GridView<const int>>(s2)));
+        REQUIRE(t1.IsCompatible(t2));
+        REQUIRE_FALSE(s1.IsCompatible(t1)); // normal vs transposed (different stride)
+        Grid<int> otherWidth(4, 4);
+        REQUIRE_FALSE(s1.IsCompatible(otherWidth.GetView())); // different grid width/stride
+        Grid<float> floatGrid(6, 5);
+        REQUIRE_FALSE(s1.IsCompatible(floatGrid.GetView())); // different element type
+        REQUIRE(img.GetGridView(0).Slice(0, 0, 2, 2).IsCompatible(img.GetGridView(0).Slice(1, 1, 2, 2)));
+        REQUIRE_FALSE(img.GetGridView(0).IsCompatible(img.GetGridView(1))); // different RGBA channel
+        REQUIRE_FALSE(s1.IsCompatible(GridView<int>{})); // null view
+        REQUIRE_FALSE(GridView<int>{}.IsCompatible(s1));
     }
 
     SECTION("Neighbors (4-way and 8-way) at center, edge, corner, 1x1, and out-of-bounds") {
         auto n4 = g.Neighbors(1, 1, Connectivity::Four);
-        REQUIRE(n4.GetPoints() == std::vector<Point>{{1, 0}, {0, 1}, {2, 1}, {1, 2}});
+        REQUIRE(n4.GetPoints().Points == std::vector<Point>{{1, 0}, {0, 1}, {2, 1}, {1, 2}});
 
         auto n8 = g.Neighbors(Point(1, 1), Connectivity::Eight);
-        REQUIRE(n8.GetPoints() == std::vector<Point>{
+        REQUIRE(n8.GetPoints().Points == std::vector<Point>{
             {0, 0}, {1, 0}, {2, 0},
             {0, 1},         {2, 1},
             {0, 2}, {1, 2}, {2, 2}
@@ -1707,7 +1828,7 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
 
         const Grid<int> &cg = g;
         auto cn4 = cg.Neighbors(0, 0);
-        REQUIRE(cn4.GetPoints() == std::vector<Point>{{1, 0}, {0, 1}});
+        REQUIRE(cn4.GetPoints().Points == std::vector<Point>{{1, 0}, {0, 1}});
 
         // Mutating through Neighbors
         n4.Fill(55);

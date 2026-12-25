@@ -3,6 +3,7 @@
 #include "../Utils/Assert.h"
 #include "../Geometry/Size.h"
 #include "../Geometry/Point.h"
+#include "../Geometry/PointList.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -221,7 +222,7 @@ namespace Gorgon::Containers {
      *
      * @note Performance warning: GridSelection is significantly heavier in memory and slower
      * to construct, query, and iterate than GridView because it stores an explicit list of
-     * coordinates (`std::vector<Geometry::Point>`) and performs indirect memory lookups.
+     * coordinates (`Geometry::PointList<Geometry::Point>`) and performs indirect memory lookups.
      * Prefer GridView / Slice whenever working with rectangular or strided sub-regions.
      */
     template<class T_>
@@ -243,72 +244,97 @@ namespace Gorgon::Containers {
         GridSelection() = default;
 
         /// Constructs a GridSelection from raw data, grid size, stride, and a list of points.
-        GridSelection(T_ *data, Geometry::Size size, Geometry::Size stride, std::vector<Geometry::Point> points = {}) :
+        GridSelection(T_ *data, Geometry::Size size, Geometry::Size stride, Geometry::PointList<Geometry::Point> points = {}) :
             data(data), size(size), stride(stride), points(std::move(points))
         { }
 
         /// Constructs a GridSelection assuming row-major contiguous stride `{1, size.Width}`.
-        GridSelection(T_ *data, Geometry::Size size, std::vector<Geometry::Point> points = {}) :
+        GridSelection(T_ *data, Geometry::Size size, Geometry::PointList<Geometry::Point> points = {}) :
             data(data), size(size), stride{1, size.Width}, points(std::move(points))
         { }
 
         /// Constructs a GridSelection referencing the specified points within the given GridView.
-        GridSelection(const GridView<T_> &view, std::vector<Geometry::Point> points);
+        GridSelection(const GridView<T_> &view, Geometry::PointList<Geometry::Point> points);
 
         /// Converts a GridView into a GridSelection containing all cells in row-major order.
         /// Note: heavier in memory and slower than GridView.
         GridSelection(const GridView<T_> &view);
 
-        /// Copy constructor. Copies the coordinate list while referencing the same backing grid.
-        GridSelection(const GridSelection &) = default;
+        /// Copy constructor. Duplicates the coordinate list while referencing the same backing grid.
+        GridSelection(const GridSelection &other) :
+            data(other.data),
+            size(other.size),
+            stride(other.stride),
+            points(other.points.Duplicate())
+        { }
 
         /// Move constructor.
-        GridSelection(GridSelection &&) noexcept = default;
+        GridSelection(GridSelection &&other) noexcept {
+            Swap(other);
+        }
 
-        /// Copy assignment operator.
-        GridSelection &operator=(const GridSelection &) = default;
+        /// Copy assignment operator. Duplicates the coordinate list while referencing the same backing grid.
+        GridSelection &operator=(const GridSelection &other) {
+            if(this != &other) {
+                data = other.data;
+                size = other.size;
+                stride = other.stride;
+                points = other.points.Duplicate();
+            }
+            return *this;
+        }
 
         /// Move assignment operator.
-        GridSelection &operator=(GridSelection &&) noexcept = default;
+        GridSelection &operator=(GridSelection &&other) noexcept {
+            if(this != &other) {
+                data = nullptr;
+                size = {0, 0};
+                stride = {0, 0};
+                points.Clear();
+                Swap(other);
+            }
+            return *this;
+        }
 
         /// Duplicates this selection's coordinate list (still referencing the same backing grid).
         GridSelection Duplicate() const {
-            return *this;
+            return GridSelection(data, size, stride, points.Duplicate());
         }
 
         /// Allows converting a mutable GridSelection to a const GridSelection.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         operator GridSelection<const U_>() const {
-            return GridSelection<const U_>(data, size, stride, points);
+            return GridSelection<const U_>(data, size, stride, points.Duplicate());
         }
 
-        /// Swaps the contents of two GridSelections.
+        /// Swaps the selected cells of two GridSelections. Does not swap
+        /// underlying grid data.
         void Swap(GridSelection &other) noexcept {
             using std::swap;
             swap(data, other.data);
             swap(size, other.size);
             swap(stride, other.stride);
-            swap(points, other.points);
+            points.Swap(other.points);
         }
 
         /// Returns the number of selected points.
         size_t GetSize() const {
-            return points.size();
+            return points.GetSize();
         }
 
         /// Returns the number of selected points.
         size_t GetCount() const {
-            return points.size();
+            return points.GetSize();
         }
 
         /// Returns the number of selected points.
         size_t GetTotalSize() const {
-            return points.size();
+            return points.GetSize();
         }
 
         /// Returns true if no points are selected.
         bool IsEmpty() const {
-            return points.empty();
+            return points.IsEmpty();
         }
 
         /// Returns the dimensions of the underlying grid.
@@ -331,20 +357,25 @@ namespace Gorgon::Containers {
             return data;
         }
 
+        /// Returns a mutable reference to the selected coordinate list.
+        Geometry::PointList<Geometry::Point> &GetPoints() {
+            return points;
+        }
+
         /// Returns a const reference to the selected coordinate list.
-        const std::vector<Geometry::Point> &GetPoints() const {
+        const Geometry::PointList<Geometry::Point> &GetPoints() const {
             return points;
         }
 
         /// Returns the coordinate at the specified selection index.
         Geometry::Point GetPoint(size_t index) const {
-            ASSERT(index < points.size(), "Selection index out of bounds");
+            ASSERT(index < points.GetSize(), "Selection index out of bounds");
             return points[index];
         }
 
         /// Returns a reference to the value of the cell at the specified selection index.
         T_ &operator[](size_t index) {
-            ASSERT(index < points.size(), "Selection index out of bounds");
+            ASSERT(index < points.GetSize(), "Selection index out of bounds");
             const Geometry::Point pt = points[index];
             ASSERT(IsInside(pt), "Selected point out of grid bounds");
             return data[pt.X * stride.Width + pt.Y * stride.Height];
@@ -352,7 +383,7 @@ namespace Gorgon::Containers {
 
         /// Returns a const reference to the value of the cell at the specified selection index.
         const T_ &operator[](size_t index) const {
-            ASSERT(index < points.size(), "Selection index out of bounds");
+            ASSERT(index < points.GetSize(), "Selection index out of bounds");
             const Geometry::Point pt = points[index];
             ASSERT(IsInside(pt), "Selected point out of grid bounds");
             return data[pt.X * stride.Width + pt.Y * stride.Height];
@@ -417,192 +448,235 @@ namespace Gorgon::Containers {
 
         /// Returns a mutable iterator to the first selected element.
         Iterator begin() {
-            return Iterator(data, size, stride, points.data(), 0, points.size());
+            return Iterator(data, size, stride, points.Points.data(), 0, points.GetSize());
         }
 
         /// Returns a const iterator to the first selected element.
         ConstIterator begin() const {
-            return ConstIterator(data, size, stride, points.data(), 0, points.size());
+            return ConstIterator(data, size, stride, points.Points.data(), 0, points.GetSize());
         }
 
         /// Returns a mutable iterator past the last selected element.
         Iterator end() {
-            return Iterator(data, size, stride, points.data(), points.size(), points.size());
+            return Iterator(data, size, stride, points.Points.data(), points.GetSize(), points.GetSize());
         }
 
         /// Returns a const iterator past the last selected element.
         ConstIterator end() const {
-            return ConstIterator(data, size, stride, points.data(), points.size(), points.size());
-        }
-
-        /// Returns the union of this selection and other, preserving relative order and removing duplicates.
-        template<class O_, std::enable_if_t<std::is_same_v<RawType, std::remove_const_t<O_>>, int> = 0>
-        GridSelection<T_> Union(const GridSelection<O_> &other) const {
-            ASSERT(!data || !other.data || points.empty() || other.points.empty() ||
-                   (data == other.data && stride == other.stride),
-                   "Cannot combine selections from different grids");
-
-            std::vector<Geometry::Point> result;
-            result.reserve(points.size() + other.points.size());
-
-            if(points.size() + other.points.size() <= 32) {
-                // Small combined selection, linear scan avoids sort and allocation overhead
-                for(const auto &p : points) {
-                    if(std::find(result.begin(), result.end(), p) == result.end()) {
-                        result.push_back(p);
-                    }
-                }
-                for(const auto &p : other.points) {
-                    if(std::find(result.begin(), result.end(), p) == result.end()) {
-                        result.push_back(p);
-                    }
-                }
-            }
-            else {
-                // Larger selection, maintain sorted lookup table for O((N + M) log(N + M)) deduplication
-                auto pointLess = [](Geometry::Point a, Geometry::Point b) {
-                    return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
-                };
-                std::vector<Geometry::Point> seen;
-                seen.reserve(points.size() + other.points.size());
-                auto addUnique = [&](const std::vector<Geometry::Point> &src) {
-                    for(const auto &p : src) {
-                        auto it = std::lower_bound(seen.begin(), seen.end(), p, pointLess);
-                        if(it == seen.end() || *it != p) {
-                            seen.insert(it, p);
-                            result.push_back(p);
-                        }
-                    }
-                };
-                addUnique(points);
-                addUnique(other.points);
-            }
-
-            T_ *resData = data ? data : nullptr;
-            const Geometry::Size resSize = data ? size : other.size;
-            const Geometry::Size resStride = data ? stride : other.stride;
-            return GridSelection<T_>(resData, resSize, resStride, std::move(result));
-        }
-
-        /// Returns the intersection of this selection and other, preserving this selection's order without duplicates.
-        template<class O_, std::enable_if_t<std::is_same_v<RawType, std::remove_const_t<O_>>, int> = 0>
-        GridSelection<T_> Intersection(const GridSelection<O_> &other) const {
-            ASSERT(!data || !other.data || points.empty() || other.points.empty() ||
-                   (data == other.data && stride == other.stride),
-                   "Cannot combine selections from different grids");
-
-            std::vector<Geometry::Point> result;
-            if(points.empty() || other.points.empty()) {
-                return GridSelection<T_>(data, size, stride, std::move(result));
-            }
-
-            if(other.points.size() <= 32) {
-                // Small right-hand selection, linear scan avoids sorting overhead
-                for(const auto &p : points) {
-                    if(std::find(other.points.begin(), other.points.end(), p) != other.points.end() &&
-                       std::find(result.begin(), result.end(), p) == result.end()) {
-                        result.push_back(p);
-                    }
-                }
-            }
-            else {
-                // Larger right-hand selection, sort once and binary search
-                auto pointLess = [](Geometry::Point a, Geometry::Point b) {
-                    return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
-                };
-                std::vector<Geometry::Point> sortedOther = other.points;
-                std::sort(sortedOther.begin(), sortedOther.end(), pointLess);
-                sortedOther.erase(std::unique(sortedOther.begin(), sortedOther.end()), sortedOther.end());
-
-                std::vector<Geometry::Point> seen;
-                for(const auto &p : points) {
-                    if(std::binary_search(sortedOther.begin(), sortedOther.end(), p, pointLess)) {
-                        auto it = std::lower_bound(seen.begin(), seen.end(), p, pointLess);
-                        if(it == seen.end() || *it != p) {
-                            seen.insert(it, p);
-                            result.push_back(p);
-                        }
-                    }
-                }
-            }
-
-            return GridSelection<T_>(data, size, stride, std::move(result));
-        }
-
-        /// Returns the difference (this minus other), preserving this selection's order without duplicates.
-        template<class O_, std::enable_if_t<std::is_same_v<RawType, std::remove_const_t<O_>>, int> = 0>
-        GridSelection<T_> Difference(const GridSelection<O_> &other) const {
-            ASSERT(!data || !other.data || points.empty() || other.points.empty() ||
-                   (data == other.data && stride == other.stride),
-                   "Cannot combine selections from different grids");
-
-            std::vector<Geometry::Point> result;
-            if(points.empty()) {
-                return GridSelection<T_>(data, size, stride, std::move(result));
-            }
-
-            if(other.points.size() <= 32 && points.size() <= 32) {
-                // Small selections, linear scan avoids sorting overhead
-                for(const auto &p : points) {
-                    if(std::find(other.points.begin(), other.points.end(), p) == other.points.end() &&
-                       std::find(result.begin(), result.end(), p) == result.end()) {
-                        result.push_back(p);
-                    }
-                }
-            }
-            else {
-                // Larger selections, sort right-hand points once and binary search
-                auto pointLess = [](Geometry::Point a, Geometry::Point b) {
-                    return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
-                };
-                std::vector<Geometry::Point> sortedOther = other.points;
-                std::sort(sortedOther.begin(), sortedOther.end(), pointLess);
-                sortedOther.erase(std::unique(sortedOther.begin(), sortedOther.end()), sortedOther.end());
-
-                std::vector<Geometry::Point> seen;
-                for(const auto &p : points) {
-                    if(!std::binary_search(sortedOther.begin(), sortedOther.end(), p, pointLess)) {
-                        auto it = std::lower_bound(seen.begin(), seen.end(), p, pointLess);
-                        if(it == seen.end() || *it != p) {
-                            seen.insert(it, p);
-                            result.push_back(p);
-                        }
-                    }
-                }
-            }
-
-            return GridSelection<T_>(data, size, stride, std::move(result));
-        }
-
-        /// Shorthand operator for Union.
-        template<class O_, std::enable_if_t<std::is_same_v<RawType, std::remove_const_t<O_>>, int> = 0>
-        GridSelection<T_> operator|(const GridSelection<O_> &other) const {
-            return Union(other);
-        }
-
-        /// Shorthand operator for Intersection.
-        template<class O_, std::enable_if_t<std::is_same_v<RawType, std::remove_const_t<O_>>, int> = 0>
-        GridSelection<T_> operator&(const GridSelection<O_> &other) const {
-            return Intersection(other);
-        }
-
-        /// Shorthand operator for Difference.
-        template<class O_, std::enable_if_t<std::is_same_v<RawType, std::remove_const_t<O_>>, int> = 0>
-        GridSelection<T_> operator-(const GridSelection<O_> &other) const {
-            return Difference(other);
+            return ConstIterator(data, size, stride, points.Points.data(), points.GetSize(), points.GetSize());
         }
 
     private:
         T_ *data = nullptr;
         Geometry::Size size = {0, 0};
         Geometry::Size stride = {0, 0};
-        std::vector<Geometry::Point> points;
+        Geometry::PointList<Geometry::Point> points;
     };
 
     /// Swaps the contents of two GridSelections.
     template<class T_>
     void swap(GridSelection<T_> &a, GridSelection<T_> &b) noexcept {
         a.Swap(b);
+    }
+
+    /// Returns the union of two GridSelections, preserving relative order and removing duplicates.
+    /// Result element type is const if either input selection is const.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Union(const GridSelection<T_> &left, const GridSelection<O_> &right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+
+        const auto &lPts = left.GetPoints();
+        const auto &rPts = right.GetPoints();
+
+        ASSERT(!left.GetData() || !right.GetData() || lPts.IsEmpty() || rPts.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine selections from different grids");
+
+        std::vector<Geometry::Point> result;
+        result.reserve(lPts.GetSize() + rPts.GetSize());
+
+        if(lPts.GetSize() + rPts.GetSize() <= 32) {
+            // Small combined selection, linear scan avoids sort and allocation overhead
+            for(const auto &p : lPts) {
+                if(std::find(result.begin(), result.end(), p) == result.end()) {
+                    result.push_back(p);
+                }
+            }
+            for(const auto &p : rPts) {
+                if(std::find(result.begin(), result.end(), p) == result.end()) {
+                    result.push_back(p);
+                }
+            }
+        }
+        else {
+            // Larger selection, maintain sorted lookup table for O((N + M) log(N + M)) deduplication
+            auto pointLess = [](Geometry::Point a, Geometry::Point b) {
+                return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
+            };
+            std::vector<Geometry::Point> seen;
+            seen.reserve(lPts.GetSize() + rPts.GetSize());
+            auto addUnique = [&](const Geometry::PointList<Geometry::Point> &src) {
+                for(const auto &p : src) {
+                    auto it = std::lower_bound(seen.begin(), seen.end(), p, pointLess);
+                    if(it == seen.end() || *it != p) {
+                        seen.insert(it, p);
+                        result.push_back(p);
+                    }
+                }
+            };
+            addUnique(lPts);
+            addUnique(rPts);
+        }
+
+        const bool useLeft = left.GetData() != nullptr;
+        ResultT *resData = useLeft ? const_cast<ResultT *>(left.GetData()) : const_cast<ResultT *>(right.GetData());
+        const Geometry::Size resSize = useLeft ? left.GetGridSize() : right.GetGridSize();
+        const Geometry::Size resStride = useLeft ? left.GetStride() : right.GetStride();
+        return GridSelection<ResultT>(resData, resSize, resStride, std::move(result));
+    }
+
+    /// Returns the intersection of two GridSelections, preserving left's order without duplicates.
+    /// Result element type is const if either input selection is const.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto Intersect(const GridSelection<T_> &left, const GridSelection<O_> &right) {
+        using RawT = std::remove_const_t<T_>;
+        using ResultT = std::conditional_t<std::is_const_v<T_> || std::is_const_v<O_>, const RawT, RawT>;
+
+        const auto &lPts = left.GetPoints();
+        const auto &rPts = right.GetPoints();
+
+        ASSERT(!left.GetData() || !right.GetData() || lPts.IsEmpty() || rPts.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine selections from different grids");
+
+        ResultT *resData = const_cast<ResultT *>(left.GetData());
+        std::vector<Geometry::Point> result;
+        if(lPts.IsEmpty() || rPts.IsEmpty()) {
+            return GridSelection<ResultT>(resData, left.GetGridSize(), left.GetStride(), std::move(result));
+        }
+
+        if(rPts.GetSize() <= 32) {
+            // Small right-hand selection, linear scan avoids sorting overhead
+            for(const auto &p : lPts) {
+                if(std::find(rPts.begin(), rPts.end(), p) != rPts.end() &&
+                   std::find(result.begin(), result.end(), p) == result.end()) {
+                    result.push_back(p);
+                }
+            }
+        }
+        else {
+            // Larger right-hand selection, sort once and binary search
+            auto pointLess = [](Geometry::Point a, Geometry::Point b) {
+                return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
+            };
+            std::vector<Geometry::Point> sortedOther = rPts.Points;
+            std::sort(sortedOther.begin(), sortedOther.end(), pointLess);
+            sortedOther.erase(std::unique(sortedOther.begin(), sortedOther.end()), sortedOther.end());
+
+            std::vector<Geometry::Point> seen;
+            for(const auto &p : lPts) {
+                if(std::binary_search(sortedOther.begin(), sortedOther.end(), p, pointLess)) {
+                    auto it = std::lower_bound(seen.begin(), seen.end(), p, pointLess);
+                    if(it == seen.end() || *it != p) {
+                        seen.insert(it, p);
+                        result.push_back(p);
+                    }
+                }
+            }
+        }
+
+        return GridSelection<ResultT>(resData, left.GetGridSize(), left.GetStride(), std::move(result));
+    }
+
+    /// Returns the difference of two GridSelections (left minus right), preserving left's order and mutability without duplicates.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    GridSelection<T_> Difference(const GridSelection<T_> &left, const GridSelection<O_> &right) {
+        const auto &lPts = left.GetPoints();
+        const auto &rPts = right.GetPoints();
+
+        ASSERT(!left.GetData() || !right.GetData() || lPts.IsEmpty() || rPts.IsEmpty() ||
+               (left.GetData() == right.GetData() && left.GetStride() == right.GetStride()),
+               "Cannot combine selections from different grids");
+
+        std::vector<Geometry::Point> result;
+        if(lPts.IsEmpty()) {
+            return GridSelection<T_>(const_cast<T_ *>(left.GetData()), left.GetGridSize(), left.GetStride(), std::move(result));
+        }
+
+        if(rPts.GetSize() <= 32 && lPts.GetSize() <= 32) {
+            // Small selections, linear scan avoids sorting overhead
+            for(const auto &p : lPts) {
+                if(std::find(rPts.begin(), rPts.end(), p) == rPts.end() &&
+                   std::find(result.begin(), result.end(), p) == result.end()) {
+                    result.push_back(p);
+                }
+            }
+        }
+        else {
+            // Larger selections, sort right-hand points once and binary search
+            auto pointLess = [](Geometry::Point a, Geometry::Point b) {
+                return a.Y < b.Y || (a.Y == b.Y && a.X < b.X);
+            };
+            std::vector<Geometry::Point> sortedOther = rPts.Points;
+            std::sort(sortedOther.begin(), sortedOther.end(), pointLess);
+            sortedOther.erase(std::unique(sortedOther.begin(), sortedOther.end()), sortedOther.end());
+
+            std::vector<Geometry::Point> seen;
+            for(const auto &p : lPts) {
+                if(!std::binary_search(sortedOther.begin(), sortedOther.end(), p, pointLess)) {
+                    auto it = std::lower_bound(seen.begin(), seen.end(), p, pointLess);
+                    if(it == seen.end() || *it != p) {
+                        seen.insert(it, p);
+                        result.push_back(p);
+                    }
+                }
+            }
+        }
+
+        return GridSelection<T_>(const_cast<T_ *>(left.GetData()), left.GetGridSize(), left.GetStride(), std::move(result));
+    }
+
+    /// Shorthand operator for Union of two GridSelections.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto operator|(const GridSelection<T_> &left, const GridSelection<O_> &right) {
+        return Union(left, right);
+    }
+
+    /// Shorthand operator for Intersect of two GridSelections.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    auto operator&(const GridSelection<T_> &left, const GridSelection<O_> &right) {
+        return Intersect(left, right);
+    }
+
+    /// Shorthand operator for Difference of two GridSelections.
+    template<class T_, class O_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>>, int> = 0>
+    GridSelection<T_> operator-(const GridSelection<T_> &left, const GridSelection<O_> &right) {
+        return Difference(left, right);
+    }
+
+    /// Translates all selected coordinates in place by (x, y) and removes any points falling outside grid bounds.
+    template<class T_>
+    void Translate(GridSelection<T_> &selection, int x, int y) {
+        auto &pts = selection.GetPoints();
+        Geometry::Translate(pts, x, y);
+        const Geometry::Size gridSize = selection.GetGridSize();
+        auto &vec = pts.Points;
+        vec.erase(std::remove_if(vec.begin(), vec.end(), [gridSize](Geometry::Point p) {
+            return p.X < 0 || p.Y < 0 || p.X >= gridSize.Width || p.Y >= gridSize.Height;
+        }), vec.end());
+    }
+
+    /// Translates all selected coordinates in place by offset and removes any points falling outside grid bounds.
+    template<class T_>
+    void Translate(GridSelection<T_> &selection, Geometry::Point offset) {
+        Translate(selection, offset.X, offset.Y);
     }
 
 }
