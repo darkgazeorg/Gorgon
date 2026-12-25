@@ -1,6 +1,7 @@
 #include "X11.h"
 
 #include "../../WindowManager.h"
+#include "../../Main.h"
 #include <X11/Xutil.h>
 #include <X11/XKBlib.h>
 #include <unistd.h>
@@ -123,10 +124,41 @@ namespace Gorgon :: WindowManager {
             context=reinterpret_cast<intptr_t>(&data);
         }
 
+#ifndef GORGON_GL_VULKAN
+        /// Applies vsync mode to the given window if it is changed. Its context should be active.
+        static void applyvsync(Gorgon::internal::windowdata &data) {
+            int interval = GetVSync() == VSync::Off ? 0 : 1;
+
+            if(data.swapinterval == interval) return;
+
+            data.swapinterval = interval;
+
+            //function pointers can be non-null even if the extension is not supported
+            auto list = glXQueryExtensionsString(WindowManager::display, XDefaultScreen(WindowManager::display));
+            std::string extensions = list ? list : "";
+
+            if(extensions.find("GLX_EXT_swap_control") != std::string::npos) {
+                auto set = reinterpret_cast<void (*)(Display *, GLXDrawable, int)>(
+                    glXGetProcAddress(reinterpret_cast<const GLubyte *>("glXSwapIntervalEXT"))
+                );
+
+                if(set) set(WindowManager::display, data.handle, interval);
+            }
+            else if(extensions.find("GLX_MESA_swap_control") != std::string::npos) {
+                auto set = reinterpret_cast<int (*)(unsigned int)>(
+                    glXGetProcAddress(reinterpret_cast<const GLubyte *>("glXSwapIntervalMESA"))
+                );
+
+                if(set) set((unsigned int)interval);
+            }
+        }
+#endif
+
         void finalizerender(Gorgon::internal::windowdata &data) {
 #ifdef GORGON_GL_VULKAN
             GL::Present();
 #else
+            applyvsync(data);
             glFinish();
             glFlush();
             glXSwapBuffers(WindowManager::display, data.handle);

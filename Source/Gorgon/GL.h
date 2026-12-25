@@ -70,6 +70,9 @@ namespace Gorgon {
 		/// Clears the window pointed by the active context
 		void Clear();
 
+		/// Called by Gorgon::SetVSync when the mode is changed. Use Gorgon::SetVSync instead.
+		void VSyncChanged();
+
 		/// Sets default clear parameters as current.
 		void SetDefaultClear();
 
