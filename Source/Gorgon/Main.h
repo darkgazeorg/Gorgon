@@ -76,7 +76,7 @@ namespace Gorgon {
 
         /// The most recent frame is displayed at every refresh, no tearing. Falls back to On if it is not
         /// supported. This is the default.
-        Adaptive,
+        MAILBOX,
 
         /// Frames are displayed as soon as possible, could cause tearing. Falls back to Adaptive, then to On if
         /// it is not supported. Frame rate should be limited with SetFrameRateLimit.

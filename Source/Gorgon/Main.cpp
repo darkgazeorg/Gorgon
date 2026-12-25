@@ -71,7 +71,7 @@ namespace Gorgon {
 
 	unsigned long minframeduration = 16;
 
-	VSync vsync = VSync::Adaptive;
+	VSync vsync = VSync::MAILBOX;
 
 	namespace internal {
 		std::string systemname;
