@@ -19,6 +19,13 @@ using namespace Gorgon::Geometry;
 using namespace Gorgon::Graphics;
 
 namespace {
+    // Disable expensive stack trace resolution while still throwing AssertationException in tests.
+    [[maybe_unused]] const bool disableAssertBacktrace = []() {
+        Gorgon::Utils::AssertBacktrace = false;
+        Gorgon::Utils::AssertOutput = false;
+        return true;
+    }();
+
     int SumConstView(GridView<const int> view) {
         int sum = 0;
         for(int y = 0; y < view.GetHeight(); ++y) {
