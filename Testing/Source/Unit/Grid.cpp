@@ -5,6 +5,7 @@
 
 #include <Gorgon/Containers/Grid.h>
 #include <Gorgon/Containers/Image.h>
+#include <Gorgon/CGI/Line.h>
 #include <Gorgon/Graphics/Bitmap.h>
 #include <algorithm>
 #include <cmath>
@@ -4129,4 +4130,85 @@ TEST_CASE("Graphics::Bitmap grid views, implicit conversions, and ToGrid interop
     // GetRGBAfView throws on Byte Bitmap
     REQUIRE_THROWS_AS(bmp.GetRGBAfView(), std::runtime_error);
     REQUIRE_THROWS_AS(cbmp.GetRGBAfView(), std::runtime_error);
+}
+
+TEST_CASE("Image and Bitmap FloodFill with CGI crossing lines", "[Grid][GridView][Image][Bitmap][FloodFill]") {
+    const RGBA bgColor{255, 255, 255, 255};
+    const RGBA lineColor{200, 30, 30, 255};
+    const RGBA fillColor{20, 180, 60, 255};
+    const Point seed{20, 20};
+
+    auto drawCrossingLines = [&](Image &img) {
+        img.Clear();
+        img.GetRGBAView().Fill(bgColor);
+        const PointList<Pointf> line1{{2.0f, 2.0f}, {38.0f, 38.0f}};
+        const PointList<Pointf> line2{{38.0f, 2.0f}, {2.0f, 38.0f}};
+        Gorgon::CGI::DrawLines(img, line1, Gorgon::CGI::StrokeSettings{3.0f}, Gorgon::CGI::SolidFill<>{lineColor});
+        Gorgon::CGI::DrawLines(img, line2, Gorgon::CGI::StrokeSettings{3.0f}, Gorgon::CGI::SolidFill<>{lineColor});
+    };
+
+    SECTION("Exact-color FloodFill on Image using only GridView") {
+        Image img(Size(40, 40), ColorMode::RGBA);
+        drawCrossingLines(img);
+
+        GridView<RGBA> view = img.GetRGBAView();
+        REQUIRE(view(seed) == lineColor);
+
+        const size_t exactFilled = FloodFill(view, seed, fillColor);
+        REQUIRE(exactFilled > 50);
+
+        // Both crossing lines near their ends are filled, while background corners stay untouched
+        REQUIRE(view(seed) == fillColor);
+        REQUIRE(view(6, 6) == fillColor);
+        REQUIRE(view(34, 34) == fillColor);
+        REQUIRE(view(34, 6) == fillColor);
+        REQUIRE(view(6, 34) == fillColor);
+        REQUIRE(view(0, 0) == bgColor);
+        REQUIRE(view(39, 0) == bgColor);
+        REQUIRE(view(0, 39) == bgColor);
+        REQUIRE(view(39, 39) == bgColor);
+        REQUIRE(view(20, 0) == bgColor);
+    }
+
+    SECTION("Tolerance-based lambda FloodFill captures anti-aliased CGI edge pixels") {
+        Image exactImg(Size(40, 40), ColorMode::RGBA);
+        Image tolImg(Size(40, 40), ColorMode::RGBA);
+        drawCrossingLines(exactImg);
+        drawCrossingLines(tolImg);
+
+        GridView<RGBA> exactView = exactImg.GetRGBAView();
+        const size_t exactFilled = FloodFill(exactView, seed, fillColor);
+
+        GridView<RGBA> tolView = tolImg.GetRGBAView();
+        const RGBA target = tolView(seed);
+        const int tolerance = 350; // Manhattan RGBA distance captures anti-aliased red-to-white edges
+        auto withinTolerance = [&](const RGBA &px) {
+            const int diff =
+                std::abs(int(px.R) - int(target.R)) +
+                std::abs(int(px.G) - int(target.G)) +
+                std::abs(int(px.B) - int(target.B)) +
+                std::abs(int(px.A) - int(target.A));
+            return diff <= tolerance;
+        };
+
+        const size_t tolFilled = FloodFill(tolView, seed, fillColor, withinTolerance);
+        REQUIRE(tolFilled > exactFilled);
+        REQUIRE(tolView(seed) == fillColor);
+        REQUIRE(tolView(6, 6) == fillColor);
+        REQUIRE(tolView(34, 6) == fillColor);
+        REQUIRE(tolView(0, 0) == bgColor);
+        REQUIRE(tolView(39, 39) == bgColor);
+        REQUIRE(tolView(20, 0) == bgColor);
+    }
+
+    SECTION("FloodFill directly on Graphics::Bitmap via GridView") {
+        Bitmap bmp(40, 40, ColorMode::RGBA);
+        drawCrossingLines(bmp.GetData());
+
+        GridView<RGBA> view = bmp;
+        const size_t filled = FloodFill(view, seed, fillColor);
+        REQUIRE(filled > 50);
+        REQUIRE(bmp.GetRGBAView()(seed) == fillColor);
+        REQUIRE(bmp.GetRGBAView()(0, 0) == bgColor);
+    }
 }
