@@ -5,6 +5,7 @@
 
 #include <Gorgon/Containers/Grid.h>
 #include <Gorgon/Containers/Image.h>
+#include <Gorgon/Graphics/Bitmap.h>
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -14,7 +15,12 @@
 
 using namespace Gorgon::Containers;
 using namespace Gorgon::Geometry;
-using namespace Gorgon::Graphics;
+using Gorgon::Byte;
+using Gorgon::Graphics::Bitmap;
+using Gorgon::Graphics::ColorMode;
+using Gorgon::Graphics::Placement;
+using Gorgon::Graphics::RGBA;
+using Gorgon::Graphics::RGBAf;
 
 using Points = Gorgon::Geometry::PointList<Point>;
 
@@ -4069,4 +4075,58 @@ TEST_CASE("GridTraits auto-detects struct member functions", "[Grid][GridTraits]
         REQUIRE(GridTraits<MinimalMemberTile>::IsOpaque(g(1, 0)));
         REQUIRE(g.FindPath(Point(0, 0), Point(2, 0)).IsEmpty());
     }
+}
+
+TEST_CASE("Graphics::Bitmap grid views, implicit conversions, and ToGrid interop", "[Grid][GridView][Bitmap][Image]") {
+    Bitmap bmp(4, 3, ColorMode::RGBA);
+    auto rgbaView = bmp.GetRGBAView();
+    REQUIRE(rgbaView.GetSize() == Size(4, 3));
+    rgbaView.Fill(RGBA{10, 20, 30, 255});
+    rgbaView(2, 1) = RGBA{200, 100, 50, 128};
+
+    // Single-channel and all-channel views
+    auto red = bmp.GetGridView(0);
+    REQUIRE(red.GetSize() == Size(4, 3));
+    REQUIRE(red(0, 0) == 10);
+    REQUIRE(red(2, 1) == 200);
+
+    auto allCh = bmp.GetGridView();
+    REQUIRE(allCh.GetSize() == Size(16, 3));
+    REQUIRE(allCh(8, 1) == 200);
+
+    // Implicit conversions (mutable & const) on Bitmap and Image
+    GridView<RGBA> impRgba = bmp;
+    REQUIRE(impRgba(2, 1) == RGBA{200, 100, 50, 128});
+    GridView<Byte> impBytes = bmp;
+    REQUIRE(impBytes.GetSize() == Size(16, 3));
+
+    const Bitmap &cbmp = bmp;
+    GridView<const RGBA> impCRgba = cbmp;
+    REQUIRE(impCRgba(2, 1) == RGBA{200, 100, 50, 128});
+    GridView<const Byte> impCBytes = cbmp;
+    REQUIRE(impCBytes.GetSize() == Size(16, 3));
+    REQUIRE(cbmp.GetGridView(1)(2, 1) == 100);
+
+    Image &img = bmp.GetData();
+    GridView<Byte> imgImpBytes = img;
+    REQUIRE(imgImpBytes.GetSize() == Size(16, 3));
+    const Image &cimg = img;
+    GridView<const Byte> imgImpCBytes = cimg;
+    REQUIRE(imgImpCBytes.GetSize() == Size(16, 3));
+    GridView<const RGBA> imgImpCRgba = cimg;
+    REQUIRE(imgImpCRgba(2, 1) == RGBA{200, 100, 50, 128});
+
+    // Owning ToGrid conversions
+    auto gRed = cbmp.ToGrid(0);
+    REQUIRE(gRed(2, 1) == 200);
+    auto gAll = cbmp.ToGrid();
+    REQUIRE(gAll.GetSize() == Size(16, 3));
+    auto gRgba = cbmp.ToRGBAGrid();
+    REQUIRE(gRgba(2, 1) == RGBA{200, 100, 50, 128});
+    auto gRgbaf = cbmp.ToRGBAfGrid();
+    REQUIRE(std::abs(gRgbaf(2, 1).R - (200.0f / 255.0f)) < 1e-3f);
+
+    // GetRGBAfView throws on Byte Bitmap
+    REQUIRE_THROWS_AS(bmp.GetRGBAfView(), std::runtime_error);
+    REQUIRE_THROWS_AS(cbmp.GetRGBAfView(), std::runtime_error);
 }

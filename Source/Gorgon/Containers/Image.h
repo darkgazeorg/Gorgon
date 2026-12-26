@@ -100,41 +100,39 @@ namespace Gorgon :: Containers {
             }
 
             /// Converts this image to a GridView<T_>. If the image is not single channel,
-            /// the returned GridView will have a its width multiplied by the number of channels.
+            /// the returned GridView will have its width multiplied by the number of channels.
             operator GridView<T_>() {
-                return {data, size, {cpp, size.Width * cpp}, {1, size.Width}};
+                return GetGridView();
             }
 
+            /// Converts this const image to a GridView<const T_>. If the image is not single channel,
+            /// the returned GridView will have its width multiplied by the number of channels.
             operator GridView<const T_>() const {
-                return {data, size, {cpp, size.Width * cpp}, {1, size.Width}};
+                return GetGridView();
             }
 
             /// Converts this image to a GridView<Graphics::RGBA>. This function will throw an exception
-            /// if the image is not in RGBA mode.
+            /// if the image is not in RGBA mode or its data type is not single byte.
             operator GridView<Graphics::RGBA>() {
-                if(mode != Graphics::ColorMode::RGBA) {
-                    throw std::runtime_error("Cannot convert to RGBA view: image is not in RGBA mode");
-                }
-
-                if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
-                    throw std::runtime_error("Image data type is not single byte");
-                }
-
-                return {reinterpret_cast<Graphics::RGBA*>(data), size, {1, size.Width}};
+                return GetRGBAView();
             }
 
-            /// Converts this image to a GridView<Graphics::RGBA>. This function will throw an exception
-            /// if the image is not in RGBA mode.
+            /// Converts this const image to a GridView<const Graphics::RGBA>. This function will throw an exception
+            /// if the image is not in RGBA mode or its data type is not single byte.
+            operator GridView<const Graphics::RGBA>() const {
+                return GetRGBAView();
+            }
+
+            /// Converts this image to a GridView<Graphics::RGBAf>. This function will throw an exception
+            /// if the image does not have 4 channels or its data type is not float.
             operator GridView<Graphics::RGBAf>() {
-                if(mode != Graphics::ColorMode::RGBA) {
-                    throw std::runtime_error("Cannot convert to RGBA view: image is not in RGBA mode");
-                }
+                return GetRGBAfView();
+            }
 
-                if constexpr(!std::is_same_v<T_, Float>) {
-                    throw std::runtime_error("Image data type is not float");
-                }
-
-                return {reinterpret_cast<Graphics::RGBAf*>(data), size, {1, size.Width}};
+            /// Converts this const image to a GridView<const Graphics::RGBAf>. This function will throw an exception
+            /// if the image does not have 4 channels or its data type is not float.
+            operator GridView<const Graphics::RGBAf>() const {
+                return GetRGBAfView();
             }
 
             /// Duplicates this image, essentially performing the work of copy constructor
