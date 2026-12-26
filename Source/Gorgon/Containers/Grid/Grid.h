@@ -1157,6 +1157,62 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int>>
+    GridView<T_, Traits_> &GridView<T_, Traits_>::Rebind(Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int>>
+    GridView<T_, Traits_> &GridView<T_, Traits_>::Rebind(const Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int>>
+    GridSelection<T_, Traits_> &GridSelection<T_, Traits_>::Rebind(Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int>>
+    GridSelection<T_, Traits_> &GridSelection<T_, Traits_>::Rebind(const Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int>>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::Rebind(Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int>>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::Rebind(const Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int>>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::Rebind(Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int>>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::Rebind(const Grid<O_, OTraits_> &target) {
+        return Rebind(target.GetView());
+    }
+
+    template<class T_, class Traits_>
     template<class O_, class OTraits_, class U_,
              std::enable_if_t<!std::is_const_v<U_> &&
                               std::is_assignable_v<std::remove_const_t<U_> &, const O_ &>, int>>

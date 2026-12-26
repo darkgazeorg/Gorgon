@@ -1,3 +1,4 @@
+#include "Gorgon/Types.h"
 #define CATCH_CONFIG_MAIN
 
 #include <catch2/catch_test_macros.hpp>
@@ -3424,13 +3425,30 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
         REQUIRE(overlay(0, 0) == 0.0f);
         REQUIRE(overlay(3, 2) == 0.0f);
 
-        auto mSub = sub.Rebind(mask);
+        auto mSub = sub.On(mask);
         REQUIRE(mSub.GetOrigin() == Point(1, 0));
         for(uint8_t v : mSub) { REQUIRE(v == 1); }
 
-        // Rebind onto GridView directly
+        // On onto GridView directly
         auto ovSub2 = sub.On(overlay.GetView());
         REQUIRE(ovSub2(0, 0) == 2.5f);
+
+        // In-place Rebind mutates *this and returns a reference to *this
+        Grid<int> other(4, 3, 0);
+        auto &rebound = sub.Rebind(other);
+        REQUIRE(&rebound == &sub);
+        sub.Fill(77);
+        REQUIRE(other(1, 0) == 77);
+        REQUIRE(other(2, 1) == 77);
+        REQUIRE(map(1, 0) == 2); // original grid untouched
+
+        // Const GridView can Rebind onto both mutable and const Grids of same value type
+        GridView<const int> cSub = map.Slice(1, 0, 2, 2);
+        const Grid<int> &cOther = other;
+        cSub.Rebind(cOther);
+        REQUIRE(cSub(0, 0) == 77);
+        cSub.Rebind(map);
+        REQUIRE(cSub(0, 0) == 2);
     }
 
     SECTION("GridSelection::On cross-type lvalue copy, rvalue move, and chaining") {
@@ -3458,10 +3476,25 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
         REQUIRE(fogOfWar(0, 0) == 1);
         REQUIRE(fogOfWar(2, 1) == 1);
 
-        // Rebind alias onto const Grid
+        // On onto const Grid
         const Grid<uint8_t> &cFog = fogOfWar;
-        auto constSel = sel.Rebind(cFog);
+        auto constSel = sel.On(cFog);
         for(uint8_t v : constSel) { REQUIRE(v == 1); }
+
+        // In-place Rebind mutates *this without changing coordinates
+        Grid<int> dest(4, 3, 0);
+        auto &rebound = sel.Rebind(dest);
+        REQUIRE(&rebound == &sel);
+        sel.Fill(42);
+        REQUIRE(dest(0, 0) == 42);
+        REQUIRE(dest(2, 1) == 42);
+        REQUIRE(map(0, 0) == 1); // original grid untouched
+
+        // Const GridSelection can Rebind onto const Grid
+        GridSelection<const int> cSel = map.Filter(1);
+        const Grid<int> &cDest = dest;
+        cSel.Rebind(cDest);
+        for(int v : cSel) { REQUIRE(v == 42); }
     }
 
     SECTION("RowSelection and ColumnSelection On / Rebind") {
@@ -3478,10 +3511,28 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
         REQUIRE(target(5, 2) == 1.5f);
 
         Grid<float> colTarget(4, 5, 0.0f); // same width, different height allowed for ColumnSelection
-        map.Columns().Filter(2, MatchMode::Any).Rebind(colTarget).Fill(3.0f);
+        map.Columns().Filter(2, MatchMode::Any).On(colTarget).Fill(3.0f);
         REQUIRE(colTarget(1, 0) == 3.0f);
         REQUIRE(colTarget(1, 4) == 3.0f);
         REQUIRE(colTarget(0, 0) == 0.0f);
+
+        // In-place Rebind on RowSelection and ColumnSelection
+        Grid<int> rowDest(6, 3, 0);
+        auto &rBound = emptyRows.Rebind(rowDest);
+        REQUIRE(&rBound == &emptyRows);
+        emptyRows.Fill(7);
+        REQUIRE(rowDest(5, 0) == 7);
+        REQUIRE(rowDest(0, 1) == 0);
+        REQUIRE(map(0, 0) == 0);
+
+        auto cols = map.Columns().Filter(2, MatchMode::Any);
+        Grid<int> colDest(4, 5, 0);
+        auto &cBound = cols.Rebind(colDest);
+        REQUIRE(&cBound == &cols);
+        cols.Fill(9);
+        REQUIRE(colDest(1, 0) == 9);
+        REQUIRE(colDest(1, 4) == 9);
+        REQUIRE(map(1, 1) == 2);
     }
 
 #if !defined(NDEBUG) && defined(TEST)
@@ -3575,7 +3626,7 @@ namespace {
 }
 
 TEST_CASE("VisibleCells 360-degree and cone field-of-view (square & hex)", "[Grid][GridView][GridSelection][FOV]") {
-    static constexpr float Pi = 3.14159265358979323846f;
+    using Gorgon::PI;
 
     SECTION("Open room matches Circle and respects includeOrigin") {
         Grid<int> open(9, 9, 0);
@@ -3625,19 +3676,19 @@ TEST_CASE("VisibleCells 360-degree and cone field-of-view (square & hex)", "[Gri
         const Point player{4, 4};
 
         // Looking East (angle 0), 90-degree cone (Pi / 2)
-        auto east = open.VisibleCells(player, 0.0f, Pi * 0.5f, 3.0f);
+        auto east = open.VisibleCells(player, 0.0f, PI * 0.5f, 3.0f);
         REQUIRE(east.Contains(player));
         REQUIRE(east.Contains(7, 4));
         REQUIRE_FALSE(east.Contains(1, 4));
         REQUIRE_FALSE(east.Contains(4, 1));
 
         // Wrap-around looking West (angle Pi)
-        auto west = open.VisibleCells(player, Pi, Pi * 0.5f, 3.0f);
+        auto west = open.VisibleCells(player, PI, PI * 0.5f, 3.0f);
         REQUIRE(west.Contains(1, 4));
         REQUIRE_FALSE(west.Contains(7, 4));
 
         // Pointf direction vector (South = {0, 1})
-        auto south = open.VisibleCells(player, Pointf(0.0f, 1.0f), Pi * 0.5f, 3.0f);
+        auto south = open.VisibleCells(player, Pointf(0.0f, 1.0f), PI * 0.5f, 3.0f);
         REQUIRE(south.Contains(4, 7));
         REQUIRE_FALSE(south.Contains(4, 1));
 
