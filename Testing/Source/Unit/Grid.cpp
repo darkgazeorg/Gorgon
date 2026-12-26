@@ -3496,3 +3496,74 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
     }
 #endif
 }
+
+TEST_CASE("DistanceMetric and Circle selection", "[Grid][GridView][GridSelection][Circle]") {
+    SECTION("All square metrics, includeOrigin, radius edge cases, and clipping") {
+        Grid<int> g(7, 7, 0);
+        const Point c{3, 3};
+
+        // Euclidean radius 2: 1 + 4 + 4 + 4 = 13 cells
+        REQUIRE(g.Circle(c, 2.0f, DistanceMetric::Euclidean, true).GetCount() == 13);
+        REQUIRE(g.Circle(c, 2.0f, DistanceMetric::Euclidean, false).GetCount() == 12);
+
+        // Manhattan radius 2: 1 + 4 + 8 = 13 cells
+        REQUIRE(g.Circle(c, 2.0f, DistanceMetric::Manhattan, true).GetCount() == 13);
+        REQUIRE_FALSE(g.Circle(c, 1.0f, DistanceMetric::Manhattan).Contains(2, 2));
+        REQUIRE(g.Circle(c, 1.0f, DistanceMetric::Manhattan).GetCount() == 5);
+
+        // Chebyshev radius 2: 5x5 = 25 cells
+        REQUIRE(g.Circle(c, 2.0f, DistanceMetric::Chebyshev, true).GetCount() == 25);
+        REQUIRE(g.Circle(c, 1.0f, DistanceMetric::Chebyshev, false).GetCount() == 8);
+
+        // Octile radius 1.5: 3x3 (diagonals are sqrt(2) ~= 1.414 <= 1.5)
+        REQUIRE(g.Circle(c, 1.5f, DistanceMetric::Octile, true).GetCount() == 9);
+        // Octile radius 1.2: excludes diagonals (sqrt(2) > 1.2)
+        REQUIRE(g.Circle(c, 1.2f, DistanceMetric::Octile, true).GetCount() == 5);
+
+        // Walking maps Four->Manhattan, Eight->Octile
+        REQUIRE(g.Circle(c, 1.5f, DistanceMetric::Walking, true, Connectivity::Four).GetCount() == 5);
+        REQUIRE(g.Circle(c, 1.5f, DistanceMetric::Walking, true, Connectivity::Eight).GetCount() == 9);
+
+        // Radius 0 and negative radius
+        REQUIRE(g.Circle(c, 0.0f).GetPoints() == Points{c});
+        REQUIRE(g.Circle(c, 0.0f, DistanceMetric::Euclidean, false).IsEmpty());
+        REQUIRE(g.Circle(c, -1.0f).IsEmpty());
+
+        // Corner clipping
+        REQUIRE(g.Circle(0, 0, 1.0f, DistanceMetric::Manhattan).GetCount() == 3);
+        REQUIRE(g.Circle(0, 0, 1.0f, DistanceMetric::Chebyshev).GetCount() == 4);
+    }
+
+    SECTION("Hex Circle matches Neighbors at radius 1 across all 4 modes and odd-origin Slice") {
+        Grid<int> g(7, 7, 0);
+        auto sub = g.Slice(1, 1, 5, 5);
+        const Connectivity modes[] = {
+            Connectivity::HexPointyOdd,
+            Connectivity::HexPointyEven,
+            Connectivity::HexFlatOdd,
+            Connectivity::HexFlatEven
+        };
+
+        for(auto mode : modes) {
+            for(int y = 1; y <= 3; ++y) {
+                for(int x = 1; x <= 3; ++x) {
+                    const Point p{x, y};
+                    REQUIRE(sub.Circle(p, 1.0f, DistanceMetric::Hex, false, mode).GetPoints() == sub.Neighbors(p, mode).GetPoints());
+                }
+            }
+            // Ring of radius 2 in interior has 1 + 6 + 12 = 19 cells
+            REQUIRE(g.Circle(3, 3, 2.0f, DistanceMetric::Hex, true, mode).GetCount() == 19);
+            REQUIRE(g.Circle(3, 3, 2.0f, DistanceMetric::Walking, true, mode).GetCount() == 19);
+        }
+    }
+
+    SECTION("Difference(map.KeepEmpty(), map.Circle(player, 2)) workflow") {
+        Grid<int> map(7, 7, 0);
+        const Point player{3, 3};
+        auto safe = map.Circle(player, 2.0f, DistanceMetric::Euclidean, true);
+        auto outer = Difference(map.KeepEmpty(), safe);
+        REQUIRE(outer.GetCount() == 49 - 13);
+        REQUIRE_FALSE(outer.Contains(player));
+        REQUIRE(outer.Contains(0, 0));
+    }
+}

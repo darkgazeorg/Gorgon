@@ -66,6 +66,27 @@ namespace Gorgon::Containers {
         None
     };
 
+    /// Distance metric used by Circle, VisibleCells, and heuristic/distance queries.
+    enum class DistanceMetric {
+        /// Standard straight-line distance: sqrt(dx^2 + dy^2).
+        Euclidean,
+
+        /// 4-way grid walking distance: |dx| + |dy|.
+        Manhattan,
+
+        /// 8-way king-move distance: max(|dx|, |dy|).
+        Chebyshev,
+
+        /// 8-way true walking distance where diagonals cost sqrt(2).
+        Octile,
+
+        /// 6-way hexagonal cube distance (uses view origin + Connectivity).
+        Hex,
+
+        /// Automatically picks Manhattan (Four), Octile (Eight), or Hex (Hex*).
+        Walking
+    };
+
     /**
      * Default traits controlling cell semantics, sentinel values, and default algorithm
      * behavior for Grid, GridView, GridSelection, RowSelection, and ColumnSelection.

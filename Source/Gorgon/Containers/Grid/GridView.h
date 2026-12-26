@@ -1124,6 +1124,30 @@ namespace Gorgon::Containers {
             return Neighbors(Geometry::Point{x, y}, connectivity);
         }
 
+        /// Returns a GridSelection containing all in-bounds cells within radius of center under metric.
+        GridSelection<T_, Traits_> Circle(Geometry::Point center, float radius,
+                                          DistanceMetric metric = DistanceMetric::Euclidean,
+                                          bool includeOrigin = true,
+                                          Connectivity connectivity = Traits_::DefaultConnectivity);
+
+        /// Returns a GridSelection containing all in-bounds cells within radius of (x, y) under metric.
+        GridSelection<T_, Traits_> Circle(int x, int y, float radius,
+                                          DistanceMetric metric = DistanceMetric::Euclidean,
+                                          bool includeOrigin = true,
+                                          Connectivity connectivity = Traits_::DefaultConnectivity);
+
+        /// Returns a const GridSelection containing all in-bounds cells within radius of center under metric.
+        GridSelection<const T_, Traits_> Circle(Geometry::Point center, float radius,
+                                                DistanceMetric metric = DistanceMetric::Euclidean,
+                                                bool includeOrigin = true,
+                                                Connectivity connectivity = Traits_::DefaultConnectivity) const;
+
+        /// Returns a const GridSelection containing all in-bounds cells within radius of (x, y) under metric.
+        GridSelection<const T_, Traits_> Circle(int x, int y, float radius,
+                                                DistanceMetric metric = DistanceMetric::Euclidean,
+                                                bool includeOrigin = true,
+                                                Connectivity connectivity = Traits_::DefaultConnectivity) const;
+
         /// Returns a range for iterating over all rows as GridView values: `for(auto row : view.Rows())`.
         RowRange Rows() {
             return RowRange(*this);

@@ -420,6 +420,30 @@ namespace Gorgon::Containers {
             return GetView().Neighbors(x, y, connectivity);
         }
 
+        /// Returns a GridSelection containing all in-bounds cells within radius of center under metric.
+        GridSelection<T_, Traits_> Circle(Geometry::Point center, float radius,
+                                          DistanceMetric metric = DistanceMetric::Euclidean,
+                                          bool includeOrigin = true,
+                                          Connectivity connectivity = Traits_::DefaultConnectivity);
+
+        /// Returns a GridSelection containing all in-bounds cells within radius of (x, y) under metric.
+        GridSelection<T_, Traits_> Circle(int x, int y, float radius,
+                                          DistanceMetric metric = DistanceMetric::Euclidean,
+                                          bool includeOrigin = true,
+                                          Connectivity connectivity = Traits_::DefaultConnectivity);
+
+        /// Returns a const GridSelection containing all in-bounds cells within radius of center under metric.
+        GridSelection<const T_, Traits_> Circle(Geometry::Point center, float radius,
+                                                DistanceMetric metric = DistanceMetric::Euclidean,
+                                                bool includeOrigin = true,
+                                                Connectivity connectivity = Traits_::DefaultConnectivity) const;
+
+        /// Returns a const GridSelection containing all in-bounds cells within radius of (x, y) under metric.
+        GridSelection<const T_, Traits_> Circle(int x, int y, float radius,
+                                                DistanceMetric metric = DistanceMetric::Euclidean,
+                                                bool includeOrigin = true,
+                                                Connectivity connectivity = Traits_::DefaultConnectivity) const;
+
         /// Calls fn for every element in this grid. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
         template<class Fn_>
         void ForEach(Fn_ &&fn);

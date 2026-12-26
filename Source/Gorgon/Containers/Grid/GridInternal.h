@@ -6,6 +6,7 @@
 #include "../../Geometry/Point.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <random>
@@ -283,6 +284,121 @@ namespace Gorgon::Containers {
             }
             outCount = 4;
             return offsets4;
+        }
+
+        /// Cube coordinates for hexagonal grid distance and rounding (Q + R + S == 0).
+        struct HexCube {
+            int Q;
+            int R;
+            int S;
+        };
+
+        /// Lightweight 2D floating-point coordinate for internal geometry helpers.
+        struct Float2 {
+            float X;
+            float Y;
+        };
+
+        /// Converts an offset hex coordinate (in parent-grid space) to cube coordinates.
+        /// Uses bitwise `& 1` so parity is exact for negative coordinates.
+        inline HexCube OffsetToCube(Geometry::Point absPos, Connectivity connectivity) noexcept {
+            int q = 0;
+            int r = 0;
+            switch(connectivity) {
+                case Connectivity::HexPointyOdd:
+                    q = absPos.X - ((absPos.Y - (absPos.Y & 1)) / 2);
+                    r = absPos.Y;
+                    break;
+                case Connectivity::HexPointyEven:
+                    q = absPos.X - ((absPos.Y + (absPos.Y & 1)) / 2);
+                    r = absPos.Y;
+                    break;
+                case Connectivity::HexFlatOdd:
+                    q = absPos.X;
+                    r = absPos.Y - ((absPos.X - (absPos.X & 1)) / 2);
+                    break;
+                case Connectivity::HexFlatEven:
+                    q = absPos.X;
+                    r = absPos.Y - ((absPos.X + (absPos.X & 1)) / 2);
+                    break;
+                default:
+                    q = absPos.X;
+                    r = absPos.Y;
+                    break;
+            }
+            return {q, r, -q - r};
+        }
+
+        /// Computes the 6-way hexagonal step distance between two local cells in a view with `origin`.
+        inline int HexDistance(Geometry::Point a, Geometry::Point b, Geometry::Point origin, Connectivity connectivity) noexcept {
+            const HexCube ca = OffsetToCube({a.X + origin.X, a.Y + origin.Y}, connectivity);
+            const HexCube cb = OffsetToCube({b.X + origin.X, b.Y + origin.Y}, connectivity);
+            return std::max({std::abs(ca.Q - cb.Q), std::abs(ca.R - cb.R), std::abs(ca.S - cb.S)});
+        }
+
+        /// Returns the Euclidean center of a hex cell (unit flat-to-flat spacing = 1.0) in parent-grid space.
+        inline Float2 HexCenterWorld(Geometry::Point absPos, Connectivity connectivity) noexcept {
+            static constexpr float Sqrt3 = 1.7320508075688772935f;
+            static constexpr float HalfSqrt3 = 0.86602540378443864676f;
+            switch(connectivity) {
+                case Connectivity::HexPointyOdd:
+                    return {float(absPos.X) + ((absPos.Y & 1) ? 0.5f : 0.0f), float(absPos.Y) * HalfSqrt3};
+                case Connectivity::HexPointyEven:
+                    return {float(absPos.X) + ((absPos.Y & 1) ? 0.0f : 0.5f), float(absPos.Y) * HalfSqrt3};
+                case Connectivity::HexFlatOdd:
+                    return {float(absPos.X) * HalfSqrt3, float(absPos.Y) + ((absPos.X & 1) ? 0.5f : 0.0f)};
+                case Connectivity::HexFlatEven:
+                    return {float(absPos.X) * HalfSqrt3, float(absPos.Y) + ((absPos.X & 1) ? 0.0f : 0.5f)};
+                default:
+                    (void)Sqrt3;
+                    return {float(absPos.X), float(absPos.Y)};
+            }
+        }
+
+        /// Computes the distance between two local cells according to `metric` and `connectivity`.
+        inline float CellDistance(Geometry::Point a, Geometry::Point b, Geometry::Point origin,
+                                  DistanceMetric metric, Connectivity connectivity) noexcept {
+            static constexpr float Sqrt2Minus1 = 0.4142135623730950488f;
+            DistanceMetric effective = metric;
+            if(effective == DistanceMetric::Walking) {
+                if(IsHexConnectivity(connectivity)) {
+                    effective = DistanceMetric::Hex;
+                }
+                else if(connectivity == Connectivity::Eight) {
+                    effective = DistanceMetric::Octile;
+                }
+                else {
+                    effective = DistanceMetric::Manhattan;
+                }
+            }
+
+            if(effective == DistanceMetric::Hex) {
+                return float(HexDistance(a, b, origin, IsHexConnectivity(connectivity) ? connectivity : Connectivity::HexPointyOdd));
+            }
+            if(effective == DistanceMetric::Euclidean && IsHexConnectivity(connectivity)) {
+                const Float2 wa = HexCenterWorld({a.X + origin.X, a.Y + origin.Y}, connectivity);
+                const Float2 wb = HexCenterWorld({b.X + origin.X, b.Y + origin.Y}, connectivity);
+                const float dx = wa.X - wb.X;
+                const float dy = wa.Y - wb.Y;
+                return std::sqrt(dx * dx + dy * dy);
+            }
+
+            const int dx = std::abs(a.X - b.X);
+            const int dy = std::abs(a.Y - b.Y);
+            switch(effective) {
+                case DistanceMetric::Manhattan:
+                    return float(dx + dy);
+                case DistanceMetric::Chebyshev:
+                    return float(std::max(dx, dy));
+                case DistanceMetric::Octile: {
+                    const int mn = std::min(dx, dy);
+                    const int mx = std::max(dx, dy);
+                    return float(mx) + Sqrt2Minus1 * float(mn);
+                }
+                case DistanceMetric::Euclidean:
+                default:
+                    return std::sqrt(float(dx * dx + dy * dy));
+            }
         }
 
         /// Returns a thread-local default Mersenne Twister RNG for randomized grid algorithms.

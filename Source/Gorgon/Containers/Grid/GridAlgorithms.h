@@ -2497,4 +2497,125 @@ namespace Gorgon::Containers {
         return Containers::FilterRandomly(GetView(), count);
     }
 
+    // =========================================================================
+    // Circle
+    // =========================================================================
+
+    /// Returns a GridSelection containing all in-bounds cells within radius of center under metric.
+    /// Uses view.GetOrigin() when computing hexagonal distances/centers on sliced views.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Circle(GridView<T_, Traits_> view, Geometry::Point center, float radius,
+                                      DistanceMetric metric = DistanceMetric::Euclidean,
+                                      bool includeOrigin = true,
+                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
+        std::vector<Geometry::Point> pts;
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(w == 0 || h == 0 || radius < 0.0f) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+        }
+
+        const bool hexEuclid = (metric == DistanceMetric::Euclidean && IsHexConnectivity(connectivity));
+        const int span = hexEuclid ? (int(std::ceil(radius / 0.8660254f)) + 1) : int(std::ceil(radius));
+        const int minX = std::max(0, center.X - span);
+        const int maxX = std::min(w - 1, center.X + span);
+        const int minY = std::max(0, center.Y - span);
+        const int maxY = std::min(h - 1, center.Y + span);
+
+        const Geometry::Point origin = view.GetOrigin();
+        const float limit = radius + 1e-5f;
+        for(int y = minY; y <= maxY; ++y) {
+            for(int x = minX; x <= maxX; ++x) {
+                const Geometry::Point p{x, y};
+                if(!includeOrigin && p == center) {
+                    continue;
+                }
+                if(internal::CellDistance(center, p, origin, metric, connectivity) <= limit) {
+                    pts.push_back(p);
+                }
+            }
+        }
+        return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Circle(GridView<T_, Traits_> view, int x, int y, float radius,
+                                      DistanceMetric metric = DistanceMetric::Euclidean,
+                                      bool includeOrigin = true,
+                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return Circle(view, Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Circle(Grid<T_, Traits_> &grid, Geometry::Point center, float radius,
+                                      DistanceMetric metric = DistanceMetric::Euclidean,
+                                      bool includeOrigin = true,
+                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Circle(const Grid<T_, Traits_> &grid, Geometry::Point center, float radius,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Circle(Geometry::Point center, float radius,
+                                                             DistanceMetric metric, bool includeOrigin,
+                                                             Connectivity connectivity) {
+        return Containers::Circle(*this, center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Circle(int x, int y, float radius,
+                                                             DistanceMetric metric, bool includeOrigin,
+                                                             Connectivity connectivity) {
+        return Containers::Circle(*this, Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Circle(Geometry::Point center, float radius,
+                                                                   DistanceMetric metric, bool includeOrigin,
+                                                                   Connectivity connectivity) const {
+        return Containers::Circle(GridView<const T_, Traits_>(data, size, stride, origin), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Circle(int x, int y, float radius,
+                                                                   DistanceMetric metric, bool includeOrigin,
+                                                                   Connectivity connectivity) const {
+        return Containers::Circle(GridView<const T_, Traits_>(data, size, stride, origin), Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Circle(Geometry::Point center, float radius,
+                                                         DistanceMetric metric, bool includeOrigin,
+                                                         Connectivity connectivity) {
+        return Containers::Circle(GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Circle(int x, int y, float radius,
+                                                         DistanceMetric metric, bool includeOrigin,
+                                                         Connectivity connectivity) {
+        return Containers::Circle(GetView(), Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Circle(Geometry::Point center, float radius,
+                                                               DistanceMetric metric, bool includeOrigin,
+                                                               Connectivity connectivity) const {
+        return Containers::Circle(GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Circle(int x, int y, float radius,
+                                                               DistanceMetric metric, bool includeOrigin,
+                                                               Connectivity connectivity) const {
+        return Containers::Circle(GetView(), Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
 }
