@@ -217,6 +217,73 @@ namespace Gorgon::Containers {
         // Algorithm Dispatch & Random Helpers
         // =====================================================================
 
+        /// POD 2D integer offset table entry for constexpr neighbor lookup tables.
+        struct GridOffset {
+            int X;
+            int Y;
+        };
+
+        /// Returns static row-major neighbor offsets for local cell `pos` in a view with `origin`,
+        /// writing the neighbor count (4, 6, or 8) to `outCount`.
+        inline const GridOffset *GetNeighborOffsets(Connectivity connectivity,
+                                                    Geometry::Point pos,
+                                                    Geometry::Point origin,
+                                                    int &outCount) noexcept {
+            static constexpr GridOffset offsets4[4] = {
+                {0, -1}, {-1, 0}, {1, 0}, {0, 1}
+            };
+            static constexpr GridOffset offsets8[8] = {
+                {-1, -1}, {0, -1}, {1, -1},
+                {-1,  0},          {1,  0},
+                {-1,  1}, {0,  1}, {1,  1}
+            };
+            // Pointy-top: unshifted row vs row shifted right by +0.5
+            static constexpr GridOffset hexPointyUnshifted[6] = {
+                {-1, -1}, {0, -1},
+                {-1,  0}, {1,  0},
+                {-1,  1}, {0,  1}
+            };
+            static constexpr GridOffset hexPointyShiftedRight[6] = {
+                { 0, -1}, {1, -1},
+                {-1,  0}, {1,  0},
+                { 0,  1}, {1,  1}
+            };
+            // Flat-top: unshifted column vs column shifted down by +0.5
+            static constexpr GridOffset hexFlatUnshifted[6] = {
+                {-1, -1}, {0, -1}, {1, -1},
+                {-1,  0},          {1,  0},
+                          {0,  1}
+            };
+            static constexpr GridOffset hexFlatShiftedDown[6] = {
+                          {0, -1},
+                {-1,  0},          {1,  0},
+                {-1,  1}, {0,  1}, {1,  1}
+            };
+
+            switch(connectivity) {
+                case Connectivity::Four:
+                    outCount = 4;
+                    return offsets4;
+                case Connectivity::Eight:
+                    outCount = 8;
+                    return offsets8;
+                case Connectivity::HexPointyOdd:
+                    outCount = 6;
+                    return (((origin.Y + pos.Y) & 1) != 0) ? hexPointyShiftedRight : hexPointyUnshifted;
+                case Connectivity::HexPointyEven:
+                    outCount = 6;
+                    return (((origin.Y + pos.Y) & 1) == 0) ? hexPointyShiftedRight : hexPointyUnshifted;
+                case Connectivity::HexFlatOdd:
+                    outCount = 6;
+                    return (((origin.X + pos.X) & 1) != 0) ? hexFlatShiftedDown : hexFlatUnshifted;
+                case Connectivity::HexFlatEven:
+                    outCount = 6;
+                    return (((origin.X + pos.X) & 1) == 0) ? hexFlatShiftedDown : hexFlatUnshifted;
+            }
+            outCount = 4;
+            return offsets4;
+        }
+
         /// Returns a thread-local default Mersenne Twister RNG for randomized grid algorithms.
         inline std::mt19937 &DefaultGridRng() {
             thread_local std::mt19937 rng{std::random_device{}()};

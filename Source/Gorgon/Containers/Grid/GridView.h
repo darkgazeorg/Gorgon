@@ -1010,20 +1010,14 @@ namespace Gorgon::Containers {
         /// Returns a GridSelection containing the valid in-bounds neighbors of p in row-major order.
         /// Note: GridSelection is heavier in memory and slower than GridView.
         GridSelection<T_, Traits_> Neighbors(Geometry::Point p, Connectivity connectivity = Traits_::DefaultConnectivity) {
+            int dirCount = 0;
+            const auto *dirs = internal::GetNeighborOffsets(connectivity, p, origin, dirCount);
             std::vector<Geometry::Point> pts;
-            pts.reserve(connectivity == Connectivity::Eight ? 8 : 4);
-            for(int dy = -1; dy <= 1; ++dy) {
-                for(int dx = -1; dx <= 1; ++dx) {
-                    if(dx == 0 && dy == 0) {
-                        continue;
-                    }
-                    if(connectivity == Connectivity::Four && dx != 0 && dy != 0) {
-                        continue;
-                    }
-                    const Geometry::Point np{p.X + dx, p.Y + dy};
-                    if(IsInside(np)) {
-                        pts.push_back(np);
-                    }
+            pts.reserve(size_t(dirCount));
+            for(int i = 0; i < dirCount; ++i) {
+                const Geometry::Point np{p.X + dirs[i].X, p.Y + dirs[i].Y};
+                if(IsInside(np)) {
+                    pts.push_back(np);
                 }
             }
             return GridSelection<T_, Traits_>(data, size, stride, std::move(pts));
@@ -1037,20 +1031,14 @@ namespace Gorgon::Containers {
         /// Returns a const GridSelection containing the valid in-bounds neighbors of p in row-major order.
         /// Note: GridSelection is heavier in memory and slower than GridView.
         GridSelection<const T_, Traits_> Neighbors(Geometry::Point p, Connectivity connectivity = Traits_::DefaultConnectivity) const {
+            int dirCount = 0;
+            const auto *dirs = internal::GetNeighborOffsets(connectivity, p, origin, dirCount);
             std::vector<Geometry::Point> pts;
-            pts.reserve(connectivity == Connectivity::Eight ? 8 : 4);
-            for(int dy = -1; dy <= 1; ++dy) {
-                for(int dx = -1; dx <= 1; ++dx) {
-                    if(dx == 0 && dy == 0) {
-                        continue;
-                    }
-                    if(connectivity == Connectivity::Four && dx != 0 && dy != 0) {
-                        continue;
-                    }
-                    const Geometry::Point np{p.X + dx, p.Y + dy};
-                    if(IsInside(np)) {
-                        pts.push_back(np);
-                    }
+            pts.reserve(size_t(dirCount));
+            for(int i = 0; i < dirCount; ++i) {
+                const Geometry::Point np{p.X + dirs[i].X, p.Y + dirs[i].Y};
+                if(IsInside(np)) {
+                    pts.push_back(np);
                 }
             }
             return GridSelection<const T_, Traits_>(data, size, stride, std::move(pts));

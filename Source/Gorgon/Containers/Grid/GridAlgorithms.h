@@ -755,20 +755,14 @@ namespace Gorgon::Containers {
         queue.push_back(start);
         visited[size_t(start.Y) * w + start.X] = 1;
 
-        static constexpr int dx4[4] = {1, -1, 0, 0};
-        static constexpr int dy4[4] = {0, 0, 1, -1};
-        static constexpr int dx8[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
-        static constexpr int dy8[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
-
-        const int dirCount = (connectivity == Connectivity::Eight) ? 8 : 4;
-        const int *dx = (connectivity == Connectivity::Eight) ? dx8 : dx4;
-        const int *dy = (connectivity == Connectivity::Eight) ? dy8 : dy4;
-
+        const Geometry::Point origin = view.GetOrigin();
         size_t head = 0;
         while(head < queue.size()) {
             const Geometry::Point curr = queue[head++];
+            int dirCount = 0;
+            const auto *dirs = internal::GetNeighborOffsets(connectivity, curr, origin, dirCount);
             for(int i = 0; i < dirCount; ++i) {
-                const Geometry::Point next{curr.X + dx[i], curr.Y + dy[i]};
+                const Geometry::Point next{curr.X + dirs[i].X, curr.Y + dirs[i].Y};
                 if(next.X < 0 || next.Y < 0 || next.X >= w || next.Y >= h) {
                     continue;
                 }

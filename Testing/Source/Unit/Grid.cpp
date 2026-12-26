@@ -15,6 +15,8 @@ using namespace Gorgon::Containers;
 using namespace Gorgon::Geometry;
 using namespace Gorgon::Graphics;
 
+using Points = Gorgon::Geometry::PointList<Point>;
+
 namespace {
     // Disable expensive stack trace resolution while still throwing AssertationException in tests.
     [[maybe_unused]] const bool disableAssertBacktrace = []() {
@@ -1669,15 +1671,15 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
 
         auto u = a | b;
         static_assert(std::is_same_v<decltype(u), GridSelection<const int>>);
-        REQUIRE(u.GetPoints().Points == std::vector<Point>{{0, 0}, {1, 0}, {2, 0}, {3, 0}});
+        REQUIRE(u.GetPoints() == Points{{0, 0}, {1, 0}, {2, 0}, {3, 0}});
 
         auto inter = a & b;
         static_assert(std::is_same_v<decltype(inter), GridSelection<const int>>);
-        REQUIRE(inter.GetPoints().Points == std::vector<Point>{{1, 0}, {2, 0}});
+        REQUIRE(inter.GetPoints() == Points{{1, 0}, {2, 0}});
 
         auto diff = a - b;
         static_assert(std::is_same_v<decltype(diff), GridSelection<int>>);
-        REQUIRE(diff.GetPoints().Points == std::vector<Point>{{0, 0}});
+        REQUIRE(diff.GetPoints() == Points{{0, 0}});
 
         // PointList copy construction, copy assignment, Duplicate, and non-member Translate with clipping
         GridSelection<int> copiedCtor(a);
@@ -1692,10 +1694,10 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
         REQUIRE(copy.GetPoints().Points == a.GetPoints().Points);
         Translate(copy, 2, 1);
         // (0,0)->(2,1), (1,0)->(3,1), (2,0)->(4,1 out of bounds), (1,0)->(3,1)
-        REQUIRE(copy.GetPoints().Points == std::vector<Point>{{2, 1}, {3, 1}, {3, 1}});
+        REQUIRE(copy.GetPoints() == Points{{2, 1}, {3, 1}, {3, 1}});
         Translate(copy, Point(-3, 0));
         // Only (3,1)->(0,1) remains inside [0,4) x [0,3)
-        REQUIRE(copy.GetPoints().Points == std::vector<Point>{{0, 1}, {0, 1}});
+        REQUIRE(copy.GetPoints() == Points{{0, 1}, {0, 1}});
 
         // Large selections (> 32 points)
         Grid<int> big(10, 10, 0);
@@ -1872,10 +1874,10 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
 
     SECTION("Neighbors (4-way and 8-way) at center, edge, corner, 1x1, and out-of-bounds") {
         auto n4 = g.Neighbors(1, 1, Connectivity::Four);
-        REQUIRE(n4.GetPoints().Points == std::vector<Point>{{1, 0}, {0, 1}, {2, 1}, {1, 2}});
+        REQUIRE(n4.GetPoints() == Points{{1, 0}, {0, 1}, {2, 1}, {1, 2}});
 
         auto n8 = g.Neighbors(Point(1, 1), Connectivity::Eight);
-        REQUIRE(n8.GetPoints().Points == std::vector<Point>{
+        REQUIRE(n8.GetPoints() == Points{
             {0, 0}, {1, 0}, {2, 0},
             {0, 1},         {2, 1},
             {0, 2}, {1, 2}, {2, 2}
@@ -1889,7 +1891,7 @@ TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Gri
 
         const Grid<int> &cg = g;
         auto cn4 = cg.Neighbors(0, 0);
-        REQUIRE(cn4.GetPoints().Points == std::vector<Point>{{1, 0}, {0, 1}});
+        REQUIRE(cn4.GetPoints() == Points{{1, 0}, {0, 1}});
 
         // Mutating through Neighbors
         n4.Fill(55);
@@ -2964,5 +2966,252 @@ TEST_CASE("GridTraits, custom traits propagation, Clear, and default connectivit
         Grid<int> plain = {{2, 3}, {4, 5}};
         REQUIRE(plusOne == plain);
         REQUIRE(dungeon != plain);
+    }
+}
+
+namespace {
+    struct HexPointyOddTraits : GridTraits<int, HexPointyOddTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::HexPointyOdd;
+    };
+
+    struct HexFlatEvenTraits : GridTraits<int, HexFlatEvenTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::HexFlatEven;
+    };
+}
+
+
+TEST_CASE("Hexagonal 6-neighborhood connectivity (Pointy/Flat, Odd/Even, Slice origin, FloodFind/FloodFill, Traits)",
+          "[Grid][GridView][GridSelection][Hex]") {
+    SECTION("Enum aliases and IsHexConnectivity") {
+        static_assert(Connectivity::HexPointy == Connectivity::HexPointyOdd);
+        static_assert(Connectivity::HexFlat == Connectivity::HexFlatOdd);
+        static_assert(!IsHexConnectivity(Connectivity::Four));
+        static_assert(!IsHexConnectivity(Connectivity::Eight));
+        static_assert(IsHexConnectivity(Connectivity::HexPointyOdd));
+        static_assert(IsHexConnectivity(Connectivity::HexPointyEven));
+        static_assert(IsHexConnectivity(Connectivity::HexFlatOdd));
+        static_assert(IsHexConnectivity(Connectivity::HexFlatEven));
+    }
+
+    SECTION("Exact row-major neighbors for all 4 hex modes, clipping, and const overload") {
+        Grid<int> g(5, 5, 0);
+        const Grid<int> &cg = g;
+
+        // Pointy-top odd-r
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexPointyOdd).GetPoints() == Points{
+            {1, 1}, {2, 1},
+            {1, 2}, {3, 2},
+            {1, 3}, {2, 3}
+        });
+        REQUIRE(cg.Neighbors(2, 1, Connectivity::HexPointyOdd).GetPoints() == Points{
+            {2, 0}, {3, 0},
+            {1, 1}, {3, 1},
+            {2, 2}, {3, 2}
+        });
+
+        // Pointy-top even-r
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexPointyEven).GetPoints() == Points{
+            {2, 1}, {3, 1},
+            {1, 2}, {3, 2},
+            {2, 3}, {3, 3}
+        });
+        REQUIRE(cg.Neighbors(2, 1, Connectivity::HexPointyEven).GetPoints() == Points{
+            {1, 0}, {2, 0},
+            {1, 1}, {3, 1},
+            {1, 2}, {2, 2}
+        });
+
+        // Flat-top odd-q
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexFlatOdd).GetPoints() == Points{
+            {1, 1}, {2, 1}, {3, 1},
+            {1, 2},         {3, 2},
+                    {2, 3}
+        });
+        REQUIRE(cg.Neighbors(1, 2, Connectivity::HexFlatOdd).GetPoints() == Points{
+                    {1, 1},
+            {0, 2},         {2, 2},
+            {0, 3}, {1, 3}, {2, 3}
+        });
+
+        // Flat-top even-q
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexFlatEven).GetPoints() == Points{
+                    {2, 1},
+            {1, 2},         {3, 2},
+            {1, 3}, {2, 3}, {3, 3}
+        });
+        REQUIRE(cg.Neighbors(1, 2, Connectivity::HexFlatEven).GetPoints() == Points{
+            {0, 1}, {1, 1}, {2, 1},
+            {0, 2},         {2, 2},
+                    {1, 3}
+        });
+
+        // Corner/edge clipping and out-of-bounds
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexPointyOdd).GetPoints() == Points{{1, 0}, {0, 1}});
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexPointyEven).GetPoints() == Points{{1, 0}, {0, 1}, {1, 1}});
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexFlatOdd).GetPoints() == Points{{1, 0}, {0, 1}});
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexFlatEven).GetPoints() == Points{{1, 0}, {0, 1}, {1, 1}});
+        REQUIRE(g.Neighbors(10, 10, Connectivity::HexPointyOdd).IsEmpty());
+    }
+
+    SECTION("Bidirectional adjacency symmetry across all 4 hex modes") {
+        Grid<int> g(6, 6, 0);
+        const Connectivity modes[] = {
+            Connectivity::HexPointyOdd,
+            Connectivity::HexPointyEven,
+            Connectivity::HexFlatOdd,
+            Connectivity::HexFlatEven
+        };
+
+        for(auto mode : modes) {
+            for(int y = 0; y < g.GetHeight(); ++y) {
+                for(int x = 0; x < g.GetWidth(); ++x) {
+                    const Point a{x, y};
+                    auto na = g.Neighbors(a, mode);
+                    REQUIRE(na.GetCount() <= 6);
+                    REQUIRE_FALSE(na.Contains(a));
+                    for(const Point &b : na.GetPoints()) {
+                        REQUIRE(g.Neighbors(b, mode).Contains(a));
+                    }
+                }
+            }
+        }
+    }
+
+    SECTION("Transpose duality between pointy and flat layouts") {
+        Grid<int> g(6, 5, 0);
+        auto tv = g.TransposedView();
+        auto checkDuality = [](auto viewA, auto viewB, Connectivity modeA, Connectivity modeB) {
+            for(int y = 0; y < viewA.GetHeight(); ++y) {
+                for(int x = 0; x < viewA.GetWidth(); ++x) {
+                    auto nbA = viewA.Neighbors(x, y, modeA);
+                    auto nbB = viewB.Neighbors(y, x, modeB);
+                    REQUIRE(nbA.GetCount() == nbB.GetCount());
+                    for(const Point &p : nbA.GetPoints()) {
+                        REQUIRE(nbB.Contains(p.Y, p.X));
+                    }
+                }
+            }
+        };
+
+        checkDuality(g.GetView(), tv, Connectivity::HexPointyOdd, Connectivity::HexFlatOdd);
+        checkDuality(g.GetView(), tv, Connectivity::HexPointyEven, Connectivity::HexFlatEven);
+
+        // Sliced view transposed duality (odd origin)
+        auto sub = g.Slice(1, 1, 4, 3);
+        checkDuality(sub, sub.TransposedView(), Connectivity::HexPointyOdd, Connectivity::HexFlatOdd);
+        checkDuality(sub, sub.TransposedView(), Connectivity::HexPointyEven, Connectivity::HexFlatEven);
+    }
+
+    SECTION("Slice preserves parent-grid hex parity for Neighbors and FloodFind") {
+        Grid<int> g(6, 6, 0);
+        auto sub = g.Slice(1, 1, 4, 4);
+        const Point origin = sub.GetOrigin();
+        REQUIRE(origin == Point(1, 1));
+
+        const Connectivity modes[] = {
+            Connectivity::HexPointyOdd,
+            Connectivity::HexPointyEven,
+            Connectivity::HexFlatOdd,
+            Connectivity::HexFlatEven
+        };
+
+        for(auto mode : modes) {
+            for(int y = 0; y < sub.GetHeight(); ++y) {
+                for(int x = 0; x < sub.GetWidth(); ++x) {
+                    const Point local{x, y};
+                    const Point parent{x + origin.X, y + origin.Y};
+
+                    auto subNb = sub.Neighbors(local, mode);
+                    auto parentNb = g.Neighbors(parent, mode);
+
+                    std::vector<Point> expected;
+                    for(const Point &pp : parentNb.GetPoints()) {
+                        const Point lp{pp.X - origin.X, pp.Y - origin.Y};
+                        if(sub.IsInside(lp)) {
+                            expected.push_back(pp);
+                        }
+                    }
+
+                    std::vector<Point> actual;
+                    for(const Point &lp : subNb.GetPoints()) {
+                        actual.push_back({lp.X + origin.X, lp.Y + origin.Y});
+                    }
+                    REQUIRE(actual == expected);
+                }
+            }
+        }
+
+        // FloodFind inside odd-origin slice follows parent parity, not 0-based local parity
+        g(2, 1) = 1; // local (1, 0) -> parent Y=1 (odd)
+        g(2, 2) = 1; // local (1, 1) -> parent Y=2 (even)
+        g(3, 3) = 1; // local (2, 2) -> parent Y=3 (odd)
+        REQUIRE(sub.FloodFind(1, 0, Connectivity::HexPointyOdd).GetCount() == 2);
+        REQUIRE(sub.FloodFind(1, 0, Connectivity::HexPointyEven).GetCount() == 3);
+    }
+
+    SECTION("FloodFind and FloodFill along hex diagonal chains") {
+        // Pointy-odd chain: (1,0) -> (1,1) -> (2,2) -> (2,3)
+        Grid<int> pointy = {
+            {0, 1, 0, 0},
+            {0, 1, 0, 0},
+            {0, 0, 1, 0},
+            {0, 0, 1, 0}
+        };
+        REQUIRE(pointy.FloodFind(1, 0, Connectivity::HexPointyOdd).GetCount() == 4);
+        REQUIRE(pointy.FloodFind(1, 0, Connectivity::HexPointyEven).GetCount() == 2);
+        REQUIRE(pointy.FloodFind(1, 0, Connectivity::Four).GetCount() == 2);
+        REQUIRE(pointy.FloodFind(1, 0, [](int v) { return v == 1; }, Connectivity::HexPointyOdd).GetCount() == 4);
+
+        REQUIRE(pointy.FloodFill(1, 0, 9, Connectivity::HexPointyOdd) == 4);
+        REQUIRE(pointy(1, 0) == 9);
+        REQUIRE(pointy(2, 3) == 9);
+
+        // Pointy-even chain: (0,0) -> (1,1) -> (1,2) -> (2,3)
+        Grid<int> pointyEven = {
+            {1, 0, 0, 0},
+            {0, 1, 0, 0},
+            {0, 1, 0, 0},
+            {0, 0, 1, 0}
+        };
+        REQUIRE(pointyEven.FloodFind(0, 0, Connectivity::HexPointyEven).GetCount() == 4);
+        REQUIRE(pointyEven.FloodFind(0, 0, Connectivity::HexPointyOdd).GetCount() == 1);
+
+        // Flat-odd chain: (0,1) -> (1,1) -> (2,2) -> (3,2)
+        Grid<int> flat = {
+            {0, 0, 0, 0},
+            {1, 1, 0, 0},
+            {0, 0, 1, 1},
+            {0, 0, 0, 0}
+        };
+        REQUIRE(flat.FloodFind(0, 1, Connectivity::HexFlatOdd).GetCount() == 4);
+        REQUIRE(flat.FloodFind(0, 1, Connectivity::HexFlatEven).GetCount() == 2);
+        REQUIRE(flat.FloodFind(0, 1, Connectivity::Four).GetCount() == 2);
+        REQUIRE(flat.FloodFill(0, 1, 7, Connectivity::HexFlatOdd) == 4);
+        REQUIRE(flat(3, 2) == 7);
+    }
+
+    SECTION("Custom GridTraits with default hex connectivity") {
+        Grid<int, HexPointyOddTraits> pointyMap = {
+            {0, 1, 0, 0},
+            {0, 1, 0, 0},
+            {0, 0, 1, 0},
+            {0, 0, 1, 0}
+        };
+        REQUIRE(pointyMap.Neighbors(2, 2).GetCount() == 6);
+        REQUIRE(pointyMap.FloodFind(1, 0).GetCount() == 4);
+        REQUIRE(pointyMap.FloodFill(1, 0, 5) == 4);
+        REQUIRE(pointyMap(2, 3) == 5);
+
+        Grid<int, HexFlatEvenTraits> flatMap = {
+            {1, 0, 0, 0},
+            {0, 1, 0, 0},
+            {0, 1, 1, 0},
+            {0, 0, 0, 0}
+        };
+        // Flat-even chain: (0,0) [X=0 shifted down] -> (1,1) -> (1,2) -> (2,2)
+        REQUIRE(flatMap.Neighbors(2, 1).GetCount() == 6);
+        REQUIRE(flatMap.FloodFind(0, 0).GetCount() == 4);
+        REQUIRE(flatMap.FloodFill(0, 0, 8) == 4);
+        REQUIRE(flatMap(2, 2) == 8);
     }
 }

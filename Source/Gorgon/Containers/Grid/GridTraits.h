@@ -10,8 +10,34 @@ namespace Gorgon::Containers {
         Four = 4,
 
         /// Orthogonal and diagonal neighbors (all 8 surrounding cells).
-        Eight = 8
+        Eight = 8,
+
+        /// 6-way pointy-top hexagonal grid (odd-r: odd rows shifted right by half a cell).
+        HexPointyOdd = 60,
+
+        /// 6-way pointy-top hexagonal grid (even-r: even rows shifted right by half a cell).
+        HexPointyEven = 61,
+
+        /// 6-way flat-top hexagonal grid (odd-q: odd columns shifted down by half a cell).
+        HexFlatOdd = 62,
+
+        /// 6-way flat-top hexagonal grid (even-q: even columns shifted down by half a cell).
+        HexFlatEven = 63,
+
+        /// Default pointy-top hexagonal layout (alias for HexPointyOdd).
+        HexPointy = HexPointyOdd,
+
+        /// Default flat-top hexagonal layout (alias for HexFlatOdd).
+        HexFlat = HexFlatOdd
     };
+
+    /// Returns true if the given connectivity mode represents a 6-way hexagonal layout.
+    constexpr bool IsHexConnectivity(Connectivity connectivity) noexcept {
+        return connectivity == Connectivity::HexPointyOdd ||
+               connectivity == Connectivity::HexPointyEven ||
+               connectivity == Connectivity::HexFlatOdd ||
+               connectivity == Connectivity::HexFlatEven;
+    }
 
     /// Direction in which remaining cells shift when elements, rows, or columns are removed.
     enum class ShiftDirection {
