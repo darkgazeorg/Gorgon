@@ -2618,4 +2618,391 @@ namespace Gorgon::Containers {
         return Containers::Circle(GetView(), Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
     }
 
+    // =========================================================================
+    // VisibleCells (Field of View)
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        inline float WrapAnglePi(float a) noexcept {
+            static constexpr float Pi = 3.14159265358979323846f;
+            static constexpr float TwoPi = 6.2831853071795864769f;
+            while(a > Pi) { a -= TwoPi; }
+            while(a < -Pi) { a += TwoPi; }
+            return a;
+        }
+
+        inline float NormalizeAngle2Pi(float a) noexcept {
+            static constexpr float TwoPi = 6.2831853071795864769f;
+            while(a < 0.0f) { a += TwoPi; }
+            while(a >= TwoPi) { a -= TwoPi; }
+            return a;
+        }
+
+        inline bool IsInCone(float dx, float dy, float dirAngle, float coneAngle) noexcept {
+            static constexpr float TwoPi = 6.2831853071795864769f;
+            if(coneAngle >= TwoPi - 1e-5f) {
+                return true;
+            }
+            if(coneAngle <= 0.0f) {
+                return false;
+            }
+            return std::abs(WrapAnglePi(std::atan2(dy, dx) - dirAngle)) <= coneAngle * 0.5f + 1e-5f;
+        }
+
+        inline void AddBlockedInterval(std::vector<std::pair<float, float>> &intervals, float aMin, float aMax) {
+            static constexpr float TwoPi = 6.2831853071795864769f;
+            auto insertSimple = [&](float lo, float hi) {
+                if(lo >= hi) {
+                    return;
+                }
+                intervals.push_back({lo, hi});
+                std::sort(intervals.begin(), intervals.end());
+                size_t out = 0;
+                for(size_t i = 0; i < intervals.size(); ++i) {
+                    if(out > 0 && intervals[i].first <= intervals[out - 1].second + 1e-6f) {
+                        if(intervals[i].second > intervals[out - 1].second) {
+                            intervals[out - 1].second = intervals[i].second;
+                        }
+                    }
+                    else {
+                        intervals[out++] = intervals[i];
+                    }
+                }
+                intervals.resize(out);
+            };
+
+            if(aMin < 0.0f) {
+                insertSimple(0.0f, std::min(aMax, TwoPi));
+                insertSimple(aMin + TwoPi, TwoPi);
+            }
+            else if(aMax > TwoPi) {
+                insertSimple(aMin, TwoPi);
+                insertSimple(0.0f, std::max(0.0f, aMax - TwoPi));
+            }
+            else {
+                insertSimple(aMin, aMax);
+            }
+        }
+
+        inline bool IsAngleBlocked(const std::vector<std::pair<float, float>> &intervals, float angle) noexcept {
+            for(const auto &iv : intervals) {
+                if(angle >= iv.first && angle <= iv.second) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        template<class T_, class Traits_, class OpaquePred_>
+        void CastShadowOctant(GridView<T_, Traits_> view, Geometry::Point start, float maxDistance,
+                              OpaquePred_ &isOpaque, DistanceMetric metric, bool includeWalls,
+                              Connectivity connectivity, bool useCone, float dirAngle, float coneAngle,
+                              int minX, int minY, int bw, std::vector<uint8_t> &seen,
+                              std::vector<Geometry::Point> &out,
+                              int row, float startSlope, float endSlope,
+                              int xx, int xy, int yx, int yy, int scanLimit) {
+            using RawT = std::remove_const_t<T_>;
+            if(startSlope < endSlope) {
+                return;
+            }
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            const Geometry::Point viewOrigin = view.GetOrigin();
+            const float limit = maxDistance + 1e-5f;
+            float nextStartSlope = startSlope;
+
+            for(int i = row; i <= scanLimit; ++i) {
+                bool blocked = false;
+                for(int dx = -i, dy = -i; dx <= 0; ++dx) {
+                    const float lSlope = (float(dx) - 0.5f) / (float(dy) + 0.5f);
+                    const float rSlope = (float(dx) + 0.5f) / (float(dy) - 0.5f);
+                    if(startSlope < rSlope) {
+                        continue;
+                    }
+                    if(endSlope > lSlope) {
+                        break;
+                    }
+
+                    const int ax = start.X + dx * xx + dy * xy;
+                    const int ay = start.Y + dx * yx + dy * yy;
+                    if(ax < 0 || ay < 0 || ax >= w || ay >= h) {
+                        continue;
+                    }
+
+                    const Geometry::Point p{ax, ay};
+                    const float dist = CellDistance(start, p, viewOrigin, metric, connectivity);
+                    const bool opaque = InvokeCellPred(isOpaque, p, static_cast<const RawT &>(view(p)));
+
+                    if(dist <= limit && (!useCone || IsInCone(float(ax - start.X), float(ay - start.Y), dirAngle, coneAngle))) {
+                        if(!opaque || includeWalls) {
+                            const size_t idx = size_t(ay - minY) * size_t(bw) + size_t(ax - minX);
+                            if(!seen[idx]) {
+                                seen[idx] = 1;
+                                out.push_back(p);
+                            }
+                        }
+                    }
+
+                    if(blocked) {
+                        if(opaque) {
+                            nextStartSlope = rSlope;
+                        }
+                        else {
+                            blocked = false;
+                            startSlope = nextStartSlope;
+                        }
+                    }
+                    else if(opaque && i < scanLimit) {
+                        blocked = true;
+                        CastShadowOctant(view, start, maxDistance, isOpaque, metric, includeWalls,
+                                         connectivity, useCone, dirAngle, coneAngle,
+                                         minX, minY, bw, seen, out,
+                                         i + 1, startSlope, lSlope,
+                                         xx, xy, yx, yy, scanLimit);
+                        nextStartSlope = rSlope;
+                    }
+                }
+                if(blocked) {
+                    break;
+                }
+            }
+        }
+
+        template<class T_, class Traits_, class OpaquePred_>
+        GridSelection<T_, Traits_> VisibleCellsImpl(GridView<T_, Traits_> view, Geometry::Point start,
+                                                    bool useCone, float dirAngle, float coneAngle,
+                                                    float maxDistance, OpaquePred_ &&isOpaque,
+                                                    DistanceMetric metric, bool includeWalls,
+                                                    bool includeOrigin, Connectivity connectivity) {
+            using RawT = std::remove_const_t<T_>;
+            std::vector<Geometry::Point> pts;
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            if(w == 0 || h == 0 || maxDistance < 0.0f || !view.IsInside(start)) {
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+            }
+
+            if(includeOrigin && (!useCone || coneAngle > 0.0f)) {
+                pts.push_back(start);
+            }
+            if(maxDistance <= 0.0f || (useCone && coneAngle <= 0.0f)) {
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+            }
+
+            const Geometry::Point viewOrigin = view.GetOrigin();
+            const float limit = maxDistance + 1e-5f;
+
+            if(IsHexConnectivity(connectivity)) {
+                // Distance-sorted angular-interval shadowcasting in hex world space
+                struct HexCandidate {
+                    Geometry::Point Pos;
+                    float Dist;
+                    float Angle;
+                    float Dx;
+                    float Dy;
+                    bool Opaque;
+                };
+
+                const int span = (metric == DistanceMetric::Euclidean)
+                                 ? (int(std::ceil(maxDistance / 0.8660254f)) + 1)
+                                 : int(std::ceil(maxDistance));
+                const int minX = std::max(0, start.X - span);
+                const int maxX = std::min(w - 1, start.X + span);
+                const int minY = std::max(0, start.Y - span);
+                const int maxY = std::min(h - 1, start.Y + span);
+
+                const Float2 startW = HexCenterWorld({start.X + viewOrigin.X, start.Y + viewOrigin.Y}, connectivity);
+                std::vector<HexCandidate> cands;
+                for(int y = minY; y <= maxY; ++y) {
+                    for(int x = minX; x <= maxX; ++x) {
+                        const Geometry::Point p{x, y};
+                        if(p == start) {
+                            continue;
+                        }
+                        if(CellDistance(start, p, viewOrigin, metric, connectivity) > limit) {
+                            continue;
+                        }
+                        const Float2 pw = HexCenterWorld({x + viewOrigin.X, y + viewOrigin.Y}, connectivity);
+                        const float dx = pw.X - startW.X;
+                        const float dy = pw.Y - startW.Y;
+                        const float dist = std::sqrt(dx * dx + dy * dy);
+                        const float ang = NormalizeAngle2Pi(std::atan2(dy, dx));
+                        const bool opaque = InvokeCellPred(isOpaque, p, static_cast<const RawT &>(view(p)));
+                        cands.push_back({p, dist, ang, dx, dy, opaque});
+                    }
+                }
+
+                std::sort(cands.begin(), cands.end(), [](const HexCandidate &a, const HexCandidate &b) {
+                    return a.Dist < b.Dist;
+                });
+
+                std::vector<std::pair<float, float>> blocked;
+                for(const auto &c : cands) {
+                    if(!IsAngleBlocked(blocked, c.Angle)) {
+                        if((!c.Opaque || includeWalls) &&
+                           (!useCone || IsInCone(c.Dx, c.Dy, dirAngle, coneAngle))) {
+                            pts.push_back(c.Pos);
+                        }
+                    }
+                    if(c.Opaque && c.Dist > 1e-5f) {
+                        const float halfW = std::atan2(0.5f, c.Dist);
+                        AddBlockedInterval(blocked, c.Angle - halfW, c.Angle + halfW);
+                    }
+                }
+
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+            }
+
+            // Square grid: 8-octant recursive shadowcasting
+            const int span = int(std::ceil(maxDistance));
+            const int minX = std::max(0, start.X - span);
+            const int maxX = std::min(w - 1, start.X + span);
+            const int minY = std::max(0, start.Y - span);
+            const int maxY = std::min(h - 1, start.Y + span);
+            const int bw = maxX - minX + 1;
+            const int bh = maxY - minY + 1;
+            std::vector<uint8_t> seen(size_t(bw) * size_t(bh), 0);
+            if(includeOrigin) {
+                seen[size_t(start.Y - minY) * size_t(bw) + size_t(start.X - minX)] = 1;
+            }
+
+            static constexpr int octants[8][4] = {
+                { 1,  0,  0,  1},
+                { 0,  1,  1,  0},
+                {-1,  0,  0,  1},
+                { 0, -1,  1,  0},
+                {-1,  0,  0, -1},
+                { 0, -1, -1,  0},
+                { 1,  0,  0, -1},
+                { 0,  1, -1,  0}
+            };
+            for(int oct = 0; oct < 8; ++oct) {
+                CastShadowOctant(view, start, maxDistance, isOpaque, metric, includeWalls,
+                                 connectivity, useCone, dirAngle, coneAngle,
+                                 minX, minY, bw, seen, pts,
+                                 1, 1.0f, 0.0f,
+                                 octants[oct][0], octants[oct][1], octants[oct][2], octants[oct][3], span);
+            }
+
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+        }
+
+    }
+    /// @endcond
+
+    /// Returns a GridSelection containing all cells visible in 360 degrees from origin using Traits::IsOpaque.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, Geometry::Point origin, float maxDistance,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeWalls = true, bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::VisibleCellsImpl(view, origin, false, 0.0f, 0.0f, maxDistance,
+                                          [](const RawT &cell) { return Traits_::IsOpaque(cell); },
+                                          metric, includeWalls, includeOrigin, connectivity);
+    }
+
+    /// Returns a GridSelection containing all cells visible in 360 degrees from (x, y) using Traits::IsOpaque.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, int x, int y, float maxDistance,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeWalls = true, bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return VisibleCells(view, Geometry::Point{x, y}, maxDistance, metric, includeWalls, includeOrigin, connectivity);
+    }
+
+    /// Returns a GridSelection containing all cells visible in 360 degrees from origin using a custom opacity predicate.
+    template<class T_, class Traits_, class OpaquePred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, OpaquePred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, OpaquePred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, Geometry::Point origin, float maxDistance,
+                                            OpaquePred_ &&isOpaque,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeWalls = true, bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return internal::VisibleCellsImpl(view, origin, false, 0.0f, 0.0f, maxDistance,
+                                          std::forward<OpaquePred_>(isOpaque),
+                                          metric, includeWalls, includeOrigin, connectivity);
+    }
+
+    /// Returns a GridSelection containing all cells visible within a cone from origin (angles in radians).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, Geometry::Point origin,
+                                            float directionAngle, float coneAngle, float maxDistance,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeWalls = true, bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::VisibleCellsImpl(view, origin, true, directionAngle, coneAngle, maxDistance,
+                                          [](const RawT &cell) { return Traits_::IsOpaque(cell); },
+                                          metric, includeWalls, includeOrigin, connectivity);
+    }
+
+    /// Returns a GridSelection containing all cells visible within a cone from origin along direction vector.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, Geometry::Point origin,
+                                            Geometry::Pointf direction, float coneAngle, float maxDistance,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeWalls = true, bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        const float dirAngle = std::atan2(direction.Y, direction.X);
+        return VisibleCells(view, origin, dirAngle, coneAngle, maxDistance, metric, includeWalls, includeOrigin, connectivity);
+    }
+
+    /// Returns a GridSelection containing all cells visible within a cone from origin using a custom opacity predicate.
+    template<class T_, class Traits_, class OpaquePred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, OpaquePred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, OpaquePred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, Geometry::Point origin,
+                                            float directionAngle, float coneAngle, float maxDistance,
+                                            OpaquePred_ &&isOpaque,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeWalls = true, bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return internal::VisibleCellsImpl(view, origin, true, directionAngle, coneAngle, maxDistance,
+                                          std::forward<OpaquePred_>(isOpaque),
+                                          metric, includeWalls, includeOrigin, connectivity);
+    }
+
+    /// Returns a GridSelection containing all cells visible within a cone from origin along direction with custom opacity.
+    template<class T_, class Traits_, class OpaquePred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, OpaquePred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, OpaquePred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, Geometry::Point origin,
+                                            Geometry::Pointf direction, float coneAngle, float maxDistance,
+                                            OpaquePred_ &&isOpaque,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeWalls = true, bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        const float dirAngle = std::atan2(direction.Y, direction.X);
+        return VisibleCells(view, origin, dirAngle, coneAngle, maxDistance, std::forward<OpaquePred_>(isOpaque),
+                            metric, includeWalls, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::VisibleCells(Args_ &&...args) {
+        return Containers::VisibleCells(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::VisibleCells(Args_ &&...args) const {
+        return Containers::VisibleCells(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::VisibleCells(Args_ &&...args) {
+        return Containers::VisibleCells(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::VisibleCells(Args_ &&...args) const {
+        return Containers::VisibleCells(GetView(), std::forward<Args_>(args)...);
+    }
+
 }

@@ -3567,3 +3567,102 @@ TEST_CASE("DistanceMetric and Circle selection", "[Grid][GridView][GridSelection
         REQUIRE(outer.Contains(0, 0));
     }
 }
+
+namespace {
+    struct HexFovTraits : GridTraits<int, HexFovTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::HexPointyOdd;
+    };
+}
+
+TEST_CASE("VisibleCells 360-degree and cone field-of-view (square & hex)", "[Grid][GridView][GridSelection][FOV]") {
+    static constexpr float Pi = 3.14159265358979323846f;
+
+    SECTION("Open room matches Circle and respects includeOrigin") {
+        Grid<int> open(9, 9, 0);
+        const Point player{4, 4};
+
+        auto vis = open.VisibleCells(player, 3.0f);
+        auto circ = open.Circle(player, 3.0f);
+        REQUIRE(vis.GetCount() == circ.GetCount());
+        for(const Point &p : circ.GetPoints()) {
+            REQUIRE(vis.Contains(p));
+        }
+
+        auto noOrigin = open.VisibleCells(player, 3.0f, DistanceMetric::Euclidean, true, false);
+        REQUIRE(noOrigin.GetCount() == vis.GetCount() - 1);
+        REQUIRE_FALSE(noOrigin.Contains(player));
+    }
+
+    SECTION("Opaque wall casts shadow and respects includeWalls and fogOfWar rebind") {
+        Grid<int> room(9, 7, 0);
+        // Vertical wall blocking East (+X) from (4, 3)
+        room(6, 2) = 1;
+        room(6, 3) = 1;
+        room(6, 4) = 1;
+
+        const Point player{4, 3};
+        auto withWalls = room.VisibleCells(player, 4.0f, DistanceMetric::Euclidean, true, true);
+        REQUIRE(withWalls.Contains(5, 3));
+        REQUIRE(withWalls.Contains(6, 3));
+        REQUIRE_FALSE(withWalls.Contains(7, 3));
+        REQUIRE_FALSE(withWalls.Contains(8, 3));
+
+        auto withoutWalls = room.VisibleCells(player, 4.0f, DistanceMetric::Euclidean, false, true);
+        REQUIRE(withoutWalls.Contains(5, 3));
+        REQUIRE_FALSE(withoutWalls.Contains(6, 3));
+        REQUIRE_FALSE(withoutWalls.Contains(7, 3));
+
+        // Rebind onto fog-of-war layer
+        Grid<uint8_t> fogOfWar(9, 7, 0);
+        room.VisibleCells(player, 4.0f).On(fogOfWar).Fill(1);
+        REQUIRE(fogOfWar(5, 3) == 1);
+        REQUIRE(fogOfWar(6, 3) == 1);
+        REQUIRE(fogOfWar(7, 3) == 0);
+    }
+
+    SECTION("Cone FOV (cardinal, wrap-around angle, Pointf direction, and custom opacity predicate)") {
+        Grid<int> open(9, 9, 0);
+        const Point player{4, 4};
+
+        // Looking East (angle 0), 90-degree cone (Pi / 2)
+        auto east = open.VisibleCells(player, 0.0f, Pi * 0.5f, 3.0f);
+        REQUIRE(east.Contains(player));
+        REQUIRE(east.Contains(7, 4));
+        REQUIRE_FALSE(east.Contains(1, 4));
+        REQUIRE_FALSE(east.Contains(4, 1));
+
+        // Wrap-around looking West (angle Pi)
+        auto west = open.VisibleCells(player, Pi, Pi * 0.5f, 3.0f);
+        REQUIRE(west.Contains(1, 4));
+        REQUIRE_FALSE(west.Contains(7, 4));
+
+        // Pointf direction vector (South = {0, 1})
+        auto south = open.VisibleCells(player, Pointf(0.0f, 1.0f), Pi * 0.5f, 3.0f);
+        REQUIRE(south.Contains(4, 7));
+        REQUIRE_FALSE(south.Contains(4, 1));
+
+        // Custom opacity predicate (treat value 2 as opaque, 1 as transparent)
+        Grid<int> glass(9, 5, 0);
+        glass(5, 2) = 1; // glass
+        glass(7, 2) = 2; // stone
+        auto vis = glass.VisibleCells(Point(3, 2), 5.0f, [](int v) { return v == 2; });
+        REQUIRE(vis.Contains(5, 2));
+        REQUIRE(vis.Contains(6, 2));
+        REQUIRE(vis.Contains(7, 2));
+        REQUIRE_FALSE(vis.Contains(8, 2));
+    }
+
+    SECTION("Hex VisibleCells behind an opaque hex wall") {
+        Grid<int, HexFovTraits> hex(9, 7, 0);
+        hex(5, 3) = 1; // blocks East behind it
+        auto vis = hex.VisibleCells(Point(3, 3), 4.0f, DistanceMetric::Hex, true, true);
+        REQUIRE(vis.Contains(3, 3));
+        REQUIRE(vis.Contains(4, 3));
+        REQUIRE(vis.Contains(5, 3));
+        REQUIRE_FALSE(vis.Contains(6, 3));
+        REQUIRE_FALSE(vis.Contains(7, 3));
+
+        auto noWall = hex.VisibleCells(Point(3, 3), 4.0f, DistanceMetric::Hex, false, true);
+        REQUIRE_FALSE(noWall.Contains(5, 3));
+    }
+}

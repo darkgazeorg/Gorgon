@@ -1148,6 +1148,15 @@ namespace Gorgon::Containers {
                                                 bool includeOrigin = true,
                                                 Connectivity connectivity = Traits_::DefaultConnectivity) const;
 
+        /// Returns a GridSelection containing cells visible from origin (360-degree or cone FOV).
+        /// Uses 8-octant recursive shadowcasting on square grids and angular-interval shadowcasting on hex grids.
+        template<class... Args_>
+        GridSelection<T_, Traits_> VisibleCells(Args_ &&...args);
+
+        /// Returns a const GridSelection containing cells visible from origin (360-degree or cone FOV).
+        template<class... Args_>
+        GridSelection<const T_, Traits_> VisibleCells(Args_ &&...args) const;
+
         /// Returns a range for iterating over all rows as GridView values: `for(auto row : view.Rows())`.
         RowRange Rows() {
             return RowRange(*this);
