@@ -1,0 +1,243 @@
+#include "Gorgon/Enum.h"
+#include "Gorgon/Graphics/Color.h"
+#include "Gorgon/Input/Mouse.h"
+#include "Gorgon/UI/Dimension.h"
+#include "Gorgon/UI/RadioControl.h"
+#include "Gorgon/Widgets/Inputbox.h"
+#include "Gorgon/Widgets/Numberbox.h"
+#include "Gorgon/Widgets/Registry.h"
+#include <Gorgon/EntryPoint.h>
+#include <Gorgon/UI/Window.h>
+#include <Gorgon/UI.h>
+#include <Gorgon/Containers/Grid.h>
+#include <Gorgon/Widgets/Button.h>
+#include <Gorgon/Widgets/RadioButtons.h>
+#include <Gorgon/Widgets/Panel.h>
+#include <Gorgon/Widgets/Layerbox.h>
+#include <Gorgon/Widgets/Dropdown.h>
+#include <Gorgon/Widgets/Label.h>
+#include <Gorgon/Input/Layer.h>
+
+#include <string>
+#include <vector>
+
+namespace UI = Gorgon::UI;
+namespace Widgets = Gorgon::Widgets;
+namespace Graphics = Gorgon::Graphics;
+namespace Color = Gorgon::Graphics::Color;
+namespace Input = Gorgon::Input;
+
+using Gorgon::Containers::Grid;
+using Gorgon::Geometry::Point;
+
+using namespace Gorgon::UI::literals;
+
+struct Tile {
+    enum Type {
+        Empty,
+        Wall,
+        Grass,
+        Dirt,
+        Water, 
+    };
+
+    Tile(Type type = Empty) : type(type) { }
+
+    Type type = Empty;
+
+    bool IsEmpty() const {
+        return type == Empty;
+    }
+
+    bool IsWalkable() const {
+        return type == Grass || type == Dirt;
+    }
+
+    bool IsOpaque() const {
+        return type == Wall;
+    }
+
+    bool Highlighted = false;
+};
+
+bool operator ==(const Tile &a, const Tile &b) {
+    return a.type == b.type;
+}
+
+bool operator !=(const Tile &a, const Tile &b) {
+    return !(a == b);
+}
+
+DefineEnumStringsCM(Tile, Type, {
+    {Tile::Empty, "Empty"},
+    {Tile::Wall, "Wall"},
+    {Tile::Grass, "Grass"},
+    {Tile::Dirt, "Dirt"},
+    {Tile::Water, "Water"},
+});
+
+enum class Operation {
+    SetTile,
+    FloodFill,
+    Visible
+};
+
+DefineEnumStrings(Operation, {
+    {Operation::SetTile, "Set"},
+    {Operation::FloodFill, "Fill"},
+    {Operation::Visible, "Visible"},
+});
+
+int Main(const std::vector<std::string> &args) {
+    Gorgon::Initialize("gridtest");
+    UI::Window window({1200, 880}, "Grid Test");
+    UI::Initialize(8);
+
+    const int W = 32, H = 32;
+    
+    Grid<Tile> map(35, 25);
+
+
+    Widgets::Panel tools(Gorgon::Widgets::Registry::Panel_Top);
+    tools.ResizeInterior({1, 1});
+    tools.SetWidth(100_perc);
+
+    window.Add(tools);
+
+    Widgets::DropdownList<Tile::Type> tiletype(begin(Gorgon::Enumerate<Tile::Type>()), end(Gorgon::Enumerate<Tile::Type>()));
+    tools.Add(tiletype);
+
+    tools.AddNextTo("R").SetWidth(1);
+    Widgets::Integerbox radius;
+    radius = 3;
+    radius.SetWidth(1);
+    tools.AddNextTo(radius);
+
+
+    UI::RadioControl<Operation> operation;
+    for(auto e : Gorgon::Enumerate<Operation>()) {
+        auto &chk = *new Widgets::Checkbox(Gorgon::Widgets::Registry::Checkbox_Button);
+        chk.SetText(Gorgon::String::From(e));
+        chk.SetWidth(2);
+        tools.Own(chk);
+        tools.AddNextTo(chk);
+        operation.Add(e, chk);
+    }
+
+    operation.ChangedEvent.Register([&](Operation e) {
+        if(e != Operation::Visible) {
+            map.ForEach([](auto &t) {
+                t.Highlighted = false;
+            });
+        }
+    });
+
+    window.ClosingEvent.Register([&]() {
+        window.Quit();
+    });
+
+    Widgets::Layerbox layerbox(Gorgon::Widgets::Registry::Layerbox_Regular);
+    window.AddUnder(layerbox);
+
+    layerbox.Resize(100_perc, UI::Pixels(window.GetHeight() - layerbox.GetCurrentLocation().Y));
+
+
+
+
+
+    Graphics::Layer layer;
+    layerbox.GetLayer().Add(layer);
+    layer.Move(1, 1);
+
+    Graphics::Bitmap highlight({W+1, H+1}, Graphics::ColorMode::RGBA);
+    highlight.Clear();
+    highlight.ForAllPixels([&](int x, int y) {
+        if(x == 0 || y == 0 || x == W || y == H) highlight.SetRGBAAt(x, y, Color::Black);
+        else if((x + y) % 2) highlight.SetRGBAAt(x, y, {Color::DarkGrey, 128});
+        else highlight.SetRGBAAt(x, y, {Color::LightGrey, 128});
+    });
+    highlight.Prepare();
+
+    auto render = [&]() {
+        layer.Clear();
+
+        for(int y = 0; y < map.GetHeight(); ++y) {
+            for(int x = 0; x < map.GetWidth(); ++x) {
+                auto &tile = map(x, y);
+
+                Graphics::RGBA color;
+                
+                switch(tile.type) {
+                    case Tile::Empty: color = {Color::Black, Color::Blue, 0.2}; break;
+                    case Tile::Grass: color = Color::GrassGreen; break;
+                    case Tile::Dirt: color = Color::LightBrown; break;
+                    case Tile::Wall: color = Color::DarkGrey; break;
+                    case Tile::Water: color = Color::SeaBlue; break;
+                }
+                
+                layer.Draw(x * W, y * H, W - 1, H - 1, color);
+                if(tile.Highlighted) highlight.Draw(layer, x * W-1, y * H-1);
+            }
+        }
+    };
+
+    Input::Layer mouse;
+    layerbox.GetLayer().Add(mouse);
+    mouse.Move(1, 1);
+
+    bool button_down = false;
+    mouse.SetDown([&](Point p, auto btn) {
+        if(btn == Input::Mouse::Button::Left && operation == Operation::SetTile) {
+            button_down = true;
+            return true;
+        }
+
+        return false;
+    });
+    mouse.SetUp([&](Point p, auto btn) {
+        p = p / Gorgon::Geometry::Size(W, H);
+
+        if(btn == Input::Mouse::Button::Left && operation == Operation::SetTile) {
+            button_down = false;
+            return true;
+        }
+        else if(operation == Operation::FloodFill) {
+            if(!tiletype.List.HasSelectedItem()) return true;
+
+            map.FloodFill(p, tiletype.Get());
+            render();
+        }
+
+        return false;
+    });
+    mouse.SetMove([&](Point p) {
+        p = p / Gorgon::Geometry::Size(W, H);
+
+        if(button_down && operation == Operation::SetTile) {
+            if(!tiletype.List.HasSelectedItem()) return true;
+
+            map(p.X, p.Y).type = tiletype;
+            render();
+        }
+        else if(operation == Operation::Visible) {
+            map.ForEach([](auto &t) {
+                t.Highlighted = false;
+            });
+            map.VisibleCells(p, radius.Get()).ForEach([](auto &t) {
+                t.Highlighted = true;
+            });
+            render();
+        }
+
+        return true;
+    });
+
+
+    render();
+
+    window.Run();
+
+
+
+    return 0;
+}
