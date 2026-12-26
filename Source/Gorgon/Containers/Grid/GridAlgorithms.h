@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <queue>
 #include <random>
 #include <type_traits>
 #include <utility>
@@ -3272,6 +3273,209 @@ namespace Gorgon::Containers {
     template<class... Args_>
     RayHit<const T_, Traits_> Grid<T_, Traits_>::RayCast(Args_ &&...args) const {
         return Containers::RayCast(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // =========================================================================
+    // FindPath (A*)
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        template<class CostFn_, class RawT_>
+        float InvokeMoveCost(CostFn_ &moveCost, Geometry::Point p, const RawT_ &value) {
+            if constexpr (std::is_invocable_v<CostFn_ &, Geometry::Point, const RawT_ &>) {
+                return float(moveCost(p, value));
+            }
+            else {
+                return float(moveCost(value));
+            }
+        }
+
+        template<class T_, class Traits_, class WalkPred_, class CostFn_>
+        GridSelection<T_, Traits_> FindPathImpl(GridView<T_, Traits_> view,
+                                                Geometry::Point start, Geometry::Point goal,
+                                                WalkPred_ &&isWalkable, CostFn_ &&moveCost,
+                                                Connectivity connectivity, bool allowCornerCutting) {
+            using RawT = std::remove_const_t<T_>;
+            if(!view.IsInside(start) || !view.IsInside(goal)) {
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
+            }
+            if(start == goal) {
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(),
+                                                  std::vector<Geometry::Point>{start});
+            }
+            if(!InvokeCellPred(isWalkable, goal, static_cast<const RawT &>(view(goal)))) {
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
+            }
+
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            const size_t total = size_t(w) * size_t(h);
+            const Geometry::Point viewOrigin = view.GetOrigin();
+            const float inf = std::numeric_limits<float>::infinity();
+            static constexpr float Sqrt2 = 1.4142135623730950488f;
+
+            std::vector<float> gScore(total, inf);
+            std::vector<int> cameFrom(total, -1);
+            std::vector<uint8_t> closed(total, 0);
+
+            struct Node {
+                float F;
+                Geometry::Point Pos;
+                bool operator>(const Node &other) const noexcept { return F > other.F; }
+            };
+            std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+
+            const size_t startIdx = size_t(start.Y) * size_t(w) + size_t(start.X);
+            const size_t goalIdx = size_t(goal.Y) * size_t(w) + size_t(goal.X);
+            gScore[startIdx] = 0.0f;
+            open.push({CellDistance(start, goal, viewOrigin, DistanceMetric::Walking, connectivity), start});
+
+            bool found = false;
+            while(!open.empty()) {
+                const Node top = open.top();
+                open.pop();
+                const Geometry::Point curr = top.Pos;
+                const size_t currIdx = size_t(curr.Y) * size_t(w) + size_t(curr.X);
+                if(closed[currIdx]) {
+                    continue;
+                }
+                if(currIdx == goalIdx) {
+                    found = true;
+                    break;
+                }
+                closed[currIdx] = 1;
+
+                int dirCount = 0;
+                const auto *dirs = GetNeighborOffsets(connectivity, curr, viewOrigin, dirCount);
+                for(int i = 0; i < dirCount; ++i) {
+                    const int dx = dirs[i].X;
+                    const int dy = dirs[i].Y;
+                    const Geometry::Point next{curr.X + dx, curr.Y + dy};
+                    if(next.X < 0 || next.Y < 0 || next.X >= w || next.Y >= h) {
+                        continue;
+                    }
+                    const size_t nextIdx = size_t(next.Y) * size_t(w) + size_t(next.X);
+                    if(closed[nextIdx]) {
+                        continue;
+                    }
+                    if(!InvokeCellPred(isWalkable, next, static_cast<const RawT &>(view(next)))) {
+                        continue;
+                    }
+                    if(connectivity == Connectivity::Eight && !allowCornerCutting && dx != 0 && dy != 0) {
+                        // Prevent squeezing diagonally between two blocked orthogonal shoulder tiles
+                        const Geometry::Point sideX{curr.X + dx, curr.Y};
+                        const Geometry::Point sideY{curr.X, curr.Y + dy};
+                        if(!InvokeCellPred(isWalkable, sideX, static_cast<const RawT &>(view(sideX))) ||
+                           !InvokeCellPred(isWalkable, sideY, static_cast<const RawT &>(view(sideY)))) {
+                            continue;
+                        }
+                    }
+
+                    const float tileCost = InvokeMoveCost(moveCost, next, static_cast<const RawT &>(view(next)));
+                    ASSERT(tileCost >= 0.0f, "MoveCost cannot be negative");
+                    const float stepScale = (connectivity == Connectivity::Eight && dx != 0 && dy != 0) ? Sqrt2 : 1.0f;
+                    const float tentativeG = gScore[currIdx] + tileCost * stepScale;
+                    if(tentativeG < gScore[nextIdx]) {
+                        cameFrom[nextIdx] = int(currIdx);
+                        gScore[nextIdx] = tentativeG;
+                        const float hScore = CellDistance(next, goal, viewOrigin, DistanceMetric::Walking, connectivity);
+                        open.push({tentativeG + hScore, next});
+                    }
+                }
+            }
+
+            if(!found) {
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
+            }
+
+            std::vector<Geometry::Point> path;
+            for(int idx = int(goalIdx); idx != -1; idx = cameFrom[size_t(idx)]) {
+                path.push_back({idx % w, idx / w});
+            }
+            std::reverse(path.begin(), path.end());
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(path));
+        }
+
+    }
+    /// @endcond
+
+    /// Finds the shortest walkable path from start to goal using A* with Traits::IsWalkable and Traits::MoveCost.
+    /// Returns a GridSelection ordered start -> goal (empty if unreachable).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::FindPathImpl(view, start, goal,
+                                      [](const RawT &cell) { return Traits_::IsWalkable(cell); },
+                                      [](const RawT &cell) { return Traits_::MoveCost(cell); },
+                                      connectivity, allowCornerCutting);
+    }
+
+    /// Finds the shortest walkable path from (startX, startY) to (goalX, goalY) using A*.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view,
+                                        int startX, int startY, int goalX, int goalY,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        return FindPath(view, Geometry::Point{startX, startY}, Geometry::Point{goalX, goalY},
+                        connectivity, allowCornerCutting);
+    }
+
+    /// Finds the shortest walkable path from start to goal using A* with a custom walkability predicate.
+    template<class T_, class Traits_, class WalkPred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
+                                        WalkPred_ &&isWalkable,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::FindPathImpl(view, start, goal,
+                                      std::forward<WalkPred_>(isWalkable),
+                                      [](const RawT &cell) { return Traits_::MoveCost(cell); },
+                                      connectivity, allowCornerCutting);
+    }
+
+    /// Finds the shortest walkable path from start to goal using A* with custom walkability and move cost callables.
+    template<class T_, class Traits_, class WalkPred_, class CostFn_,
+             std::enable_if_t<(std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>) &&
+                              !std::is_same_v<std::decay_t<CostFn_>, Connectivity>, int> = 0>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
+                                        WalkPred_ &&isWalkable, CostFn_ &&moveCost,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        return internal::FindPathImpl(view, start, goal,
+                                      std::forward<WalkPred_>(isWalkable),
+                                      std::forward<CostFn_>(moveCost),
+                                      connectivity, allowCornerCutting);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::FindPath(Args_ &&...args) {
+        return Containers::FindPath(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::FindPath(Args_ &&...args) const {
+        return Containers::FindPath(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::FindPath(Args_ &&...args) {
+        return Containers::FindPath(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::FindPath(Args_ &&...args) const {
+        return Containers::FindPath(GetView(), std::forward<Args_>(args)...);
     }
 
 }

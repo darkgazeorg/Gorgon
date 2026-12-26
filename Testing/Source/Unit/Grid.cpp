@@ -3751,3 +3751,100 @@ TEST_CASE("RayCast Minimal/Dense traversal, RayPathMode, and angle/endpoint cast
         REQUIRE(oob.Path.IsEmpty());
     }
 }
+
+namespace {
+    struct WeightedPathTraits : GridTraits<int, WeightedPathTraits> {
+        static bool IsWalkable(int cell) { return cell >= 0; } // -1 = wall, >= 0 walkable
+        static float MoveCost(int cell) { return cell == 2 ? 10.0f : 1.0f; } // 2 = mud
+    };
+
+    struct HexPathTraits : GridTraits<int, HexPathTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::HexPointyOdd;
+    };
+}
+
+TEST_CASE("A* FindPath with 4/6/8-way connectivity, corner cutting, MoveCost, and Rebind",
+          "[Grid][GridView][GridSelection][PathFinding]") {
+    SECTION("4-way maze, start == goal, and unreachable goal") {
+        Grid<int> maze = {
+            {0, 1, 0, 0, 0},
+            {0, 1, 0, 1, 0},
+            {0, 0, 0, 1, 0}
+        };
+        auto path = maze.FindPath(Point(0, 0), Point(4, 2));
+        REQUIRE_FALSE(path.IsEmpty());
+        REQUIRE(path.GetPoint(0) == Point(0, 0));
+        REQUIRE(path.GetPoint(path.GetCount() - 1) == Point(4, 2));
+        REQUIRE(path.GetCount() == 11);
+        for(int v : path) { REQUIRE(v == 0); }
+
+        // start == goal
+        REQUIRE(maze.FindPath(Point(0, 0), Point(0, 0)).GetPoints() == Points{{0, 0}});
+
+        // Unreachable goal (wall or sealed room)
+        REQUIRE(maze.FindPath(Point(0, 0), Point(1, 0)).IsEmpty());
+        maze(3, 0) = 1;
+        REQUIRE(maze.FindPath(Point(0, 0), Point(4, 2)).IsEmpty());
+    }
+
+    SECTION("8-way diagonal corner cutting prevented by default and allowed when toggled") {
+        Grid<int> map = {
+            {0, 1, 0},
+            {1, 0, 0},
+            {0, 0, 0}
+        };
+        // Blocked from squeezing diagonally between (1,0) and (0,1)
+        REQUIRE(map.FindPath(Point(0, 0), Point(1, 1), Connectivity::Eight, false).IsEmpty());
+
+        // Allowed when allowCornerCutting = true
+        auto cut = map.FindPath(Point(0, 0), Point(1, 1), Connectivity::Eight, true);
+        REQUIRE(cut.GetPoints() == Points{{0, 0}, {1, 1}});
+    }
+
+    SECTION("Weighted MoveCost detours around expensive mud tiles") {
+        Grid<int, WeightedPathTraits> terrain = {
+            {0, 2, 2, 0},
+            {0, 0, 0, 0}
+        };
+        auto path = terrain.FindPath(Point(0, 0), Point(3, 0));
+        REQUIRE_FALSE(path.IsEmpty());
+        REQUIRE_FALSE(path.Contains(1, 0));
+        REQUIRE_FALSE(path.Contains(2, 0));
+        REQUIRE(path.GetCount() == 6);
+
+        // Rebind path onto an overlay layer
+        Grid<uint8_t> overlay(4, 2, 0);
+        terrain.FindPath(0, 0, 3, 0).On(overlay).Fill(1);
+        REQUIRE(overlay(0, 0) == 1);
+        REQUIRE(overlay(1, 1) == 1);
+        REQUIRE(overlay(1, 0) == 0);
+    }
+
+    SECTION("Custom walkability/cost predicates and hex FindPath on odd-origin Slice") {
+        Grid<int, HexPathTraits> hex(6, 6, 0);
+        // Block vertical barrier leaving opening at row 4
+        hex(2, 0) = 1;
+        hex(2, 1) = 1;
+        hex(2, 2) = 1;
+        hex(2, 3) = 1;
+
+        auto hp = hex.FindPath(Point(0, 1), Point(4, 1));
+        REQUIRE_FALSE(hp.IsEmpty());
+        REQUIRE(hp.GetPoint(0) == Point(0, 1));
+        REQUIRE(hp.GetPoint(hp.GetCount() - 1) == Point(4, 1));
+        for(int v : hp) { REQUIRE(v == 0); }
+
+        // Custom predicate treating value 1 as walkable too
+        auto through = hex.FindPath(Point(0, 1), Point(4, 1), [](int) { return true; });
+        REQUIRE(through.GetCount() < hp.GetCount());
+
+        // Odd-origin Slice respects parent hex parity
+        Grid<int> g(6, 6, 1);
+        g(2, 1) = 0; // local (1,0) -> parent Y=1 (odd)
+        g(2, 2) = 0; // local (1,1) -> parent Y=2 (even)
+        g(3, 3) = 0; // local (2,2) -> parent Y=3 (odd)
+        auto sub = g.Slice(1, 1, 4, 4);
+        REQUIRE(sub.FindPath(Point(1, 0), Point(2, 2), Connectivity::HexPointyOdd).IsEmpty());
+        REQUIRE(sub.FindPath(Point(1, 0), Point(2, 2), Connectivity::HexPointyEven).GetCount() == 3);
+    }
+}

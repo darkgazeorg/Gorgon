@@ -1165,6 +1165,15 @@ namespace Gorgon::Containers {
         template<class... Args_>
         RayHit<const T_, Traits_> RayCast(Args_ &&...args) const;
 
+        /// Finds the shortest walkable path from start to goal using A*.
+        /// Returns a GridSelection ordered start -> goal (empty if unreachable).
+        template<class... Args_>
+        GridSelection<T_, Traits_> FindPath(Args_ &&...args);
+
+        /// Finds the shortest walkable path on a const view using A*.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> FindPath(Args_ &&...args) const;
+
         /// Returns a range for iterating over all rows as GridView values: `for(auto row : view.Rows())`.
         RowRange Rows() {
             return RowRange(*this);
