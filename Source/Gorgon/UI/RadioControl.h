@@ -2,6 +2,7 @@
 
 #include "TwoStateControl.h"
 #include "../Containers/Hashmap.h"
+#include "../UI/Widget.h"
 
 namespace Gorgon :: UI {
     
