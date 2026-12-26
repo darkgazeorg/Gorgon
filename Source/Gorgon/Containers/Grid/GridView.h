@@ -1169,6 +1169,30 @@ namespace Gorgon::Containers {
                                                 bool includeOrigin = true,
                                                 Connectivity connectivity = Traits_::DefaultConnectivity) const;
 
+        /// Returns a GridSelection containing all in-bounds cells within radius of fractional center under metric.
+        GridSelection<T_, Traits_> Circle(Geometry::Pointf center, float radius,
+                                          DistanceMetric metric = DistanceMetric::Euclidean,
+                                          bool includeOrigin = true,
+                                          Connectivity connectivity = Traits_::DefaultConnectivity);
+
+        /// Returns a GridSelection containing all in-bounds cells within radius of fractional (x, y) under metric.
+        GridSelection<T_, Traits_> Circle(float x, float y, float radius,
+                                          DistanceMetric metric = DistanceMetric::Euclidean,
+                                          bool includeOrigin = true,
+                                          Connectivity connectivity = Traits_::DefaultConnectivity);
+
+        /// Returns a const GridSelection containing all in-bounds cells within radius of fractional center under metric.
+        GridSelection<const T_, Traits_> Circle(Geometry::Pointf center, float radius,
+                                                DistanceMetric metric = DistanceMetric::Euclidean,
+                                                bool includeOrigin = true,
+                                                Connectivity connectivity = Traits_::DefaultConnectivity) const;
+
+        /// Returns a const GridSelection containing all in-bounds cells within radius of fractional (x, y) under metric.
+        GridSelection<const T_, Traits_> Circle(float x, float y, float radius,
+                                                DistanceMetric metric = DistanceMetric::Euclidean,
+                                                bool includeOrigin = true,
+                                                Connectivity connectivity = Traits_::DefaultConnectivity) const;
+
         /// Returns a GridSelection containing cells visible from origin (360-degree or cone FOV).
         /// Uses 8-octant recursive shadowcasting on square grids and angular-interval shadowcasting on hex grids.
         template<class... Args_>

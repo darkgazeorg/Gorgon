@@ -355,50 +355,195 @@ namespace Gorgon::Containers {
             }
         }
 
-        /// Computes the distance between two local cells according to `metric` and `connectivity`.
-        inline float CellDistance(Geometry::Point a, Geometry::Point b, Geometry::Point origin,
-                                  DistanceMetric metric, Connectivity connectivity) noexcept {
-            static constexpr float Sqrt2Minus1 = 0.4142135623730950488f;
-            DistanceMetric effective = metric;
-            if(effective == DistanceMetric::Walking) {
-                if(IsHexConnectivity(connectivity)) {
-                    effective = DistanceMetric::Hex;
-                }
-                else if(connectivity == Connectivity::Eight) {
-                    effective = DistanceMetric::Octile;
-                }
-                else {
-                    effective = DistanceMetric::Manhattan;
-                }
+        /// Floating-point cube coordinates for hexagonal distance with fractional centers (Q + R + S == 0).
+        struct HexCubeF {
+            float Q;
+            float R;
+            float S;
+        };
+
+        /// Bilinearly interpolates hex cube coordinates across the 4 surrounding integer cells.
+        /// Exact at integer coordinates and preserves Q + R + S == 0 everywhere.
+        inline HexCubeF OffsetToCubeF(Geometry::Pointf absPos, Connectivity connectivity) noexcept {
+            const float fx0 = std::floor(absPos.X);
+            const float fy0 = std::floor(absPos.Y);
+            const int ix = int(fx0);
+            const int iy = int(fy0);
+            const float tx = absPos.X - fx0;
+            const float ty = absPos.Y - fy0;
+            if(tx == 0.0f && ty == 0.0f) {
+                const HexCube c = OffsetToCube({ix, iy}, connectivity);
+                return {float(c.Q), float(c.R), float(c.S)};
             }
+            const HexCube c00 = OffsetToCube({ix, iy}, connectivity);
+            const HexCube c10 = OffsetToCube({ix + 1, iy}, connectivity);
+            const HexCube c01 = OffsetToCube({ix, iy + 1}, connectivity);
+            const HexCube c11 = OffsetToCube({ix + 1, iy + 1}, connectivity);
+            const float w00 = (1.0f - tx) * (1.0f - ty);
+            const float w10 = tx * (1.0f - ty);
+            const float w01 = (1.0f - tx) * ty;
+            const float w11 = tx * ty;
+            return {
+                w00 * float(c00.Q) + w10 * float(c10.Q) + w01 * float(c01.Q) + w11 * float(c11.Q),
+                w00 * float(c00.R) + w10 * float(c10.R) + w01 * float(c01.R) + w11 * float(c11.R),
+                w00 * float(c00.S) + w10 * float(c10.S) + w01 * float(c01.S) + w11 * float(c11.S)
+            };
+        }
+
+        /// Bilinearly interpolates hex world-space centers across the 4 surrounding integer cells.
+        /// Exact at integer coordinates.
+        inline Float2 HexCenterWorldF(Geometry::Pointf absPos, Connectivity connectivity) noexcept {
+            const float fx0 = std::floor(absPos.X);
+            const float fy0 = std::floor(absPos.Y);
+            const int ix = int(fx0);
+            const int iy = int(fy0);
+            const float tx = absPos.X - fx0;
+            const float ty = absPos.Y - fy0;
+            if(tx == 0.0f && ty == 0.0f) {
+                return HexCenterWorld({ix, iy}, connectivity);
+            }
+            const Float2 p00 = HexCenterWorld({ix, iy}, connectivity);
+            const Float2 p10 = HexCenterWorld({ix + 1, iy}, connectivity);
+            const Float2 p01 = HexCenterWorld({ix, iy + 1}, connectivity);
+            const Float2 p11 = HexCenterWorld({ix + 1, iy + 1}, connectivity);
+            const float w00 = (1.0f - tx) * (1.0f - ty);
+            const float w10 = tx * (1.0f - ty);
+            const float w01 = (1.0f - tx) * ty;
+            const float w11 = tx * ty;
+            return {
+                w00 * p00.X + w10 * p10.X + w01 * p01.X + w11 * p11.X,
+                w00 * p00.Y + w10 * p10.Y + w01 * p01.Y + w11 * p11.Y
+            };
+        }
+
+        /// Resolves DistanceMetric::Walking into the concrete metric for the given connectivity.
+        inline DistanceMetric ResolveDistanceMetric(DistanceMetric metric, Connectivity connectivity) noexcept {
+            if(metric == DistanceMetric::Walking) {
+                if(IsHexConnectivity(connectivity)) {
+                    return DistanceMetric::Hex;
+                }
+                if(connectivity == Connectivity::Eight) {
+                    return DistanceMetric::Octile;
+                }
+                return DistanceMetric::Manhattan;
+            }
+            return metric;
+        }
+
+        /// Dispatches a concrete, branchless inline distance callable from integer cell `a`
+        /// so callers perform the DistanceMetric/Connectivity switch once outside their loop.
+        template<class Fn_>
+        inline decltype(auto) DispatchDistanceFunc(Geometry::Point a, Geometry::Point origin,
+                                                    DistanceMetric metric, Connectivity connectivity,
+                                                    Fn_ &&fn) {
+            static constexpr float Sqrt2Minus1 = 0.4142135623730950488f;
+            const DistanceMetric effective = ResolveDistanceMetric(metric, connectivity);
 
             if(effective == DistanceMetric::Hex) {
-                return float(HexDistance(a, b, origin, IsHexConnectivity(connectivity) ? connectivity : Connectivity::HexPointyOdd));
+                const Connectivity hexConn = IsHexConnectivity(connectivity) ? connectivity : Connectivity::HexPointyOdd;
+                const HexCube ca = OffsetToCube({a.X + origin.X, a.Y + origin.Y}, hexConn);
+                return fn([ca, origin, hexConn](Geometry::Point b) noexcept -> float {
+                    const HexCube cb = OffsetToCube({b.X + origin.X, b.Y + origin.Y}, hexConn);
+                    return float(std::max({std::abs(ca.Q - cb.Q), std::abs(ca.R - cb.R), std::abs(ca.S - cb.S)}));
+                });
             }
             if(effective == DistanceMetric::Euclidean && IsHexConnectivity(connectivity)) {
                 const Float2 wa = HexCenterWorld({a.X + origin.X, a.Y + origin.Y}, connectivity);
-                const Float2 wb = HexCenterWorld({b.X + origin.X, b.Y + origin.Y}, connectivity);
-                const float dx = wa.X - wb.X;
-                const float dy = wa.Y - wb.Y;
-                return std::sqrt(dx * dx + dy * dy);
+                return fn([wa, origin, connectivity](Geometry::Point b) noexcept -> float {
+                    const Float2 wb = HexCenterWorld({b.X + origin.X, b.Y + origin.Y}, connectivity);
+                    const float dx = wa.X - wb.X;
+                    const float dy = wa.Y - wb.Y;
+                    return std::sqrt(dx * dx + dy * dy);
+                });
             }
 
-            const int dx = std::abs(a.X - b.X);
-            const int dy = std::abs(a.Y - b.Y);
             switch(effective) {
                 case DistanceMetric::Manhattan:
-                    return float(dx + dy);
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        return float(std::abs(a.X - b.X) + std::abs(a.Y - b.Y));
+                    });
                 case DistanceMetric::Chebyshev:
-                    return float(std::max(dx, dy));
-                case DistanceMetric::Octile: {
-                    const int mn = std::min(dx, dy);
-                    const int mx = std::max(dx, dy);
-                    return float(mx) + Sqrt2Minus1 * float(mn);
-                }
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        return float(std::max(std::abs(a.X - b.X), std::abs(a.Y - b.Y)));
+                    });
+                case DistanceMetric::Octile:
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        const int dx = std::abs(a.X - b.X);
+                        const int dy = std::abs(a.Y - b.Y);
+                        const int mn = std::min(dx, dy);
+                        const int mx = std::max(dx, dy);
+                        return float(mx) + Sqrt2Minus1 * float(mn);
+                    });
                 case DistanceMetric::Euclidean:
                 default:
-                    return std::sqrt(float(dx * dx + dy * dy));
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        const int dx = a.X - b.X;
+                        const int dy = a.Y - b.Y;
+                        return std::sqrt(float(dx * dx + dy * dy));
+                    });
             }
+        }
+
+        /// Dispatches a concrete, branchless inline distance callable from fractional center `a`
+        /// so callers perform the DistanceMetric/Connectivity switch once outside their loop.
+        template<class Fn_>
+        inline decltype(auto) DispatchDistanceFunc(Geometry::Pointf a, Geometry::Point origin,
+                                                    DistanceMetric metric, Connectivity connectivity,
+                                                    Fn_ &&fn) {
+            static constexpr float Sqrt2Minus1 = 0.4142135623730950488f;
+            const DistanceMetric effective = ResolveDistanceMetric(metric, connectivity);
+
+            if(effective == DistanceMetric::Hex) {
+                const Connectivity hexConn = IsHexConnectivity(connectivity) ? connectivity : Connectivity::HexPointyOdd;
+                const HexCubeF ca = OffsetToCubeF({a.X + float(origin.X), a.Y + float(origin.Y)}, hexConn);
+                return fn([ca, origin, hexConn](Geometry::Point b) noexcept -> float {
+                    const HexCube cb = OffsetToCube({b.X + origin.X, b.Y + origin.Y}, hexConn);
+                    return std::max({std::abs(ca.Q - float(cb.Q)), std::abs(ca.R - float(cb.R)), std::abs(ca.S - float(cb.S))});
+                });
+            }
+            if(effective == DistanceMetric::Euclidean && IsHexConnectivity(connectivity)) {
+                const Float2 wa = HexCenterWorldF({a.X + float(origin.X), a.Y + float(origin.Y)}, connectivity);
+                return fn([wa, origin, connectivity](Geometry::Point b) noexcept -> float {
+                    const Float2 wb = HexCenterWorld({b.X + origin.X, b.Y + origin.Y}, connectivity);
+                    const float dx = wa.X - wb.X;
+                    const float dy = wa.Y - wb.Y;
+                    return std::sqrt(dx * dx + dy * dy);
+                });
+            }
+
+            switch(effective) {
+                case DistanceMetric::Manhattan:
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        return std::abs(a.X - float(b.X)) + std::abs(a.Y - float(b.Y));
+                    });
+                case DistanceMetric::Chebyshev:
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        return std::max(std::abs(a.X - float(b.X)), std::abs(a.Y - float(b.Y)));
+                    });
+                case DistanceMetric::Octile:
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        const float dx = std::abs(a.X - float(b.X));
+                        const float dy = std::abs(a.Y - float(b.Y));
+                        const float mn = std::min(dx, dy);
+                        const float mx = std::max(dx, dy);
+                        return mx + Sqrt2Minus1 * mn;
+                    });
+                case DistanceMetric::Euclidean:
+                default:
+                    return fn([a](Geometry::Point b) noexcept -> float {
+                        const float dx = a.X - float(b.X);
+                        const float dy = a.Y - float(b.Y);
+                        return std::sqrt(dx * dx + dy * dy);
+                    });
+            }
+        }
+
+        /// Computes the distance between two local cells according to `metric` and `connectivity`.
+        inline float CellDistance(Geometry::Point a, Geometry::Point b, Geometry::Point origin,
+                                  DistanceMetric metric, Connectivity connectivity) noexcept {
+            return DispatchDistanceFunc(a, origin, metric, connectivity, [b](auto distFn) noexcept {
+                return distFn(b);
+            });
         }
 
         /// Returns a thread-local default Mersenne Twister RNG for randomized grid algorithms.

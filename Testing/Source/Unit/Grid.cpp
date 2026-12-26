@@ -3617,6 +3617,42 @@ TEST_CASE("DistanceMetric and Circle selection", "[Grid][GridView][GridSelection
         REQUIRE_FALSE(outer.Contains(player));
         REQUIRE(outer.Contains(0, 0));
     }
+
+    SECTION("Fractional Pointf and (float, float) Circle overloads") {
+        Grid<int> g(7, 7, 0);
+        // Half-offset Euclidean center (2.5, 2.5) radius 1.0 selects the 4 surrounding cells symmetrically
+        auto half = g.Circle(2.5f, 2.5f, 1.0f, DistanceMetric::Euclidean);
+        REQUIRE(half.GetPoints() == Points{{2, 2}, {3, 2}, {2, 3}, {3, 3}});
+
+        // Manhattan half-offset (2.5, 2.5) radius 1.0 also hits the 4 cells (each has dist 0.5 + 0.5 = 1.0)
+        REQUIRE(g.Circle(Pointf(2.5f, 2.5f), 1.0f, DistanceMetric::Manhattan).GetPoints() ==
+                Points{{2, 2}, {3, 2}, {2, 3}, {3, 3}});
+
+        // Chebyshev half-offset (2.5, 2.5) radius 1.5 -> 4x4 block (cols 1..4, rows 1..4)
+        REQUIRE(g.Circle(Pointf(2.5f, 2.5f), 1.5f, DistanceMetric::Chebyshev).GetCount() == 16);
+
+        // Octile half-offset (2.5, 2.5) radius 1.0 -> 4 surrounding cells (0.5 + 0.414*0.5 = 0.707 <= 1.0)
+        REQUIRE(g.Circle(Pointf(2.5f, 2.5f), 1.0f, DistanceMetric::Octile).GetCount() == 4);
+
+        // Exact-integer Pointf matches Point, including includeOrigin = false
+        REQUIRE(g.Circle(Pointf(3.0f, 3.0f), 2.0f, DistanceMetric::Euclidean, true).GetPoints() ==
+                g.Circle(Point(3, 3), 2.0f, DistanceMetric::Euclidean, true).GetPoints());
+        REQUIRE(g.Circle(3.0f, 3.0f, 2.0f, DistanceMetric::Euclidean, false).GetPoints() ==
+                g.Circle(3, 3, 2.0f, DistanceMetric::Euclidean, false).GetPoints());
+
+        // Hex fractional center matches exact integer Pointf and selects symmetric cells around half offset
+        REQUIRE(g.Circle(Pointf(3.0f, 3.0f), 2.0f, DistanceMetric::Hex, true, Connectivity::HexPointyOdd).GetPoints() ==
+                g.Circle(Point(3, 3), 2.0f, DistanceMetric::Hex, true, Connectivity::HexPointyOdd).GetPoints());
+        auto hexHalf = g.Circle(2.5f, 2.0f, 0.6f, DistanceMetric::Hex, true, Connectivity::HexPointyOdd);
+        REQUIRE(hexHalf.Contains(2, 2));
+        REQUIRE(hexHalf.Contains(3, 2));
+
+        // Const Grid and GridView overloads
+        const Grid<int> &cg = g;
+        REQUIRE(cg.Circle(2.5f, 2.5f, 1.0f).GetCount() == 4);
+        auto cview = cg.GetView();
+        REQUIRE(cview.Circle(Pointf(2.5f, 2.5f), 1.0f).GetCount() == 4);
+    }
 }
 
 namespace {

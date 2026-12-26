@@ -2526,17 +2526,19 @@ namespace Gorgon::Containers {
 
         const Geometry::Point origin = view.GetOrigin();
         const float limit = radius + 1e-5f;
-        for(int y = minY; y <= maxY; ++y) {
-            for(int x = minX; x <= maxX; ++x) {
-                const Geometry::Point p{x, y};
-                if(!includeOrigin && p == center) {
-                    continue;
-                }
-                if(internal::CellDistance(center, p, origin, metric, connectivity) <= limit) {
-                    pts.push_back(p);
+        internal::DispatchDistanceFunc(center, origin, metric, connectivity, [&](auto distFn) {
+            for(int y = minY; y <= maxY; ++y) {
+                for(int x = minX; x <= maxX; ++x) {
+                    const Geometry::Point p{x, y};
+                    if(!includeOrigin && p == center) {
+                        continue;
+                    }
+                    if(distFn(p) <= limit) {
+                        pts.push_back(p);
+                    }
                 }
             }
-        }
+        });
         return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
     }
 
@@ -2546,6 +2548,55 @@ namespace Gorgon::Containers {
                                       bool includeOrigin = true,
                                       Connectivity connectivity = Traits_::DefaultConnectivity) {
         return Circle(view, Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    /// Returns a GridSelection containing all in-bounds cells within radius of fractional center under metric.
+    /// Useful for half-cell offsets (e.g. `{2.5f, 2.5f}`). Uses view.GetOrigin() for hexagonal modes.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Circle(GridView<T_, Traits_> view, Geometry::Pointf center, float radius,
+                                      DistanceMetric metric = DistanceMetric::Euclidean,
+                                      bool includeOrigin = true,
+                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
+        std::vector<Geometry::Point> pts;
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(w == 0 || h == 0 || radius < 0.0f) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+        }
+
+        const bool hexEuclid = (metric == DistanceMetric::Euclidean && IsHexConnectivity(connectivity));
+        const int span = hexEuclid ? (int(std::ceil(radius / 0.8660254f)) + 1) : int(std::ceil(radius));
+        const int minX = std::max(0, int(std::floor(center.X)) - span);
+        const int maxX = std::min(w - 1, int(std::ceil(center.X)) + span);
+        const int minY = std::max(0, int(std::floor(center.Y)) - span);
+        const int maxY = std::min(h - 1, int(std::ceil(center.Y)) + span);
+
+        const Geometry::Point origin = view.GetOrigin();
+        const float limit = radius + 1e-5f;
+        internal::DispatchDistanceFunc(center, origin, metric, connectivity, [&](auto distFn) {
+            for(int y = minY; y <= maxY; ++y) {
+                for(int x = minX; x <= maxX; ++x) {
+                    const Geometry::Point p{x, y};
+                    if(!includeOrigin &&
+                       std::abs(float(p.X) - center.X) <= 1e-5f &&
+                       std::abs(float(p.Y) - center.Y) <= 1e-5f) {
+                        continue;
+                    }
+                    if(distFn(p) <= limit) {
+                        pts.push_back(p);
+                    }
+                }
+            }
+        });
+        return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Circle(GridView<T_, Traits_> view, float x, float y, float radius,
+                                      DistanceMetric metric = DistanceMetric::Euclidean,
+                                      bool includeOrigin = true,
+                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return Circle(view, Geometry::Pointf{x, y}, radius, metric, includeOrigin, connectivity);
     }
 
     template<class T_, class Traits_>
@@ -2558,6 +2609,22 @@ namespace Gorgon::Containers {
 
     template<class T_, class Traits_>
     GridSelection<const T_, Traits_> Circle(const Grid<T_, Traits_> &grid, Geometry::Point center, float radius,
+                                            DistanceMetric metric = DistanceMetric::Euclidean,
+                                            bool includeOrigin = true,
+                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Circle(Grid<T_, Traits_> &grid, Geometry::Pointf center, float radius,
+                                      DistanceMetric metric = DistanceMetric::Euclidean,
+                                      bool includeOrigin = true,
+                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
+        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Circle(const Grid<T_, Traits_> &grid, Geometry::Pointf center, float radius,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeOrigin = true,
                                             Connectivity connectivity = Traits_::DefaultConnectivity) {
@@ -2593,6 +2660,34 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Circle(Geometry::Pointf center, float radius,
+                                                             DistanceMetric metric, bool includeOrigin,
+                                                             Connectivity connectivity) {
+        return Containers::Circle(*this, center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Circle(float x, float y, float radius,
+                                                             DistanceMetric metric, bool includeOrigin,
+                                                             Connectivity connectivity) {
+        return Containers::Circle(*this, Geometry::Pointf{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Circle(Geometry::Pointf center, float radius,
+                                                                   DistanceMetric metric, bool includeOrigin,
+                                                                   Connectivity connectivity) const {
+        return Containers::Circle(GridView<const T_, Traits_>(data, size, stride, origin), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Circle(float x, float y, float radius,
+                                                                   DistanceMetric metric, bool includeOrigin,
+                                                                   Connectivity connectivity) const {
+        return Containers::Circle(GridView<const T_, Traits_>(data, size, stride, origin), Geometry::Pointf{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
     GridSelection<T_, Traits_> Grid<T_, Traits_>::Circle(Geometry::Point center, float radius,
                                                          DistanceMetric metric, bool includeOrigin,
                                                          Connectivity connectivity) {
@@ -2618,6 +2713,34 @@ namespace Gorgon::Containers {
                                                                DistanceMetric metric, bool includeOrigin,
                                                                Connectivity connectivity) const {
         return Containers::Circle(GetView(), Geometry::Point{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Circle(Geometry::Pointf center, float radius,
+                                                         DistanceMetric metric, bool includeOrigin,
+                                                         Connectivity connectivity) {
+        return Containers::Circle(GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Circle(float x, float y, float radius,
+                                                         DistanceMetric metric, bool includeOrigin,
+                                                         Connectivity connectivity) {
+        return Containers::Circle(GetView(), Geometry::Pointf{x, y}, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Circle(Geometry::Pointf center, float radius,
+                                                               DistanceMetric metric, bool includeOrigin,
+                                                               Connectivity connectivity) const {
+        return Containers::Circle(GetView(), center, radius, metric, includeOrigin, connectivity);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Circle(float x, float y, float radius,
+                                                               DistanceMetric metric, bool includeOrigin,
+                                                               Connectivity connectivity) const {
+        return Containers::Circle(GetView(), Geometry::Pointf{x, y}, radius, metric, includeOrigin, connectivity);
     }
 
     // =========================================================================
@@ -2697,10 +2820,10 @@ namespace Gorgon::Containers {
             return false;
         }
 
-        template<class T_, class Traits_, class OpaquePred_>
+        template<class T_, class Traits_, class OpaquePred_, class DistFn_>
         void CastShadowOctant(GridView<T_, Traits_> view, Geometry::Point start, float maxDistance,
-                              OpaquePred_ &isOpaque, DistanceMetric metric, bool includeWalls,
-                              Connectivity connectivity, bool useCone, float dirAngle, float coneAngle,
+                              OpaquePred_ &isOpaque, DistFn_ &distFn, bool includeWalls,
+                              bool useCone, float dirAngle, float coneAngle,
                               int minX, int minY, int bw, std::vector<uint8_t> &seen,
                               std::vector<Geometry::Point> &out,
                               int row, float startSlope, float endSlope,
@@ -2711,7 +2834,6 @@ namespace Gorgon::Containers {
             }
             const int w = view.GetWidth();
             const int h = view.GetHeight();
-            const Geometry::Point viewOrigin = view.GetOrigin();
             const float limit = maxDistance + 1e-5f;
             float nextStartSlope = startSlope;
 
@@ -2734,7 +2856,7 @@ namespace Gorgon::Containers {
                     }
 
                     const Geometry::Point p{ax, ay};
-                    const float dist = CellDistance(start, p, viewOrigin, metric, connectivity);
+                    const float dist = distFn(p);
                     const bool opaque = InvokeCellPred(isOpaque, p, static_cast<const RawT &>(view(p)));
 
                     if(dist <= limit && (!useCone || IsInCone(float(ax - start.X), float(ay - start.Y), dirAngle, coneAngle))) {
@@ -2758,8 +2880,8 @@ namespace Gorgon::Containers {
                     }
                     else if(opaque && i < scanLimit) {
                         blocked = true;
-                        CastShadowOctant(view, start, maxDistance, isOpaque, metric, includeWalls,
-                                         connectivity, useCone, dirAngle, coneAngle,
+                        CastShadowOctant(view, start, maxDistance, isOpaque, distFn, includeWalls,
+                                         useCone, dirAngle, coneAngle,
                                          minX, minY, bw, seen, out,
                                          i + 1, startSlope, lSlope,
                                          xx, xy, yx, yy, scanLimit);
@@ -2817,24 +2939,26 @@ namespace Gorgon::Containers {
 
                 const Float2 startW = HexCenterWorld({start.X + viewOrigin.X, start.Y + viewOrigin.Y}, connectivity);
                 std::vector<HexCandidate> cands;
-                for(int y = minY; y <= maxY; ++y) {
-                    for(int x = minX; x <= maxX; ++x) {
-                        const Geometry::Point p{x, y};
-                        if(p == start) {
-                            continue;
+                DispatchDistanceFunc(start, viewOrigin, metric, connectivity, [&](auto distFn) {
+                    for(int y = minY; y <= maxY; ++y) {
+                        for(int x = minX; x <= maxX; ++x) {
+                            const Geometry::Point p{x, y};
+                            if(p == start) {
+                                continue;
+                            }
+                            if(distFn(p) > limit) {
+                                continue;
+                            }
+                            const Float2 pw = HexCenterWorld({x + viewOrigin.X, y + viewOrigin.Y}, connectivity);
+                            const float dx = pw.X - startW.X;
+                            const float dy = pw.Y - startW.Y;
+                            const float dist = std::sqrt(dx * dx + dy * dy);
+                            const float ang = NormalizeAngle2Pi(std::atan2(dy, dx));
+                            const bool opaque = InvokeCellPred(isOpaque, p, static_cast<const RawT &>(view(p)));
+                            cands.push_back({p, dist, ang, dx, dy, opaque});
                         }
-                        if(CellDistance(start, p, viewOrigin, metric, connectivity) > limit) {
-                            continue;
-                        }
-                        const Float2 pw = HexCenterWorld({x + viewOrigin.X, y + viewOrigin.Y}, connectivity);
-                        const float dx = pw.X - startW.X;
-                        const float dy = pw.Y - startW.Y;
-                        const float dist = std::sqrt(dx * dx + dy * dy);
-                        const float ang = NormalizeAngle2Pi(std::atan2(dy, dx));
-                        const bool opaque = InvokeCellPred(isOpaque, p, static_cast<const RawT &>(view(p)));
-                        cands.push_back({p, dist, ang, dx, dy, opaque});
                     }
-                }
+                });
 
                 std::sort(cands.begin(), cands.end(), [](const HexCandidate &a, const HexCandidate &b) {
                     return a.Dist < b.Dist;
@@ -2880,13 +3004,15 @@ namespace Gorgon::Containers {
                 { 1,  0,  0, -1},
                 { 0,  1, -1,  0}
             };
-            for(int oct = 0; oct < 8; ++oct) {
-                CastShadowOctant(view, start, maxDistance, isOpaque, metric, includeWalls,
-                                 connectivity, useCone, dirAngle, coneAngle,
-                                 minX, minY, bw, seen, pts,
-                                 1, 1.0f, 0.0f,
-                                 octants[oct][0], octants[oct][1], octants[oct][2], octants[oct][3], span);
-            }
+            DispatchDistanceFunc(start, viewOrigin, metric, connectivity, [&](auto distFn) {
+                for(int oct = 0; oct < 8; ++oct) {
+                    CastShadowOctant(view, start, maxDistance, isOpaque, distFn, includeWalls,
+                                     useCone, dirAngle, coneAngle,
+                                     minX, minY, bw, seen, pts,
+                                     1, 1.0f, 0.0f,
+                                     octants[oct][0], octants[oct][1], octants[oct][2], octants[oct][3], span);
+                }
+            });
 
             return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
         }
@@ -3330,61 +3456,63 @@ namespace Gorgon::Containers {
             const size_t startIdx = size_t(start.Y) * size_t(w) + size_t(start.X);
             const size_t goalIdx = size_t(goal.Y) * size_t(w) + size_t(goal.X);
             gScore[startIdx] = 0.0f;
-            open.push({CellDistance(start, goal, viewOrigin, DistanceMetric::Walking, connectivity), start});
 
             bool found = false;
-            while(!open.empty()) {
-                const Node top = open.top();
-                open.pop();
-                const Geometry::Point curr = top.Pos;
-                const size_t currIdx = size_t(curr.Y) * size_t(w) + size_t(curr.X);
-                if(closed[currIdx]) {
-                    continue;
-                }
-                if(currIdx == goalIdx) {
-                    found = true;
-                    break;
-                }
-                closed[currIdx] = 1;
+            DispatchDistanceFunc(goal, viewOrigin, DistanceMetric::Walking, connectivity, [&](auto hDistFn) {
+                open.push({hDistFn(start), start});
 
-                int dirCount = 0;
-                const auto *dirs = GetNeighborOffsets(connectivity, curr, viewOrigin, dirCount);
-                for(int i = 0; i < dirCount; ++i) {
-                    const int dx = dirs[i].X;
-                    const int dy = dirs[i].Y;
-                    const Geometry::Point next{curr.X + dx, curr.Y + dy};
-                    if(next.X < 0 || next.Y < 0 || next.X >= w || next.Y >= h) {
+                while(!open.empty()) {
+                    const Node top = open.top();
+                    open.pop();
+                    const Geometry::Point curr = top.Pos;
+                    const size_t currIdx = size_t(curr.Y) * size_t(w) + size_t(curr.X);
+                    if(closed[currIdx]) {
                         continue;
                     }
-                    const size_t nextIdx = size_t(next.Y) * size_t(w) + size_t(next.X);
-                    if(closed[nextIdx]) {
-                        continue;
+                    if(currIdx == goalIdx) {
+                        found = true;
+                        break;
                     }
-                    if(!InvokeCellPred(isWalkable, next, static_cast<const RawT &>(view(next)))) {
-                        continue;
-                    }
-                    if(connectivity == Connectivity::Eight && !allowCornerCutting && dx != 0 && dy != 0) {
-                        // Prevent squeezing diagonally between two blocked orthogonal shoulder tiles
-                        const Geometry::Point sideX{curr.X + dx, curr.Y};
-                        const Geometry::Point sideY{curr.X, curr.Y + dy};
-                        if(!InvokeCellPred(isWalkable, sideX, static_cast<const RawT &>(view(sideX))) ||
-                           !InvokeCellPred(isWalkable, sideY, static_cast<const RawT &>(view(sideY)))) {
+                    closed[currIdx] = 1;
+
+                    int dirCount = 0;
+                    const auto *dirs = GetNeighborOffsets(connectivity, curr, viewOrigin, dirCount);
+                    for(int i = 0; i < dirCount; ++i) {
+                        const int dx = dirs[i].X;
+                        const int dy = dirs[i].Y;
+                        const Geometry::Point next{curr.X + dx, curr.Y + dy};
+                        if(next.X < 0 || next.Y < 0 || next.X >= w || next.Y >= h) {
                             continue;
                         }
-                    }
+                        const size_t nextIdx = size_t(next.Y) * size_t(w) + size_t(next.X);
+                        if(closed[nextIdx]) {
+                            continue;
+                        }
+                        if(!InvokeCellPred(isWalkable, next, static_cast<const RawT &>(view(next)))) {
+                            continue;
+                        }
+                        if(connectivity == Connectivity::Eight && !allowCornerCutting && dx != 0 && dy != 0) {
+                            // Prevent squeezing diagonally between two blocked orthogonal shoulder tiles
+                            const Geometry::Point sideX{curr.X + dx, curr.Y};
+                            const Geometry::Point sideY{curr.X, curr.Y + dy};
+                            if(!InvokeCellPred(isWalkable, sideX, static_cast<const RawT &>(view(sideX))) ||
+                               !InvokeCellPred(isWalkable, sideY, static_cast<const RawT &>(view(sideY)))) {
+                                continue;
+                            }
+                        }
 
-                    const float tileCost = InvokeMoveCost(moveCost, next, static_cast<const RawT &>(view(next)));
-                    ASSERT(tileCost >= 0.0f, "MoveCost cannot be negative");
-                    const float stepScale = (connectivity == Connectivity::Eight && dx != 0 && dy != 0) ? Sqrt2 : 1.0f;
-                    const float tentativeG = gScore[currIdx] + tileCost * stepScale;
-                    if(tentativeG < gScore[nextIdx]) {
-                        cameFrom[nextIdx] = int(currIdx);
-                        gScore[nextIdx] = tentativeG;
-                        const float hScore = CellDistance(next, goal, viewOrigin, DistanceMetric::Walking, connectivity);
-                        open.push({tentativeG + hScore, next});
+                        const float tileCost = InvokeMoveCost(moveCost, next, static_cast<const RawT &>(view(next)));
+                        ASSERT(tileCost >= 0.0f, "MoveCost cannot be negative");
+                        const float stepScale = (connectivity == Connectivity::Eight && dx != 0 && dy != 0) ? Sqrt2 : 1.0f;
+                        const float tentativeG = gScore[currIdx] + tileCost * stepScale;
+                        if(tentativeG < gScore[nextIdx]) {
+                            cameFrom[nextIdx] = int(currIdx);
+                            gScore[nextIdx] = tentativeG;
+                            open.push({tentativeG + hDistFn(next), next});
+                        }
                     }
                 }
-            }
+            });
 
             if(!found) {
                 return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
