@@ -3,7 +3,6 @@
 #include "Gorgon/Input/Mouse.h"
 #include "Gorgon/UI/Dimension.h"
 #include "Gorgon/UI/RadioControl.h"
-#include "Gorgon/Widgets/Inputbox.h"
 #include "Gorgon/Widgets/Numberbox.h"
 #include "Gorgon/Widgets/Registry.h"
 #include <Gorgon/EntryPoint.h>
@@ -60,6 +59,10 @@ struct Tile {
     bool Highlighted = false;
 };
 
+struct TileTraits : Gorgon::Containers::GridTraits<Tile, TileTraits> {
+    static constexpr Gorgon::Containers::Connectivity DefaultConnectivity = Gorgon::Containers::Connectivity::Eight;
+};
+
 bool operator ==(const Tile &a, const Tile &b) {
     return a.type == b.type;
 }
@@ -90,35 +93,41 @@ DefineEnumStrings(Operation, {
 
 int Main(const std::vector<std::string> &args) {
     Gorgon::Initialize("gridtest");
-    UI::Window window({1200, 880}, "Grid Test");
+    UI::Window window({1135, 880}, "Grid Test");
     UI::Initialize(8);
 
     const int W = 32, H = 32;
     
-    Grid<Tile> map(35, 25);
+    Grid<Tile, TileTraits> map(35, 25);
 
 
     Widgets::Panel tools(Gorgon::Widgets::Registry::Panel_Top);
-    tools.ResizeInterior({1, 1});
+    tools.ResizeInterior({1, 2});
     tools.SetWidth(100_perc);
 
     window.Add(tools);
 
+    tools.AddNextTo("Tile: ").Resize(2, 1);
     Widgets::DropdownList<Tile::Type> tiletype(begin(Gorgon::Enumerate<Tile::Type>()), end(Gorgon::Enumerate<Tile::Type>()));
-    tools.Add(tiletype);
+    tools.AddNextTo(tiletype);
+    tiletype = Tile::Grass;
 
-    tools.AddNextTo("R").SetWidth(1);
+    tools.AddNextTo(" ").Resize(1, 1);
+    tools.AddNextTo("Radius: ").Resize(2, 1);
     Widgets::Integerbox radius;
     radius = 3;
     radius.SetWidth(1);
     tools.AddNextTo(radius);
 
 
+    auto &l = tools.AddNextTo("Tools: ");
+    l.Resize(2, 1);
+    l.Move(0, 1);    
     UI::RadioControl<Operation> operation;
     for(auto e : Gorgon::Enumerate<Operation>()) {
         auto &chk = *new Widgets::Checkbox(Gorgon::Widgets::Registry::Checkbox_Button);
         chk.SetText(Gorgon::String::From(e));
-        chk.SetWidth(2);
+        chk.SetWidth(2.5);
         tools.Own(chk);
         tools.AddNextTo(chk);
         operation.Add(e, chk);
