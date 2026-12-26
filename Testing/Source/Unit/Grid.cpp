@@ -4126,10 +4126,6 @@ TEST_CASE("Graphics::Bitmap grid views, implicit conversions, and ToGrid interop
     REQUIRE(gRgba(2, 1) == RGBA{200, 100, 50, 128});
     auto gRgbaf = cbmp.ToRGBAfGrid();
     REQUIRE(std::abs(gRgbaf(2, 1).R - (200.0f / 255.0f)) < 1e-3f);
-
-    // GetRGBAfView throws on Byte Bitmap
-    REQUIRE_THROWS_AS(bmp.GetRGBAfView(), std::runtime_error);
-    REQUIRE_THROWS_AS(cbmp.GetRGBAfView(), std::runtime_error);
 }
 
 TEST_CASE("Image and Bitmap FloodFill with CGI crossing lines", "[Grid][GridView][Image][Bitmap][FloodFill]") {
@@ -4210,5 +4206,81 @@ TEST_CASE("Image and Bitmap FloodFill with CGI crossing lines", "[Grid][GridView
         REQUIRE(filled > 50);
         REQUIRE(bmp.GetRGBAView()(seed) == fillColor);
         REQUIRE(bmp.GetRGBAView()(0, 0) == bgColor);
+    }
+}
+
+TEST_CASE("Grid::ToSelection, Remove filters, FilterRandomly fix, and Grid free-function overloads",
+          "[Grid][GridView][GridSelection][Algorithms]") {
+    SECTION("Grid::ToSelection (mutable and const)") {
+        Grid<int> g = {{1, 2}, {3, 4}};
+        auto sel = g.ToSelection();
+        REQUIRE(sel.GetCount() == 4);
+        sel.Fill(9);
+        const Grid<int> &cg = g;
+        auto csel = cg.ToSelection();
+        REQUIRE(csel.GetCount() == 4);
+        for(int v : csel) { REQUIRE(v == 9); }
+    }
+
+    SECTION("Remove, RemoveEmpty, RemoveNotEmpty on Grid, GridView, RowRange, ColumnRange") {
+        Grid<int> g = {
+            {0, 1, 0},
+            {0, 0, 0},
+            {2, 0, 3}
+        };
+        const Grid<int> &cg = g;
+
+        REQUIRE(g.RemoveEmpty().GetCount() == 3);
+        REQUIRE(cg.RemoveEmpty().GetCount() == 3);
+        REQUIRE(g.RemoveNotEmpty().GetCount() == 6);
+        REQUIRE(cg.RemoveNotEmpty().GetCount() == 6);
+        REQUIRE(g.Remove(1).GetCount() == 8);
+        REQUIRE(g.Remove([](int v) { return v >= 2; }).GetCount() == 7);
+        REQUIRE(Remove(g, 2).GetCount() == 8);
+        REQUIRE(RemoveEmpty(cg).GetCount() == 3);
+        REQUIRE(RemoveNotEmpty(g.GetView()).GetCount() == 6);
+
+        REQUIRE(g.Rows().RemoveEmpty().GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(g.Rows().RemoveNotEmpty(MatchMode::Any).GetIndices() == std::vector<int>{1});
+        REQUIRE(g.Rows().Remove(2, MatchMode::Any).GetIndices() == std::vector<int>{0, 1});
+        REQUIRE(cg.Columns().RemoveEmpty().GetIndices() == std::vector<int>{0, 1, 2});
+        REQUIRE(cg.Columns().Remove(3, MatchMode::Any).GetIndices() == std::vector<int>{0, 1});
+        REQUIRE(cg.Columns().RemoveNotEmpty(MatchMode::Any).IsEmpty());
+    }
+
+    SECTION("Free-function overloads accept Grid directly (and FilterRandomly regression test)") {
+        Grid<int> g(5, 5, 0);
+        const Grid<int> &cg = g;
+        std::mt19937 rng(99);
+
+        // Regression test: Containers::FilterRandomly(view/grid, ...) must actually filter!
+        REQUIRE(FilterRandomly(g, 3, rng).GetCount() == 3);
+        REQUIRE(FilterRandomly(cg, 0.0, rng).IsEmpty());
+        REQUIRE(g.FilterRandomly(4, rng).GetCount() == 4);
+
+        REQUIRE(Neighbors(g, 2, 2).GetCount() == 4);
+        REQUIRE(Neighbors(cg, 2, 2, Connectivity::Eight).GetCount() == 8);
+        REQUIRE(FindRows(g, 0, MatchMode::All).GetCount() == 5);
+        REQUIRE(FindColumns(cg, 0, MatchMode::All).GetCount() == 5);
+
+        RandomFill(g, {1, 2, 3}, rng);
+        g.Clear();
+        REQUIRE(FloodFind(cg, 0, 0).GetCount() == 25);
+        REQUIRE(FloodFill(g, 0, 0, 1) == 25);
+        g.Clear();
+
+        g(2, 2) = 5;
+        ShiftUp(g, 1);
+        REQUIRE(g(2, 1) == 5);
+        RotateLeft(g, 1);
+        REQUIRE(g(1, 1) == 5);
+        RemoveRowWithShift(g, 1, ShiftDirection::Up);
+        REQUIRE(g(1, 1) == 0);
+
+        REQUIRE(Circle(g, 2, 2, 1.0f, DistanceMetric::Manhattan).GetCount() == 5);
+        REQUIRE(Circle(cg, 2.5f, 2.5f, 1.0f).GetCount() == 4);
+        REQUIRE(VisibleCells(cg, Point(2, 2), 2.0f).GetCount() > 0);
+        REQUIRE_FALSE(RayCast(cg, Point(0, 0), Point(4, 0)).Hit);
+        REQUIRE(FindPath(cg, Point(0, 0), Point(4, 0)).GetCount() == 5);
     }
 }

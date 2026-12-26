@@ -893,18 +893,6 @@ namespace Gorgon :: Graphics {
 			return static_cast<const Containers::Image &>(*data).GetRGBAView();
 		}
 
-		/// Returns an RGBAf grid view of the bitmap. Throws because Bitmap stores Byte pixels.
-		Containers::GridView<RGBAf> GetRGBAfView() {
-			ASSERT(data, "Bitmap data is not set");
-			return data->GetRGBAfView();
-		}
-
-		/// Returns a const RGBAf grid view of the bitmap. Throws because Bitmap stores Byte pixels.
-		Containers::GridView<const RGBAf> GetRGBAfView() const {
-			ASSERT(data, "Bitmap data is not set");
-			return static_cast<const Containers::Image &>(*data).GetRGBAfView();
-		}
-
 		/// Returns an owning Grid copy of a single channel of the bitmap.
 		Containers::Grid<Byte> ToGrid(unsigned channel) const {
 			ASSERT(data, "Bitmap data is not set");

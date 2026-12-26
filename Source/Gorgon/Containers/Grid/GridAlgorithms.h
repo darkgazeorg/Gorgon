@@ -2020,13 +2020,81 @@ namespace Gorgon::Containers {
         return KeepNotEmpty(grid.GetView());
     }
 
+    /// Returns a GridSelection removing cells of view for which pred returns true (retains non-matching cells).
+    template<class T_, class Traits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> Remove(GridView<T_, Traits_> view, Pred_ &&pred) {
+        using RawT = std::remove_const_t<T_>;
+        return Filter(view, [&](Geometry::Point p, const RawT &cell) {
+            return !internal::InvokeCellPred(pred, p, cell);
+        });
+    }
+
+    /// Returns a GridSelection removing cells of view equal to value (retains non-matching cells).
+    template<class T_, class Traits_, class Val_,
+             std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
+                              !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
+                              internal::IsEqualityComparable<std::remove_const_t<T_>, Val_>::value, int> = 0>
+    GridSelection<T_, Traits_> Remove(GridView<T_, Traits_> view, const Val_ &value) {
+        using RawT = std::remove_const_t<T_>;
+        return Filter(view, [&](const RawT &cell) { return !(cell == value); });
+    }
+
+    /// Returns a GridSelection removing cells of grid matching pred or value.
+    template<class T_, class Traits_, class Arg_>
+    GridSelection<T_, Traits_> Remove(Grid<T_, Traits_> &grid, Arg_ &&arg) {
+        return Remove(grid.GetView(), std::forward<Arg_>(arg));
+    }
+
+    /// Returns a const GridSelection removing cells of grid matching pred or value.
+    template<class T_, class Traits_, class Arg_>
+    GridSelection<const T_, Traits_> Remove(const Grid<T_, Traits_> &grid, Arg_ &&arg) {
+        return Remove(grid.GetView(), std::forward<Arg_>(arg));
+    }
+
+    /// Returns a GridSelection removing empty cells of view (retains non-empty cells).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveEmpty(GridView<T_, Traits_> view) {
+        return KeepNotEmpty(view);
+    }
+
+    /// Returns a GridSelection removing empty cells of grid (retains non-empty cells).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveEmpty(Grid<T_, Traits_> &grid) {
+        return KeepNotEmpty(grid.GetView());
+    }
+
+    /// Returns a const GridSelection removing empty cells of grid (retains non-empty cells).
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> RemoveEmpty(const Grid<T_, Traits_> &grid) {
+        return KeepNotEmpty(grid.GetView());
+    }
+
+    /// Returns a GridSelection removing non-empty cells of view (retains empty cells).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveNotEmpty(GridView<T_, Traits_> view) {
+        return KeepEmpty(view);
+    }
+
+    /// Returns a GridSelection removing non-empty cells of grid (retains empty cells).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveNotEmpty(Grid<T_, Traits_> &grid) {
+        return KeepEmpty(grid.GetView());
+    }
+
+    /// Returns a const GridSelection removing non-empty cells of grid (retains empty cells).
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> RemoveNotEmpty(const Grid<T_, Traits_> &grid) {
+        return KeepEmpty(grid.GetView());
+    }
+
     /// Returns a GridSelection randomly retaining each cell of view with probability ratio.
     template<class T_, class Traits_, class Real_, class URBG_,
              std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
     GridSelection<T_, Traits_> FilterRandomly(GridView<T_, Traits_> view, Real_ ratio, URBG_ &&rng) {
         GridSelection<T_, Traits_> sel(view);
-        sel.FilterRandomly(ratio, std::forward<URBG_>(rng));
-        return sel;
+        return std::move(sel).FilterRandomly(ratio, std::forward<URBG_>(rng));
     }
 
     template<class T_, class Traits_, class Real_,
@@ -2040,8 +2108,7 @@ namespace Gorgon::Containers {
              std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
     GridSelection<T_, Traits_> FilterRandomly(GridView<T_, Traits_> view, Int_ count, URBG_ &&rng) {
         GridSelection<T_, Traits_> sel(view);
-        sel.FilterRandomly(count, std::forward<URBG_>(rng));
-        return sel;
+        return std::move(sel).FilterRandomly(count, std::forward<URBG_>(rng));
     }
 
     template<class T_, class Traits_, class Int_,
@@ -2238,6 +2305,33 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    template<class... Args_>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::Remove(Args_ &&...args) const {
+        std::vector<int> idx;
+        idx.reserve(size_t(grid.GetHeight()));
+        for(int y = 0; y < grid.GetHeight(); ++y) {
+            GridView<const std::remove_const_t<T_>, Traits_> line(
+                grid.GetData() + std::ptrdiff_t(y) * grid.GetStride().Height,
+                {grid.GetWidth(), 1}, grid.GetStride(),
+                {grid.GetOrigin().X, grid.GetOrigin().Y + y});
+            if(!internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...)) {
+                idx.push_back(y);
+            }
+        }
+        return RowSelection<T_, Traits_>(grid, std::move(idx));
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::RemoveEmpty(MatchMode mode) const {
+        return Remove([](const std::remove_const_t<T_> &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::RemoveNotEmpty(MatchMode mode) const {
+        return Remove([](const std::remove_const_t<T_> &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
     template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
     RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::FilterRandomly(Real_ ratio, URBG_ &&rng) const {
         std::vector<int> idx;
@@ -2285,6 +2379,33 @@ namespace Gorgon::Containers {
     template<class T_, class Traits_>
     ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::KeepNotEmpty(MatchMode mode) const {
         return Containers::FindColumns(grid, [](const std::remove_const_t<T_> &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::Remove(Args_ &&...args) const {
+        std::vector<int> idx;
+        idx.reserve(size_t(grid.GetWidth()));
+        for(int x = 0; x < grid.GetWidth(); ++x) {
+            GridView<const std::remove_const_t<T_>, Traits_> line(
+                grid.GetData() + std::ptrdiff_t(x) * grid.GetStride().Width,
+                {1, grid.GetHeight()}, grid.GetStride(),
+                {grid.GetOrigin().X + x, grid.GetOrigin().Y});
+            if(!internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...)) {
+                idx.push_back(x);
+            }
+        }
+        return ColumnSelection<T_, Traits_>(grid, std::move(idx));
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::RemoveEmpty(MatchMode mode) const {
+        return Remove([](const std::remove_const_t<T_> &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::RemoveNotEmpty(MatchMode mode) const {
+        return Remove([](const std::remove_const_t<T_> &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
@@ -2358,6 +2479,38 @@ namespace Gorgon::Containers {
     template<class T_, class Traits_>
     GridSelection<const T_, Traits_> GridView<T_, Traits_>::KeepNotEmpty() const {
         return Containers::KeepNotEmpty(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Remove(Args_ &&...args) {
+        return Containers::Remove(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Remove(Args_ &&...args) const {
+        return Containers::Remove(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::RemoveEmpty() {
+        return Containers::RemoveEmpty(*this);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::RemoveEmpty() const {
+        return Containers::RemoveEmpty(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::RemoveNotEmpty() {
+        return Containers::RemoveNotEmpty(*this);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::RemoveNotEmpty() const {
+        return Containers::RemoveNotEmpty(GridView<const T_, Traits_>(data, size, stride, origin));
     }
 
     template<class T_, class Traits_>
@@ -2503,6 +2656,38 @@ namespace Gorgon::Containers {
         return Containers::FilterRandomly(GetView(), count);
     }
 
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Remove(Args_ &&...args) {
+        return Containers::Remove(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Remove(Args_ &&...args) const {
+        return Containers::Remove(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::RemoveEmpty() {
+        return Containers::RemoveEmpty(GetView());
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::RemoveEmpty() const {
+        return Containers::RemoveEmpty(GetView());
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::RemoveNotEmpty() {
+        return Containers::RemoveNotEmpty(GetView());
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::RemoveNotEmpty() const {
+        return Containers::RemoveNotEmpty(GetView());
+    }
+
     // =========================================================================
     // Circle
     // =========================================================================
@@ -2603,36 +2788,14 @@ namespace Gorgon::Containers {
         return Circle(view, Geometry::Pointf{x, y}, radius, metric, includeOrigin, connectivity);
     }
 
-    template<class T_, class Traits_>
-    GridSelection<T_, Traits_> Circle(Grid<T_, Traits_> &grid, Geometry::Point center, float radius,
-                                      DistanceMetric metric = DistanceMetric::Euclidean,
-                                      bool includeOrigin = true,
-                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
-        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Circle(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Circle(grid.GetView(), std::forward<Args_>(args)...);
     }
 
-    template<class T_, class Traits_>
-    GridSelection<const T_, Traits_> Circle(const Grid<T_, Traits_> &grid, Geometry::Point center, float radius,
-                                            DistanceMetric metric = DistanceMetric::Euclidean,
-                                            bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
-        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
-    }
-
-    template<class T_, class Traits_>
-    GridSelection<T_, Traits_> Circle(Grid<T_, Traits_> &grid, Geometry::Pointf center, float radius,
-                                      DistanceMetric metric = DistanceMetric::Euclidean,
-                                      bool includeOrigin = true,
-                                      Connectivity connectivity = Traits_::DefaultConnectivity) {
-        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
-    }
-
-    template<class T_, class Traits_>
-    GridSelection<const T_, Traits_> Circle(const Grid<T_, Traits_> &grid, Geometry::Pointf center, float radius,
-                                            DistanceMetric metric = DistanceMetric::Euclidean,
-                                            bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
-        return Circle(grid.GetView(), center, radius, metric, includeOrigin, connectivity);
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Circle(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Circle(grid.GetView(), std::forward<Args_>(args)...);
     }
 
     template<class T_, class Traits_>
@@ -3622,6 +3785,181 @@ namespace Gorgon::Containers {
     template<class... Args_>
     GridSelection<const T_, Traits_> Grid<T_, Traits_>::FindPath(Args_ &&...args) const {
         return Containers::FindPath(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // =========================================================================
+    // Free-Function Overloads for Grid<T_, Traits_> (template deduction convenience)
+    // =========================================================================
+
+    /// Returns a GridSelection containing valid in-bounds neighbors of the requested cell.
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Neighbors(GridView<T_, Traits_> view, Args_ &&...args) {
+        return view.Neighbors(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Neighbors(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return grid.GetView().Neighbors(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Neighbors(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return grid.GetView().Neighbors(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> FindRows(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FindRows(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<const T_, Traits_> FindRows(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FindRows(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> FindColumns(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FindColumns(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<const T_, Traits_> FindColumns(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FindColumns(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RandomFill(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RandomFill(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class URBG_>
+    void RandomFill(Grid<T_, Traits_> &grid, std::initializer_list<T_> choices, URBG_ &&rng) {
+        RandomFill(grid.GetView(), choices, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    void RandomFill(Grid<T_, Traits_> &grid, std::initializer_list<T_> choices) {
+        RandomFill(grid.GetView(), choices);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> FilterRandomly(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FilterRandomly(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> FilterRandomly(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FilterRandomly(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> FloodFind(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FloodFind(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> FloodFind(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FloodFind(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    size_t FloodFill(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FloodFill(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void ShiftUp(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        ShiftUp(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void ShiftDown(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        ShiftDown(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void ShiftLeft(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        ShiftLeft(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void ShiftRight(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        ShiftRight(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RotateUp(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RotateUp(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RotateDown(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RotateDown(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RotateLeft(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RotateLeft(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RotateRight(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RotateRight(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RemoveRowWithShift(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RemoveRowWithShift(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RemoveRowsWithShift(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RemoveRowsWithShift(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RemoveColumnWithShift(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RemoveColumnWithShift(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    void RemoveColumnsWithShift(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        RemoveColumnsWithShift(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    size_t RemoveWithShift(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return RemoveWithShift(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> VisibleCells(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return VisibleCells(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> VisibleCells(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return VisibleCells(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RayHit<T_, Traits_> RayCast(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return RayCast(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RayHit<const T_, Traits_> RayCast(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return RayCast(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> FindPath(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FindPath(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> FindPath(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return FindPath(grid.GetView(), std::forward<Args_>(args)...);
     }
 
 }

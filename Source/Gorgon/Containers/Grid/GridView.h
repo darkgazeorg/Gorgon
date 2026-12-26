@@ -399,6 +399,16 @@ namespace Gorgon::Containers {
             /// Retains only rows containing non-empty cells under mode.
             RowSelection<T_, Traits_> KeepNotEmpty(MatchMode mode = MatchMode::Any) const;
 
+            /// Removes rows matching the given view predicate, cell predicate, or value.
+            template<class... Args_>
+            RowSelection<T_, Traits_> Remove(Args_ &&...args) const;
+
+            /// Removes rows considered empty by Traits::IsEmpty under mode.
+            RowSelection<T_, Traits_> RemoveEmpty(MatchMode mode = MatchMode::All) const;
+
+            /// Removes rows containing non-empty cells under mode.
+            RowSelection<T_, Traits_> RemoveNotEmpty(MatchMode mode = MatchMode::Any) const;
+
             /// Randomly retains each row independently with probability ratio (clamped to [0, 1]).
             template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
             RowSelection<T_, Traits_> FilterRandomly(Real_ ratio, URBG_ &&rng) const;
@@ -458,6 +468,16 @@ namespace Gorgon::Containers {
 
             /// Retains only columns containing non-empty cells under mode.
             ColumnSelection<T_, Traits_> KeepNotEmpty(MatchMode mode = MatchMode::Any) const;
+
+            /// Removes columns matching the given view predicate, cell predicate, or value.
+            template<class... Args_>
+            ColumnSelection<T_, Traits_> Remove(Args_ &&...args) const;
+
+            /// Removes columns considered empty by Traits::IsEmpty under mode.
+            ColumnSelection<T_, Traits_> RemoveEmpty(MatchMode mode = MatchMode::All) const;
+
+            /// Removes columns containing non-empty cells under mode.
+            ColumnSelection<T_, Traits_> RemoveNotEmpty(MatchMode mode = MatchMode::Any) const;
 
             /// Randomly retains each column independently with probability ratio (clamped to [0, 1]).
             template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
@@ -1294,6 +1314,26 @@ namespace Gorgon::Containers {
 
         /// Returns a const GridSelection retaining only cells not considered empty by Traits::IsEmpty.
         GridSelection<const T_, Traits_> KeepNotEmpty() const;
+
+        /// Returns a GridSelection removing cells matching pred or value (retains non-matching cells).
+        template<class... Args_>
+        GridSelection<T_, Traits_> Remove(Args_ &&...args);
+
+        /// Returns a const GridSelection removing cells matching pred or value (retains non-matching cells).
+        template<class... Args_>
+        GridSelection<const T_, Traits_> Remove(Args_ &&...args) const;
+
+        /// Returns a GridSelection removing cells considered empty by Traits::IsEmpty.
+        GridSelection<T_, Traits_> RemoveEmpty();
+
+        /// Returns a const GridSelection removing cells considered empty by Traits::IsEmpty.
+        GridSelection<const T_, Traits_> RemoveEmpty() const;
+
+        /// Returns a GridSelection removing cells not considered empty by Traits::IsEmpty.
+        GridSelection<T_, Traits_> RemoveNotEmpty();
+
+        /// Returns a const GridSelection removing cells not considered empty by Traits::IsEmpty.
+        GridSelection<const T_, Traits_> RemoveNotEmpty() const;
 
         /// Returns a GridSelection randomly retaining each cell with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>

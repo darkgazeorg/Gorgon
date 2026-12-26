@@ -332,6 +332,18 @@ namespace Gorgon::Containers {
             return {data.data(), size, {1, size.Width}};
         }
 
+        /// Converts this grid into a GridSelection containing all cells in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<T_, Traits_> ToSelection() {
+            return GetView().ToSelection();
+        }
+
+        /// Converts this const grid into a const GridSelection containing all cells in row-major order.
+        /// Note: GridSelection is heavier in memory and slower than GridView.
+        GridSelection<const T_, Traits_> ToSelection() const {
+            return GetView().ToSelection();
+        }
+
         /// Returns a view of a sub-region of the grid. The view does not own the data, but provides access to it.
         ViewType Slice(Geometry::Rectangle rect) {
             ASSERT(rect.X >= 0 && rect.Y >= 0 && rect.Width >= 0 && rect.Height >= 0 &&
@@ -549,6 +561,26 @@ namespace Gorgon::Containers {
 
         /// Returns a const GridSelection retaining only cells not considered empty by Traits::IsEmpty.
         GridSelection<const T_, Traits_> KeepNotEmpty() const;
+
+        /// Returns a GridSelection removing cells matching pred or value (retains non-matching cells).
+        template<class... Args_>
+        GridSelection<T_, Traits_> Remove(Args_ &&...args);
+
+        /// Returns a const GridSelection removing cells matching pred or value (retains non-matching cells).
+        template<class... Args_>
+        GridSelection<const T_, Traits_> Remove(Args_ &&...args) const;
+
+        /// Returns a GridSelection removing cells considered empty by Traits::IsEmpty.
+        GridSelection<T_, Traits_> RemoveEmpty();
+
+        /// Returns a const GridSelection removing cells considered empty by Traits::IsEmpty.
+        GridSelection<const T_, Traits_> RemoveEmpty() const;
+
+        /// Returns a GridSelection removing cells not considered empty by Traits::IsEmpty.
+        GridSelection<T_, Traits_> RemoveNotEmpty();
+
+        /// Returns a const GridSelection removing cells not considered empty by Traits::IsEmpty.
+        GridSelection<const T_, Traits_> RemoveNotEmpty() const;
 
         /// Returns a GridSelection randomly retaining each cell with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
