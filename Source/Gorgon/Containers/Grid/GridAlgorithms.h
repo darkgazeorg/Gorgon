@@ -12,18 +12,6 @@
 
 namespace Gorgon::Containers {
 
-    /// Matching mode used by FindRows and FindColumns when testing individual cells.
-    enum class MatchMode {
-        /// Row/column matches if every cell satisfies the criteria.
-        All,
-
-        /// Row/column matches if at least one cell satisfies the criteria.
-        Any,
-
-        /// Row/column matches if no cell satisfies the criteria.
-        None
-    };
-
     /// @cond INTERNAL
     namespace internal {
 
@@ -1834,6 +1822,679 @@ namespace Gorgon::Containers {
     template<class... Args_>
     size_t Grid<T_, Traits_>::RemoveWithShift(Args_ &&...args) {
         return Containers::RemoveWithShift(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // =========================================================================
+    // Generate & Filtering
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        template<class T_, class Traits_, class Pred_,
+                 std::enable_if_t<std::is_invocable_r_v<bool, Pred_, GridView<const std::remove_const_t<T_>, Traits_>>, int> = 0>
+        bool LineMatchesArgs(GridView<const std::remove_const_t<T_>, Traits_> line, Pred_ &&pred) {
+            return pred(line);
+        }
+
+        template<class T_, class Traits_, class Pred_,
+                 std::enable_if_t<!std::is_invocable_r_v<bool, Pred_, GridView<const std::remove_const_t<T_>, Traits_>> &&
+                                  std::is_invocable_r_v<bool, Pred_, const std::remove_const_t<T_> &>, int> = 0>
+        bool LineMatchesArgs(GridView<const std::remove_const_t<T_>, Traits_> line, Pred_ &&pred, MatchMode mode = MatchMode::All) {
+            return LineMatchesPred(line, pred, mode);
+        }
+
+        template<class T_, class Traits_, class Val_,
+                 std::enable_if_t<!std::is_invocable_v<Val_, GridView<const std::remove_const_t<T_>, Traits_>> &&
+                                  !std::is_invocable_v<Val_, const std::remove_const_t<T_> &> &&
+                                  std::is_convertible_v<Val_, const std::remove_const_t<T_> &>, int> = 0>
+        bool LineMatchesArgs(GridView<const std::remove_const_t<T_>, Traits_> line, const Val_ &value, MatchMode mode = MatchMode::All) {
+            const std::remove_const_t<T_> target = value;
+            return LineMatchesPred(line, [&](const std::remove_const_t<T_> &cell) { return cell == target; }, mode);
+        }
+
+    }
+    /// @endcond
+
+    /// Fills every element in view by invoking gen. Supports `gen(Point)`, `gen(int x, int y)`, or `gen()`.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int> = 0>
+    void Generate(GridView<T_, Traits_> view, Gen_ &&gen) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                view(x, y) = internal::InvokeGenerate(gen, Geometry::Point{x, y});
+            }
+        }
+    }
+
+    /// Fills every element in grid by invoking gen. Supports `gen(Point)`, `gen(int x, int y)`, or `gen()`.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<internal::IsGeneratorTo<Gen_, T_>::value, int> = 0>
+    void Generate(Grid<T_, Traits_> &grid, Gen_ &&gen) {
+        Generate(grid.GetView(), std::forward<Gen_>(gen));
+    }
+
+    /// Fills every selected cell by invoking gen. Supports `gen(Point)`, `gen(int x, int y)`, or `gen()`.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int> = 0>
+    void Generate(GridSelection<T_, Traits_> &selection, Gen_ &&gen) {
+        const auto &pts = selection.GetPoints();
+        for(size_t i = 0; i < pts.GetSize(); ++i) {
+            selection[i] = internal::InvokeGenerate(gen, pts[i]);
+        }
+    }
+
+    /// Fills every selected cell in a temporary GridSelection by invoking gen.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int> = 0>
+    void Generate(GridSelection<T_, Traits_> &&selection, Gen_ &&gen) {
+        Generate(selection, std::forward<Gen_>(gen));
+    }
+
+    /// Fills every cell in all selected rows by invoking gen.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int> = 0>
+    void Generate(RowSelection<T_, Traits_> &selection, Gen_ &&gen) {
+        const int w = selection.GetGridSize().Width;
+        for(int r : selection.GetIndices()) {
+            auto row = GridView<T_, Traits_>(selection.GetData() + std::ptrdiff_t(r) * selection.GetStride().Height,
+                                             {w, 1}, selection.GetStride(),
+                                             {selection.GetOrigin().X, selection.GetOrigin().Y + r});
+            for(int x = 0; x < w; ++x) {
+                row(x, 0) = internal::InvokeGenerate(gen, Geometry::Point{x, r});
+            }
+        }
+    }
+
+    /// Fills every cell in all selected rows of a temporary RowSelection by invoking gen.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int> = 0>
+    void Generate(RowSelection<T_, Traits_> &&selection, Gen_ &&gen) {
+        Generate(selection, std::forward<Gen_>(gen));
+    }
+
+    /// Fills every cell in all selected columns by invoking gen.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int> = 0>
+    void Generate(ColumnSelection<T_, Traits_> &selection, Gen_ &&gen) {
+        const int h = selection.GetGridSize().Height;
+        for(int c : selection.GetIndices()) {
+            auto col = GridView<T_, Traits_>(selection.GetData() + std::ptrdiff_t(c) * selection.GetStride().Width,
+                                             {1, h}, selection.GetStride(),
+                                             {selection.GetOrigin().X + c, selection.GetOrigin().Y});
+            for(int y = 0; y < h; ++y) {
+                col(0, y) = internal::InvokeGenerate(gen, Geometry::Point{c, y});
+            }
+        }
+    }
+
+    /// Fills every cell in all selected columns of a temporary ColumnSelection by invoking gen.
+    template<class T_, class Traits_, class Gen_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int> = 0>
+    void Generate(ColumnSelection<T_, Traits_> &&selection, Gen_ &&gen) {
+        Generate(selection, std::forward<Gen_>(gen));
+    }
+
+    /// Returns a GridSelection retaining only cells of view for which pred returns true (discards non-matching cells).
+    /// Supports predicates taking `(Point, const T&)` or `(const T&)`.
+    template<class T_, class Traits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> Filter(GridView<T_, Traits_> view, Pred_ &&pred) {
+        using RawT = std::remove_const_t<T_>;
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<Geometry::Point> pts;
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                const Geometry::Point p{x, y};
+                if(internal::InvokeCellPred(pred, p, static_cast<const RawT &>(view(p)))) {
+                    pts.push_back(p);
+                }
+            }
+        }
+        return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(pts));
+    }
+
+    /// Returns a GridSelection retaining only cells of view equal to value (discards non-matching cells).
+    template<class T_, class Traits_, class Val_,
+             std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
+                              !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
+                              internal::IsEqualityComparable<std::remove_const_t<T_>, Val_>::value, int> = 0>
+    GridSelection<T_, Traits_> Filter(GridView<T_, Traits_> view, const Val_ &value) {
+        using RawT = std::remove_const_t<T_>;
+        return Filter(view, [&](const RawT &cell) { return cell == value; });
+    }
+
+    /// Returns a GridSelection retaining only cells of grid matching pred or value.
+    template<class T_, class Traits_, class Arg_>
+    GridSelection<T_, Traits_> Filter(Grid<T_, Traits_> &grid, Arg_ &&arg) {
+        return Filter(grid.GetView(), std::forward<Arg_>(arg));
+    }
+
+    /// Returns a const GridSelection retaining only cells of grid matching pred or value.
+    template<class T_, class Traits_, class Arg_>
+    GridSelection<const T_, Traits_> Filter(const Grid<T_, Traits_> &grid, Arg_ &&arg) {
+        return Filter(grid.GetView(), std::forward<Arg_>(arg));
+    }
+
+    /// Returns a GridSelection retaining only empty cells of view (Traits::IsEmpty).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepEmpty(GridView<T_, Traits_> view) {
+        using RawT = std::remove_const_t<T_>;
+        return Filter(view, [](const RawT &cell) { return Traits_::IsEmpty(cell); });
+    }
+
+    /// Returns a GridSelection retaining only empty cells of grid (Traits::IsEmpty).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepEmpty(Grid<T_, Traits_> &grid) {
+        return KeepEmpty(grid.GetView());
+    }
+
+    /// Returns a const GridSelection retaining only empty cells of grid (Traits::IsEmpty).
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> KeepEmpty(const Grid<T_, Traits_> &grid) {
+        return KeepEmpty(grid.GetView());
+    }
+
+    /// Returns a GridSelection retaining only non-empty cells of view (!Traits::IsEmpty).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepNotEmpty(GridView<T_, Traits_> view) {
+        using RawT = std::remove_const_t<T_>;
+        return Filter(view, [](const RawT &cell) { return !Traits_::IsEmpty(cell); });
+    }
+
+    /// Returns a GridSelection retaining only non-empty cells of grid (!Traits::IsEmpty).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepNotEmpty(Grid<T_, Traits_> &grid) {
+        return KeepNotEmpty(grid.GetView());
+    }
+
+    /// Returns a const GridSelection retaining only non-empty cells of grid (!Traits::IsEmpty).
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> KeepNotEmpty(const Grid<T_, Traits_> &grid) {
+        return KeepNotEmpty(grid.GetView());
+    }
+
+    /// Returns a GridSelection randomly retaining each cell of view with probability ratio.
+    template<class T_, class Traits_, class Real_, class URBG_,
+             std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+    GridSelection<T_, Traits_> FilterRandomly(GridView<T_, Traits_> view, Real_ ratio, URBG_ &&rng) {
+        GridSelection<T_, Traits_> sel(view);
+        sel.FilterRandomly(ratio, std::forward<URBG_>(rng));
+        return sel;
+    }
+
+    template<class T_, class Traits_, class Real_,
+             std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+    GridSelection<T_, Traits_> FilterRandomly(GridView<T_, Traits_> view, Real_ ratio) {
+        return FilterRandomly(view, ratio, internal::DefaultGridRng());
+    }
+
+    /// Returns a GridSelection randomly retaining up to count cells of view without replacement.
+    template<class T_, class Traits_, class Int_, class URBG_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+    GridSelection<T_, Traits_> FilterRandomly(GridView<T_, Traits_> view, Int_ count, URBG_ &&rng) {
+        GridSelection<T_, Traits_> sel(view);
+        sel.FilterRandomly(count, std::forward<URBG_>(rng));
+        return sel;
+    }
+
+    template<class T_, class Traits_, class Int_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+    GridSelection<T_, Traits_> FilterRandomly(GridView<T_, Traits_> view, Int_ count) {
+        return FilterRandomly(view, count, internal::DefaultGridRng());
+    }
+
+    // ---- Member Forwarders for Generate & Filtering ----
+
+    template<class T_, class Traits_>
+    template<class Gen_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int>>
+    void GridSelection<T_, Traits_>::Generate(Gen_ &&gen) {
+        Containers::Generate(*this, std::forward<Gen_>(gen));
+    }
+
+    template<class T_, class Traits_>
+    template<class Gen_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int>>
+    void RowSelection<T_, Traits_>::Generate(Gen_ &&gen) {
+        Containers::Generate(*this, std::forward<Gen_>(gen));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::Filter(Args_ &&...args) & {
+        indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int r) {
+            GridView<const RawType, Traits_> line(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+            return !internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
+        }), indices.end());
+        return *this;
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::Filter(Args_ &&...args) && {
+        return std::move(Filter(std::forward<Args_>(args)...));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::Remove(Args_ &&...args) & {
+        indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int r) {
+            GridView<const RawType, Traits_> line(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
+            return internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
+        }), indices.end());
+        return *this;
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::Remove(Args_ &&...args) && {
+        return std::move(Remove(std::forward<Args_>(args)...));
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::KeepEmpty(MatchMode mode) & {
+        return Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::KeepEmpty(MatchMode mode) && {
+        return std::move(KeepEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) & {
+        return Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) && {
+        return std::move(KeepNotEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) & {
+        return Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) && {
+        return std::move(RemoveEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) & {
+        return Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
+        return std::move(RemoveNotEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    template<class Gen_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int>>
+    void ColumnSelection<T_, Traits_>::Generate(Gen_ &&gen) {
+        Containers::Generate(*this, std::forward<Gen_>(gen));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::Filter(Args_ &&...args) & {
+        indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int c) {
+            GridView<const RawType, Traits_> line(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+            return !internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
+        }), indices.end());
+        return *this;
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::Filter(Args_ &&...args) && {
+        return std::move(Filter(std::forward<Args_>(args)...));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::Remove(Args_ &&...args) & {
+        indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int c) {
+            GridView<const RawType, Traits_> line(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+            return internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
+        }), indices.end());
+        return *this;
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::Remove(Args_ &&...args) && {
+        return std::move(Remove(std::forward<Args_>(args)...));
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::KeepEmpty(MatchMode mode) & {
+        return Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::KeepEmpty(MatchMode mode) && {
+        return std::move(KeepEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) & {
+        return Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) && {
+        return std::move(KeepNotEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) & {
+        return Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) && {
+        return std::move(RemoveEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) & {
+        return Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
+        return std::move(RemoveNotEmpty(mode));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::Filter(Args_ &&...args) const {
+        return Containers::FindRows(grid, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::KeepEmpty(MatchMode mode) const {
+        return Containers::FindRows(grid, [](const std::remove_const_t<T_> &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::KeepNotEmpty(MatchMode mode) const {
+        return Containers::FindRows(grid, [](const std::remove_const_t<T_> &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::FilterRandomly(Real_ ratio, URBG_ &&rng) const {
+        std::vector<int> idx;
+        idx.reserve(size_t(grid.GetHeight()));
+        for(int y = 0; y < grid.GetHeight(); ++y) { idx.push_back(y); }
+        internal::FilterVectorRandomlyRatio(idx, double(ratio), rng);
+        return RowSelection<T_, Traits_>(grid, std::move(idx));
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::FilterRandomly(Real_ ratio) const {
+        return FilterRandomly(ratio, internal::DefaultGridRng());
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_, class URBG_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::FilterRandomly(Int_ count, URBG_ &&rng) const {
+        std::vector<int> idx;
+        idx.reserve(size_t(grid.GetHeight()));
+        for(int y = 0; y < grid.GetHeight(); ++y) { idx.push_back(y); }
+        internal::FilterVectorRandomlyCount(idx, count <= 0 ? size_t(0) : size_t(count), rng);
+        return RowSelection<T_, Traits_>(grid, std::move(idx));
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    RowSelection<T_, Traits_> GridView<T_, Traits_>::RowRange::FilterRandomly(Int_ count) const {
+        return FilterRandomly(count, internal::DefaultGridRng());
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::Filter(Args_ &&...args) const {
+        return Containers::FindColumns(grid, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::KeepEmpty(MatchMode mode) const {
+        return Containers::FindColumns(grid, [](const std::remove_const_t<T_> &cell) { return Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::KeepNotEmpty(MatchMode mode) const {
+        return Containers::FindColumns(grid, [](const std::remove_const_t<T_> &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::FilterRandomly(Real_ ratio, URBG_ &&rng) const {
+        std::vector<int> idx;
+        idx.reserve(size_t(grid.GetWidth()));
+        for(int x = 0; x < grid.GetWidth(); ++x) { idx.push_back(x); }
+        internal::FilterVectorRandomlyRatio(idx, double(ratio), rng);
+        return ColumnSelection<T_, Traits_>(grid, std::move(idx));
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::FilterRandomly(Real_ ratio) const {
+        return FilterRandomly(ratio, internal::DefaultGridRng());
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_, class URBG_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::FilterRandomly(Int_ count, URBG_ &&rng) const {
+        std::vector<int> idx;
+        idx.reserve(size_t(grid.GetWidth()));
+        for(int x = 0; x < grid.GetWidth(); ++x) { idx.push_back(x); }
+        internal::FilterVectorRandomlyCount(idx, count <= 0 ? size_t(0) : size_t(count), rng);
+        return ColumnSelection<T_, Traits_>(grid, std::move(idx));
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    ColumnSelection<T_, Traits_> GridView<T_, Traits_>::ColumnRange::FilterRandomly(Int_ count) const {
+        return FilterRandomly(count, internal::DefaultGridRng());
+    }
+
+    template<class T_, class Traits_>
+    template<class Gen_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::Generate(Gen_ &&gen) {
+        Containers::Generate(*this, std::forward<Gen_>(gen));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Filter(Args_ &&...args) {
+        return Containers::Filter(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Filter(Args_ &&...args) const {
+        return Containers::Filter(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::KeepEmpty() {
+        return Containers::KeepEmpty(*this);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::KeepEmpty() const {
+        return Containers::KeepEmpty(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::KeepNotEmpty() {
+        return Containers::KeepNotEmpty(*this);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::KeepNotEmpty() const {
+        return Containers::KeepNotEmpty(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Real_ ratio, URBG_ &&rng) {
+        return Containers::FilterRandomly(*this, ratio, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Real_ ratio, URBG_ &&rng) const {
+        return Containers::FilterRandomly(GridView<const T_, Traits_>(data, size, stride, origin), ratio, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Real_ ratio) {
+        return Containers::FilterRandomly(*this, ratio);
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Real_ ratio) const {
+        return Containers::FilterRandomly(GridView<const T_, Traits_>(data, size, stride, origin), ratio);
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_, class URBG_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Int_ count, URBG_ &&rng) {
+        return Containers::FilterRandomly(*this, count, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_, class URBG_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Int_ count, URBG_ &&rng) const {
+        return Containers::FilterRandomly(GridView<const T_, Traits_>(data, size, stride, origin), count, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Int_ count) {
+        return Containers::FilterRandomly(*this, count);
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::FilterRandomly(Int_ count) const {
+        return Containers::FilterRandomly(GridView<const T_, Traits_>(data, size, stride, origin), count);
+    }
+
+    template<class T_, class Traits_>
+    template<class Gen_,
+             std::enable_if_t<internal::IsGeneratorTo<Gen_, T_>::value, int>>
+    void Grid<T_, Traits_>::Generate(Gen_ &&gen) {
+        Containers::Generate(GetView(), std::forward<Gen_>(gen));
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Filter(Args_ &&...args) {
+        return Containers::Filter(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Filter(Args_ &&...args) const {
+        return Containers::Filter(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::KeepEmpty() {
+        return Containers::KeepEmpty(GetView());
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::KeepEmpty() const {
+        return Containers::KeepEmpty(GetView());
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::KeepNotEmpty() {
+        return Containers::KeepNotEmpty(GetView());
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::KeepNotEmpty() const {
+        return Containers::KeepNotEmpty(GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Real_ ratio, URBG_ &&rng) {
+        return Containers::FilterRandomly(GetView(), ratio, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Real_ ratio, URBG_ &&rng) const {
+        return Containers::FilterRandomly(GetView(), ratio, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Real_ ratio) {
+        return Containers::FilterRandomly(GetView(), ratio);
+    }
+
+    template<class T_, class Traits_>
+    template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int>>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Real_ ratio) const {
+        return Containers::FilterRandomly(GetView(), ratio);
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_, class URBG_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Int_ count, URBG_ &&rng) {
+        return Containers::FilterRandomly(GetView(), count, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_, class URBG_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Int_ count, URBG_ &&rng) const {
+        return Containers::FilterRandomly(GetView(), count, std::forward<URBG_>(rng));
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Int_ count) {
+        return Containers::FilterRandomly(GetView(), count);
+    }
+
+    template<class T_, class Traits_>
+    template<class Int_,
+             std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int>>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::FilterRandomly(Int_ count) const {
+        return Containers::FilterRandomly(GetView(), count);
     }
 
 }

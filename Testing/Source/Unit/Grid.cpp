@@ -3215,3 +3215,187 @@ TEST_CASE("Hexagonal 6-neighborhood connectivity (Pointy/Flat, Odd/Even, Slice o
         REQUIRE(flatMap(2, 2) == 8);
     }
 }
+
+namespace {
+    int NextMonsterId() {
+        static int id = 100;
+        return ++id;
+    }
+
+    int MakeEmptySentinel() {
+        return -99;
+    }
+
+    struct FilterDungeonTraits : GridTraits<int, FilterDungeonTraits> {
+        static int EmptyValue() { return -99; }
+    };
+}
+
+TEST_CASE("Grid filtering, KeepEmpty/KeepNotEmpty, Remove*, FilterRandomly, and Generate",
+          "[Grid][GridSelection][GridAlgorithms]") {
+    SECTION("Grid and GridView Filter, KeepEmpty, KeepNotEmpty, and const overloads") {
+        Grid<int, FilterDungeonTraits> map = {
+            {-99,   1, -99},
+            {  2, -99,   3},
+            {-99,   4, -99}
+        };
+        const auto &cmap = map;
+
+        REQUIRE(map.KeepEmpty().GetCount() == 5);
+        REQUIRE(cmap.KeepEmpty().GetCount() == 5);
+        REQUIRE(map.KeepNotEmpty().GetCount() == 4);
+        REQUIRE(cmap.KeepNotEmpty().GetCount() == 4);
+
+        auto gtTwo = map.Filter([](int v) { return v > 2; });
+        REQUIRE(gtTwo.GetPoints() == Points{{2, 1}, {1, 2}});
+
+        auto topHalf = map.Filter([](Point p, int v) { return p.Y == 0 && v != -99; });
+        REQUIRE(topHalf.GetPoints() == Points{{1, 0}});
+
+        auto exactOne = cmap.Filter(1);
+        REQUIRE(exactOne.GetPoints() == Points{{1, 0}});
+
+        auto sliceEmpty = map.Slice(0, 0, 2, 2).KeepEmpty();
+        REQUIRE(sliceEmpty.GetPoints() == Points{{0, 0}, {1, 1}});
+    }
+
+    SECTION("GridSelection lvalue and rvalue chaining: Filter, Remove, Keep*, Remove*, FilterRandomly") {
+        Grid<int> g = {
+            {0, 1, 2, 0},
+            {3, 0, 0, 4},
+            {0, 5, 6, 0}
+        };
+
+        // Lvalue chaining
+        auto sel = g.GetView().ToSelection();
+        sel.RemoveEmpty().Remove([](int v) { return v > 4; });
+        REQUIRE(sel.GetPoints() == Points{{1, 0}, {2, 0}, {0, 1}, {3, 1}});
+
+        sel.Filter([](Point p, int) { return p.Y == 0; });
+        REQUIRE(sel.GetPoints() == Points{{1, 0}, {2, 0}});
+
+        sel.Remove(2);
+        REQUIRE(sel.GetPoints() == Points{{1, 0}});
+
+        // Rvalue chaining with KeepNotEmpty / RemoveNotEmpty / KeepEmpty
+        auto onlyZeros = g.GetView().ToSelection().RemoveNotEmpty();
+        REQUIRE(onlyZeros.GetCount() == 6);
+        auto stillZeros = std::move(onlyZeros).KeepEmpty();
+        REQUIRE(stillZeros.GetCount() == 6);
+        REQUIRE(std::move(stillZeros).KeepNotEmpty().IsEmpty());
+
+        // FilterRandomly(ratio) boundary and seeded checks
+        std::mt19937 rng(42);
+        REQUIRE(g.KeepEmpty().FilterRandomly(0.0, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(-0.5, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(1.0, rng).GetCount() == 6);
+        REQUIRE(g.KeepEmpty().FilterRandomly(2.5, rng).GetCount() == 6);
+
+        auto ratioSel = g.GetView().ToSelection().FilterRandomly(0.5, rng);
+        REQUIRE(ratioSel.GetCount() > 0);
+        REQUIRE(ratioSel.GetCount() < 12);
+
+        // FilterRandomly(count) boundary, uniqueness, and order preservation
+        REQUIRE(g.KeepEmpty().FilterRandomly(0, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(-3, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(100, rng).GetCount() == 6);
+
+        auto countSel = g.KeepEmpty().FilterRandomly(2, rng);
+        REQUIRE(countSel.GetCount() == 2);
+        REQUIRE(countSel.GetPoint(0) != countSel.GetPoint(1));
+        REQUIRE(g.KeepEmpty().Contains(countSel.GetPoint(0)));
+        REQUIRE(g.KeepEmpty().Contains(countSel.GetPoint(1)));
+        // Order preserved in row-major order
+        const Point p0 = countSel.GetPoint(0);
+        const Point p1 = countSel.GetPoint(1);
+        REQUIRE((p0.Y < p1.Y || (p0.Y == p1.Y && p0.X < p1.X)));
+    }
+
+    SECTION("RowRange, ColumnRange, RowSelection, and ColumnSelection filtering") {
+        Grid<int> g = {
+            {0, 0, 0},
+            {1, 0, 2},
+            {0, 0, 0},
+            {3, 4, 5}
+        };
+
+        // RowRange returns RowSelection (identical to FindRows)
+        auto emptyRows = g.Rows().KeepEmpty();
+        REQUIRE(emptyRows.GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(g.Rows().Filter([](int v) { return v == 0; }, MatchMode::All).GetIndices() == std::vector<int>{0, 2});
+
+        auto nonEmptyRows = g.Rows().KeepNotEmpty();
+        REQUIRE(nonEmptyRows.GetIndices() == std::vector<int>{1, 3});
+
+        // RowSelection chaining: Remove, Filter, Keep*, Remove*, FilterRandomly
+        auto fullRows = g.Rows().KeepNotEmpty().Filter([](int v) { return v > 0; }, MatchMode::All);
+        REQUIRE(fullRows.GetIndices() == std::vector<int>{3});
+
+        auto rmRows = g.Rows().Filter([](GridView<const int>) { return true; }).RemoveEmpty();
+        REQUIRE(rmRows.GetIndices() == std::vector<int>{1, 3});
+        rmRows.RemoveNotEmpty(MatchMode::All);
+        REQUIRE(rmRows.GetIndices() == std::vector<int>{1});
+
+        std::mt19937 rng(7);
+        REQUIRE(g.Rows().FilterRandomly(2, rng).GetCount() == 2);
+        REQUIRE(g.Rows().FilterRandomly(0.0, rng).IsEmpty());
+        REQUIRE(g.Rows().FilterRandomly(1.0, rng).GetCount() == 4);
+
+        // ColumnRange and ColumnSelection
+        Grid<int> cg = {
+            {0, 1, 0, 4},
+            {0, 0, 0, 5}
+        };
+        REQUIRE(cg.Columns().KeepEmpty().GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(cg.Columns().KeepNotEmpty().GetIndices() == std::vector<int>{1, 3});
+        REQUIRE(cg.Columns().KeepNotEmpty().Remove(5, MatchMode::Any).GetIndices() == std::vector<int>{1});
+        REQUIRE(cg.Columns().FilterRandomly(2, rng).GetCount() == 2);
+        REQUIRE(cg.Columns().Filter([](GridView<const int>) { return true; }).RemoveEmpty().GetIndices() == std::vector<int>{1, 3});
+    }
+
+    SECTION("Generate on Grid, GridView, GridSelection, RowSelection, ColumnSelection") {
+        Grid<int> g(3, 3, 0);
+        g.Generate(&MakeEmptySentinel);
+        for(int v : g) { REQUIRE(v == -99); }
+
+        g.Slice(1, 0, 2, 2).Generate([](Point p) { return p.X * 10 + p.Y; });
+        REQUIRE(g(1, 0) == 0);
+        REQUIRE(g(2, 0) == 10);
+        REQUIRE(g(1, 1) == 1);
+        REQUIRE(g(2, 1) == 11);
+
+        g.Rows().Filter([](GridView<const int> r) { return r.GetOrigin().Y == 2; }).Generate([](int x, int y) { return x + y; });
+        REQUIRE(g(0, 2) == 2);
+        REQUIRE(g(1, 2) == 3);
+        REQUIRE(g(2, 2) == 4);
+
+        g.Columns().Filter([](GridView<const int> c) { return c.GetOrigin().X == 0; }).Generate([]() { return 77; });
+        REQUIRE(g(0, 0) == 77);
+        REQUIRE(g(0, 1) == 77);
+        REQUIRE(g(0, 2) == 77);
+    }
+
+    SECTION("Real-world chaining workflows") {
+        constexpr int POTION_TILE = 42;
+        Grid<int> map(5, 5, 0);
+        std::mt19937 rng(123);
+
+        // Place exactly 2 potions on empty tiles
+        map.KeepEmpty().FilterRandomly(2, rng).Fill(POTION_TILE);
+        REQUIRE(map.Filter(POTION_TILE).GetCount() == 2);
+
+        // Spawn monsters on empty tiles outside player's immediate neighbors
+        const Point player{2, 2};
+        auto spawned = Difference(map.KeepEmpty(), map.Neighbors(player, Connectivity::Eight));
+        spawned.Remove([&](Point p, int) { return p == player; });
+        const size_t beforeCount = spawned.GetCount();
+        REQUIRE(beforeCount == 25 - 2 - 9);
+
+        spawned.FilterRandomly(0.5, rng).Generate(&NextMonsterId);
+        int monsterCount = 0;
+        for(int v : map) {
+            if(v >= 100) { ++monsterCount; }
+        }
+        REQUIRE(monsterCount == static_cast<int>(spawned.GetCount()));
+    }
+}

@@ -54,6 +54,18 @@ namespace Gorgon::Containers {
         Right
     };
 
+    /// Matching mode used by FindRows, FindColumns, and row/column filtering when testing individual cells.
+    enum class MatchMode {
+        /// Row/column matches if every cell satisfies the criteria.
+        All,
+
+        /// Row/column matches if at least one cell satisfies the criteria.
+        Any,
+
+        /// Row/column matches if no cell satisfies the criteria.
+        None
+    };
+
     /**
      * Default traits controlling cell semantics, sentinel values, and default algorithm
      * behavior for Grid, GridView, GridSelection, RowSelection, and ColumnSelection.

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <random>
 #include <type_traits>
 #include <utility>
@@ -364,6 +365,96 @@ namespace Gorgon::Containers {
             for(auto it = begin; it != end; ++it) {
                 *it = gen();
             }
+        }
+
+        /// Extracts the return type and validity of a cell generator callable.
+        /// Priority order: (Geometry::Point), (int, int), ().
+        template<class Gen_,
+                 bool TakesPoint_ = std::is_invocable_v<Gen_ &, Geometry::Point>,
+                 bool TakesXY_    = std::is_invocable_v<Gen_ &, int, int>,
+                 bool TakesNone_  = std::is_invocable_v<Gen_ &>>
+        struct CellGeneratorTraitsImpl {
+            using ReturnType = void;
+            static constexpr bool IsValid = false;
+        };
+
+        template<class Gen_, bool TakesXY_, bool TakesNone_>
+        struct CellGeneratorTraitsImpl<Gen_, true, TakesXY_, TakesNone_> {
+            using ReturnType = std::invoke_result_t<Gen_ &, Geometry::Point>;
+            static constexpr bool IsValid = !std::is_void_v<ReturnType>;
+        };
+
+        template<class Gen_, bool TakesNone_>
+        struct CellGeneratorTraitsImpl<Gen_, false, true, TakesNone_> {
+            using ReturnType = std::invoke_result_t<Gen_ &, int, int>;
+            static constexpr bool IsValid = !std::is_void_v<ReturnType>;
+        };
+
+        template<class Gen_>
+        struct CellGeneratorTraitsImpl<Gen_, false, false, true> {
+            using ReturnType = std::invoke_result_t<Gen_ &>;
+            static constexpr bool IsValid = !std::is_void_v<ReturnType>;
+        };
+
+        template<class Gen_>
+        using CellGeneratorTraits = CellGeneratorTraitsImpl<std::remove_reference_t<Gen_>>;
+
+        /// True when gen is invocable with (Point), (int, int), or () returning a type assignable to DstT_&.
+        template<class Gen_, class DstT_, bool Valid_ = CellGeneratorTraits<Gen_>::IsValid>
+        struct IsGeneratorTo : std::false_type {};
+
+        template<class Gen_, class DstT_>
+        struct IsGeneratorTo<Gen_, DstT_, true>
+            : std::is_assignable<DstT_ &, typename CellGeneratorTraits<Gen_>::ReturnType> {};
+
+        /// Invokes a cell generator callable with the highest-priority supported signature.
+        template<class Gen_>
+        decltype(auto) InvokeGenerate(Gen_ &gen, Geometry::Point p) {
+            if constexpr (std::is_invocable_v<Gen_ &, Geometry::Point>) {
+                return gen(p);
+            }
+            else if constexpr (std::is_invocable_v<Gen_ &, int, int>) {
+                return gen(p.X, p.Y);
+            }
+            else {
+                return gen();
+            }
+        }
+
+        /// Randomly retains each element independently with probability ratio (clamped to [0, 1]),
+        /// preserving relative order.
+        template<class ElemT_, class URBG_>
+        void FilterVectorRandomlyRatio(std::vector<ElemT_> &vec, double ratio, URBG_ &rng) {
+            if(vec.empty()) {
+                return;
+            }
+            if(ratio <= 0.0) {
+                vec.clear();
+                return;
+            }
+            if(ratio >= 1.0) {
+                return;
+            }
+            std::bernoulli_distribution dist(ratio);
+            vec.erase(std::remove_if(vec.begin(), vec.end(), [&](const ElemT_ &) {
+                return !dist(rng);
+            }), vec.end());
+        }
+
+        /// Uniformly samples count elements without replacement, preserving relative order.
+        template<class ElemT_, class URBG_>
+        void FilterVectorRandomlyCount(std::vector<ElemT_> &vec, size_t count, URBG_ &rng) {
+            if(count == 0) {
+                vec.clear();
+                return;
+            }
+            if(count >= vec.size()) {
+                return;
+            }
+            std::vector<ElemT_> sampled;
+            sampled.reserve(count);
+            std::sample(vec.begin(), vec.end(), std::back_inserter(sampled), count, rng);
+            vec = std::move(sampled);
         }
 
     }

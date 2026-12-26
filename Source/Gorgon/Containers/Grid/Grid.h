@@ -451,6 +451,55 @@ namespace Gorgon::Containers {
         template<class... Args_>
         ColumnSelection<const T_, Traits_> FindColumns(Args_ &&...args) const;
 
+        /// Fills every cell in this grid by invoking gen. Supports `gen(Point)`, `gen(int x, int y)`, or `gen()`.
+        template<class Gen_,
+                 std::enable_if_t<internal::IsGeneratorTo<Gen_, T_>::value, int> = 0>
+        void Generate(Gen_ &&gen);
+
+        /// Returns a GridSelection retaining only cells matching pred or value (discards non-matching cells).
+        template<class... Args_>
+        GridSelection<T_, Traits_> Filter(Args_ &&...args);
+
+        /// Returns a const GridSelection retaining only cells matching pred or value (discards non-matching cells).
+        template<class... Args_>
+        GridSelection<const T_, Traits_> Filter(Args_ &&...args) const;
+
+        /// Returns a GridSelection retaining only cells considered empty by Traits::IsEmpty.
+        GridSelection<T_, Traits_> KeepEmpty();
+
+        /// Returns a const GridSelection retaining only cells considered empty by Traits::IsEmpty.
+        GridSelection<const T_, Traits_> KeepEmpty() const;
+
+        /// Returns a GridSelection retaining only cells not considered empty by Traits::IsEmpty.
+        GridSelection<T_, Traits_> KeepNotEmpty();
+
+        /// Returns a const GridSelection retaining only cells not considered empty by Traits::IsEmpty.
+        GridSelection<const T_, Traits_> KeepNotEmpty() const;
+
+        /// Returns a GridSelection randomly retaining each cell with probability ratio (clamped to [0, 1]).
+        template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+        GridSelection<T_, Traits_> FilterRandomly(Real_ ratio, URBG_ &&rng);
+        template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+        GridSelection<const T_, Traits_> FilterRandomly(Real_ ratio, URBG_ &&rng) const;
+        template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+        GridSelection<T_, Traits_> FilterRandomly(Real_ ratio);
+        template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+        GridSelection<const T_, Traits_> FilterRandomly(Real_ ratio) const;
+
+        /// Returns a GridSelection randomly retaining up to count cells uniformly without replacement.
+        template<class Int_, class URBG_,
+                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+        GridSelection<T_, Traits_> FilterRandomly(Int_ count, URBG_ &&rng);
+        template<class Int_, class URBG_,
+                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+        GridSelection<const T_, Traits_> FilterRandomly(Int_ count, URBG_ &&rng) const;
+        template<class Int_,
+                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+        GridSelection<T_, Traits_> FilterRandomly(Int_ count);
+        template<class Int_,
+                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+        GridSelection<const T_, Traits_> FilterRandomly(Int_ count) const;
+
         /// Fills this grid randomly using a generator, range, or choice vector.
         template<class... Args_>
         void RandomFill(Args_ &&...args);
