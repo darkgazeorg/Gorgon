@@ -3983,3 +3983,90 @@ TEST_CASE("A* FindPath with 4/6/8-way connectivity, corner cutting, MoveCost, an
         REQUIRE(flat.FindPath(Point(2, 0), Point(0, 0), [](int) { return true; }, oneWay).GetCount() == 3);
     }
 }
+
+namespace {
+    // Tile with member hooks and deliberately NO operator==
+    struct RichMemberTile {
+        int Kind = 0; // 0 = empty, 1 = mud (cost 10), 2 = glass (unwalkable, transparent), 3 = wall (unwalkable, opaque)
+        static RichMemberTile EmptyValue() { return RichMemberTile{0}; }
+        bool IsEmpty() const { return Kind == 0; }
+        bool IsWalkable() const { return Kind == 0 || Kind == 1; }
+        float MoveCost() const { return Kind == 1 ? 10.0f : 1.0f; }
+        bool IsOpaque() const { return Kind == 3; }
+    };
+
+    // Tile with binary MoveCost(const to&) for elevation-aware edges
+    struct ElevationMemberTile {
+        int Height = 0;
+        bool IsWalkable() const { return true; }
+        float MoveCost(const ElevationMemberTile &to) const {
+            return (to.Height - Height > 1) ? -1.0f : 1.0f;
+        }
+    };
+
+    // Tile with only IsEmpty(); IsWalkable and IsOpaque must cascade automatically
+    struct MinimalMemberTile {
+        bool Occupied = false;
+        bool IsEmpty() const { return !Occupied; }
+    };
+}
+
+TEST_CASE("GridTraits auto-detects struct member functions", "[Grid][GridTraits]") {
+    SECTION("Full member hooks without operator== work with Clear, KeepEmpty, VisibleCells, RayCast, and FindPath") {
+        static_assert(std::is_same_v<Grid<RichMemberTile>::Traits, GridTraits<RichMemberTile>>);
+        Grid<RichMemberTile> map(5, 2, RichMemberTile{0});
+        map(1, 0) = RichMemberTile{1}; // expensive mud
+        map(2, 0) = RichMemberTile{1};
+        map(3, 0) = RichMemberTile{2}; // glass: blocks walking, does NOT block sight
+        map(4, 0) = RichMemberTile{3}; // wall: blocks walking AND sight
+
+        REQUIRE(map.KeepEmpty().GetCount() == 6);
+        REQUIRE(map.KeepNotEmpty().GetCount() == 4);
+
+        // Visibility passes through glass (3,0) and stops at wall (4,0)
+        auto vis = map.VisibleCells(Point(0, 0), 5.0f, DistanceMetric::Euclidean, true, true);
+        REQUIRE(vis.Contains(3, 0));
+        REQUIRE(vis.Contains(4, 0));
+
+        auto rayToGlass = map.RayCast(Point(0, 0), Point(4, 0), RayCastMode::Dense, RayPathMode::PathIncludeAll);
+        REQUIRE(rayToGlass.Hit);
+        REQUIRE(rayToGlass.Point == Point(4, 0));
+
+        // FindPath detours around mud and treats glass/wall as unwalkable
+        auto path = map.FindPath(Point(0, 0), Point(4, 1));
+        REQUIRE_FALSE(path.IsEmpty());
+        REQUIRE_FALSE(path.Contains(1, 0));
+        REQUIRE_FALSE(path.Contains(3, 0));
+        REQUIRE_FALSE(path.Contains(4, 0));
+
+        // Clear uses RichMemberTile::EmptyValue()
+        map.Clear();
+        REQUIRE(map.KeepEmpty().GetCount() == 10);
+    }
+
+    SECTION("Binary MoveCost(const to&) member hook blocks steep climbs") {
+        Grid<ElevationMemberTile> hills(3, 2, ElevationMemberTile{0});
+        hills(1, 0) = ElevationMemberTile{3};
+        hills(2, 0) = ElevationMemberTile{3};
+        hills(1, 1) = ElevationMemberTile{1};
+        hills(2, 1) = ElevationMemberTile{2};
+
+        auto up = hills.FindPath(Point(0, 0), Point(2, 0));
+        REQUIRE(up.GetPoints() == Points{{0, 0}, {0, 1}, {1, 1}, {2, 1}, {2, 0}});
+
+        auto down = hills.FindPath(Point(2, 0), Point(0, 0));
+        REQUIRE(down.GetPoints() == Points{{2, 0}, {1, 0}, {0, 0}});
+    }
+
+    SECTION("Minimal IsEmpty() cascades to IsWalkable() and IsOpaque()") {
+        Grid<MinimalMemberTile> g(3, 1, MinimalMemberTile{false});
+        g(1, 0) = MinimalMemberTile{true};
+        REQUIRE(GridTraits<MinimalMemberTile>::IsEmpty(g(0, 0)));
+        REQUIRE(GridTraits<MinimalMemberTile>::IsWalkable(g(0, 0)));
+        REQUIRE_FALSE(GridTraits<MinimalMemberTile>::IsOpaque(g(0, 0)));
+        REQUIRE_FALSE(GridTraits<MinimalMemberTile>::IsEmpty(g(1, 0)));
+        REQUIRE_FALSE(GridTraits<MinimalMemberTile>::IsWalkable(g(1, 0)));
+        REQUIRE(GridTraits<MinimalMemberTile>::IsOpaque(g(1, 0)));
+        REQUIRE(g.FindPath(Point(0, 0), Point(2, 0)).IsEmpty());
+    }
+}

@@ -115,9 +115,49 @@ namespace Gorgon::Containers {
         PathIncludeAll
     };
 
+    /// @cond INTERNAL
+    namespace internal {
+
+        template<class T_, class = void>
+        struct HasStaticEmptyValue : std::false_type {};
+        template<class T_>
+        struct HasStaticEmptyValue<T_, std::enable_if_t<std::is_convertible_v<decltype(T_::EmptyValue()), T_>>> : std::true_type {};
+
+        template<class T_, class = void>
+        struct HasMemberIsEmpty : std::false_type {};
+        template<class T_>
+        struct HasMemberIsEmpty<T_, std::enable_if_t<std::is_convertible_v<decltype(std::declval<const T_ &>().IsEmpty()), bool>>> : std::true_type {};
+
+        template<class T_, class = void>
+        struct HasMemberIsWalkable : std::false_type {};
+        template<class T_>
+        struct HasMemberIsWalkable<T_, std::enable_if_t<std::is_convertible_v<decltype(std::declval<const T_ &>().IsWalkable()), bool>>> : std::true_type {};
+
+        template<class T_, class = void>
+        struct HasMemberMoveCost1 : std::false_type {};
+        template<class T_>
+        struct HasMemberMoveCost1<T_, std::enable_if_t<std::is_convertible_v<decltype(std::declval<const T_ &>().MoveCost()), float>>> : std::true_type {};
+
+        template<class T_, class = void>
+        struct HasMemberMoveCost2 : std::false_type {};
+        template<class T_>
+        struct HasMemberMoveCost2<T_, std::enable_if_t<std::is_convertible_v<decltype(std::declval<const T_ &>().MoveCost(std::declval<const T_ &>())), float>>> : std::true_type {};
+
+        template<class T_, class = void>
+        struct HasMemberIsOpaque : std::false_type {};
+        template<class T_>
+        struct HasMemberIsOpaque<T_, std::enable_if_t<std::is_convertible_v<decltype(std::declval<const T_ &>().IsOpaque()), bool>>> : std::true_type {};
+
+    }
+    /// @endcond
+
     /**
      * Default traits controlling cell semantics, sentinel values, and default algorithm
      * behavior for Grid, GridView, GridSelection, RowSelection, and ColumnSelection.
+     *
+     * Automatically detects matching struct member functions when present:
+     * `static T_ EmptyValue()`, `IsEmpty() const`, `IsWalkable() const`,
+     * `MoveCost() const`, `MoveCost(const T_ &to) const`, and `IsOpaque() const`.
      *
      * Specialize `template<> struct GridTraits<MyType>` for type-wide defaults, or derive
      * using the optional CRTP parameter (`struct MyTraits : GridTraits<int, MyTraits>`) so
@@ -136,35 +176,71 @@ namespace Gorgon::Containers {
         static constexpr Connectivity DefaultConnectivity = Connectivity::Four;
 
         /// Returns the empty/sentinel value used by Clear() and as the default fill value.
+        /// Uses `T_::EmptyValue()` if available, otherwise `T_{}`.
         static T_ EmptyValue() {
-            return T_{};
+            if constexpr (internal::HasStaticEmptyValue<T_>::value) {
+                return T_::EmptyValue();
+            }
+            else {
+                return T_{};
+            }
         }
 
         /// Returns true if the given cell is considered empty.
+        /// Uses `cell.IsEmpty()` if available (no `operator==` required), otherwise `cell == Self::EmptyValue()`.
         static bool IsEmpty(const T_ &cell) {
-            return cell == Self::EmptyValue();
+            if constexpr (internal::HasMemberIsEmpty<T_>::value) {
+                return bool(cell.IsEmpty());
+            }
+            else {
+                return cell == Self::EmptyValue();
+            }
         }
 
         /// Returns true if the given cell can be walked through (used by pathfinding).
+        /// Uses `cell.IsWalkable()` if available, otherwise `Self::IsEmpty(cell)`.
         static bool IsWalkable(const T_ &cell) {
-            return Self::IsEmpty(cell);
+            if constexpr (internal::HasMemberIsWalkable<T_>::value) {
+                return bool(cell.IsWalkable());
+            }
+            else {
+                return Self::IsEmpty(cell);
+            }
         }
 
         /// Returns the traversal cost of entering the given cell (used by pathfinding).
+        /// Uses `cell.MoveCost()` if available, otherwise `1.0f`.
         /// Return a negative value to mark movement as blocked.
-        static float MoveCost(const T_ &) {
-            return 1.0f;
+        static float MoveCost(const T_ &cell) {
+            if constexpr (internal::HasMemberMoveCost1<T_>::value) {
+                return float(cell.MoveCost());
+            }
+            else {
+                return 1.0f;
+            }
         }
 
         /// Returns the traversal cost of moving from `from` to `to` (used by pathfinding).
-        /// Defaults to returning `Self::MoveCost(to)`. Return a negative value to block movement.
-        static float MoveCost(const T_ &, const T_ &to) {
-            return Self::MoveCost(to);
+        /// Uses `from.MoveCost(to)` if available, otherwise `Self::MoveCost(to)`.
+        /// Return a negative value to block movement.
+        static float MoveCost(const T_ &from, const T_ &to) {
+            if constexpr (internal::HasMemberMoveCost2<T_>::value) {
+                return float(from.MoveCost(to));
+            }
+            else {
+                return Self::MoveCost(to);
+            }
         }
 
         /// Returns true if the given cell blocks line of sight (used by visibility/raycasting).
+        /// Uses `cell.IsOpaque()` if available, otherwise `!Self::IsEmpty(cell)`.
         static bool IsOpaque(const T_ &cell) {
-            return !Self::IsEmpty(cell);
+            if constexpr (internal::HasMemberIsOpaque<T_>::value) {
+                return bool(cell.IsOpaque());
+            }
+            else {
+                return !Self::IsEmpty(cell);
+            }
         }
     };
 
