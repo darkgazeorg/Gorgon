@@ -1157,6 +1157,14 @@ namespace Gorgon::Containers {
         template<class... Args_>
         GridSelection<const T_, Traits_> VisibleCells(Args_ &&...args) const;
 
+        /// Casts a ray from start toward end or along angle, returning a RayHit with hit info and path.
+        template<class... Args_>
+        RayHit<T_, Traits_> RayCast(Args_ &&...args);
+
+        /// Casts a ray on a const view, returning a const RayHit with hit info and path.
+        template<class... Args_>
+        RayHit<const T_, Traits_> RayCast(Args_ &&...args) const;
+
         /// Returns a range for iterating over all rows as GridView values: `for(auto row : view.Rows())`.
         RowRange Rows() {
             return RowRange(*this);

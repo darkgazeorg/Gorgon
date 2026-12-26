@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <random>
 #include <type_traits>
 #include <utility>
@@ -3003,6 +3004,274 @@ namespace Gorgon::Containers {
     template<class... Args_>
     GridSelection<const T_, Traits_> Grid<T_, Traits_>::VisibleCells(Args_ &&...args) const {
         return Containers::VisibleCells(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // =========================================================================
+    // RayCast
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        inline void RecordRayPoint(std::vector<Geometry::Point> &pts, RayPathMode pathMode,
+                                   Geometry::Point p, bool isStart, bool isHit) {
+            switch(pathMode) {
+                case RayPathMode::None:
+                    return;
+                case RayPathMode::PathTaken:
+                    if(!isStart && !isHit) { pts.push_back(p); }
+                    return;
+                case RayPathMode::PathIncludingStart:
+                    if(!isHit) { pts.push_back(p); }
+                    return;
+                case RayPathMode::PathIncludingHit:
+                    if(!isStart) { pts.push_back(p); }
+                    return;
+                case RayPathMode::PathIncludeAll:
+                    pts.push_back(p);
+                    return;
+            }
+        }
+
+        template<class T_, class Traits_, class BlockPred_>
+        RayHit<T_, Traits_> RayCastDDA(GridView<T_, Traits_> view, Geometry::Point start,
+                                       float dirX, float dirY, bool dense, RayPathMode pathMode,
+                                       float maxDistance, bool hasTarget, Geometry::Point target,
+                                       BlockPred_ &isBlocking) {
+            using RawT = std::remove_const_t<T_>;
+            RayHit<T_, Traits_> result;
+            result.Path = GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
+            if(!view.IsInside(start)) {
+                return result;
+            }
+
+            std::vector<Geometry::Point> pts;
+            const bool capped = maxDistance >= 0.0f && std::isfinite(maxDistance);
+            const float limit = maxDistance + 1e-5f;
+
+            int x = start.X;
+            int y = start.Y;
+            result.Point = start;
+            result.Distance = 0.0f;
+            RecordRayPoint(pts, pathMode, start, true, false);
+
+            if((hasTarget && start == target) || (capped && maxDistance <= 0.0f)) {
+                result.Path.GetPoints().Points = std::move(pts);
+                return result;
+            }
+
+            const float len = std::sqrt(dirX * dirX + dirY * dirY);
+            if(len <= 1e-6f) {
+                result.Path.GetPoints().Points = std::move(pts);
+                return result;
+            }
+            dirX /= len;
+            dirY /= len;
+
+            const int stepX = (dirX > 0.0f) ? 1 : (dirX < 0.0f ? -1 : 0);
+            const int stepY = (dirY > 0.0f) ? 1 : (dirY < 0.0f ? -1 : 0);
+            const float inf = std::numeric_limits<float>::infinity();
+            const float tDeltaX = (stepX != 0) ? std::abs(1.0f / dirX) : inf;
+            const float tDeltaY = (stepY != 0) ? std::abs(1.0f / dirY) : inf;
+            float tMaxX = (stepX != 0) ? (0.5f * tDeltaX) : inf;
+            float tMaxY = (stepY != 0) ? (0.5f * tDeltaY) : inf;
+
+            auto visitCell = [&](Geometry::Point p) -> bool {
+                if(!view.IsInside(p)) {
+                    return true; // stop (out of bounds)
+                }
+                const float dx = float(p.X - start.X);
+                const float dy = float(p.Y - start.Y);
+                const float dist = std::sqrt(dx * dx + dy * dy);
+                if(capped && dist > limit) {
+                    return true; // stop (beyond maxDistance)
+                }
+
+                result.Point = p;
+                result.Distance = dist;
+
+                if(InvokeCellPred(isBlocking, p, static_cast<const RawT &>(view(p)))) {
+                    result.Hit = true;
+                    RecordRayPoint(pts, pathMode, p, false, true);
+                    return true;
+                }
+                RecordRayPoint(pts, pathMode, p, false, false);
+                if(hasTarget && p == target) {
+                    return true;
+                }
+                return false;
+            };
+
+            const int maxSteps = view.GetWidth() * view.GetHeight() + 4;
+            for(int iter = 0; iter < maxSteps; ++iter) {
+                const float diff = tMaxX - tMaxY;
+                if(dense && std::abs(diff) < 1e-6f && stepX != 0 && stepY != 0) {
+                    // Exact vertex crossing in Dense (supercover) mode: visit both orthogonal neighbors before stepping diagonally
+                    const Geometry::Point sideX{x + stepX, y};
+                    const Geometry::Point sideY{x, y + stepY};
+                    if(visitCell(sideX)) { break; }
+                    if(visitCell(sideY)) { break; }
+                    x += stepX;
+                    y += stepY;
+                    tMaxX += tDeltaX;
+                    tMaxY += tDeltaY;
+                }
+                else if(tMaxX < tMaxY) {
+                    x += stepX;
+                    tMaxX += tDeltaX;
+                }
+                else {
+                    y += stepY;
+                    tMaxY += tDeltaY;
+                }
+
+                if(visitCell({x, y})) {
+                    break;
+                }
+            }
+
+            result.Path.GetPoints().Points = std::move(pts);
+            return result;
+        }
+
+        template<class T_, class Traits_, class BlockPred_>
+        RayHit<T_, Traits_> RayCastBresenham(GridView<T_, Traits_> view, Geometry::Point start,
+                                             Geometry::Point end, RayPathMode pathMode,
+                                             float maxDistance, BlockPred_ &isBlocking) {
+            using RawT = std::remove_const_t<T_>;
+            RayHit<T_, Traits_> result;
+            result.Path = GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
+            if(!view.IsInside(start)) {
+                return result;
+            }
+
+            std::vector<Geometry::Point> pts;
+            const bool capped = maxDistance >= 0.0f && std::isfinite(maxDistance);
+            const float limit = maxDistance + 1e-5f;
+
+            int x0 = start.X;
+            int y0 = start.Y;
+            const int x1 = end.X;
+            const int y1 = end.Y;
+            const int dx = std::abs(x1 - x0);
+            const int sx = (x0 < x1) ? 1 : -1;
+            const int dy = -std::abs(y1 - y0);
+            const int sy = (y0 < y1) ? 1 : -1;
+            int err = dx + dy;
+
+            result.Point = start;
+            result.Distance = 0.0f;
+            RecordRayPoint(pts, pathMode, start, true, false);
+
+            while(!(x0 == x1 && y0 == y1)) {
+                const int e2 = 2 * err;
+                if(e2 >= dy) { err += dy; x0 += sx; }
+                if(e2 <= dx) { err += dx; y0 += sy; }
+
+                const Geometry::Point p{x0, y0};
+                if(!view.IsInside(p)) {
+                    break;
+                }
+                const float fdx = float(p.X - start.X);
+                const float fdy = float(p.Y - start.Y);
+                const float dist = std::sqrt(fdx * fdx + fdy * fdy);
+                if(capped && dist > limit) {
+                    break;
+                }
+
+                result.Point = p;
+                result.Distance = dist;
+
+                if(InvokeCellPred(isBlocking, p, static_cast<const RawT &>(view(p)))) {
+                    result.Hit = true;
+                    RecordRayPoint(pts, pathMode, p, false, true);
+                    break;
+                }
+                RecordRayPoint(pts, pathMode, p, false, false);
+            }
+
+            result.Path.GetPoints().Points = std::move(pts);
+            return result;
+        }
+
+    }
+    /// @endcond
+
+    /// Casts a ray from start toward end using a custom blocking predicate.
+    /// Negative maxDistance (default) traces up to target cell end.
+    template<class T_, class Traits_, class BlockPred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, BlockPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, BlockPred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    RayHit<T_, Traits_> RayCast(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point end,
+                                BlockPred_ &&isBlocking,
+                                RayCastMode mode = RayCastMode::Minimal,
+                                RayPathMode pathMode = RayPathMode::PathIncludeAll,
+                                float maxDistance = -1.0f) {
+        if(mode == RayCastMode::Dense) {
+            return internal::RayCastDDA(view, start, float(end.X - start.X), float(end.Y - start.Y),
+                                        true, pathMode, maxDistance, true, end, isBlocking);
+        }
+        return internal::RayCastBresenham(view, start, end, pathMode, maxDistance, isBlocking);
+    }
+
+    /// Casts a ray from start toward end using Traits::IsOpaque as the blocking condition.
+    /// Negative maxDistance (default) traces up to target cell end.
+    template<class T_, class Traits_>
+    RayHit<T_, Traits_> RayCast(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point end,
+                                RayCastMode mode = RayCastMode::Minimal,
+                                RayPathMode pathMode = RayPathMode::PathIncludeAll,
+                                float maxDistance = -1.0f) {
+        using RawT = std::remove_const_t<T_>;
+        return RayCast(view, start, end, [](const RawT &cell) { return Traits_::IsOpaque(cell); },
+                       mode, pathMode, maxDistance);
+    }
+
+    /// Casts a ray from start along angle (radians) using a custom blocking predicate.
+    template<class T_, class Traits_, class BlockPred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, BlockPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, BlockPred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    RayHit<T_, Traits_> RayCast(GridView<T_, Traits_> view, Geometry::Point start, float angle,
+                                BlockPred_ &&isBlocking,
+                                RayCastMode mode = RayCastMode::Minimal,
+                                RayPathMode pathMode = RayPathMode::PathIncludeAll,
+                                float maxDistance = std::numeric_limits<float>::infinity()) {
+        return internal::RayCastDDA(view, start, std::cos(angle), std::sin(angle),
+                                    mode == RayCastMode::Dense, pathMode, maxDistance, false, {-1, -1}, isBlocking);
+    }
+
+    /// Casts a ray from start along angle (radians) using Traits::IsOpaque as the blocking condition.
+    template<class T_, class Traits_>
+    RayHit<T_, Traits_> RayCast(GridView<T_, Traits_> view, Geometry::Point start, float angle,
+                                RayCastMode mode = RayCastMode::Minimal,
+                                RayPathMode pathMode = RayPathMode::PathIncludeAll,
+                                float maxDistance = std::numeric_limits<float>::infinity()) {
+        using RawT = std::remove_const_t<T_>;
+        return RayCast(view, start, angle, [](const RawT &cell) { return Traits_::IsOpaque(cell); },
+                       mode, pathMode, maxDistance);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RayHit<T_, Traits_> GridView<T_, Traits_>::RayCast(Args_ &&...args) {
+        return Containers::RayCast(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RayHit<const T_, Traits_> GridView<T_, Traits_>::RayCast(Args_ &&...args) const {
+        return Containers::RayCast(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RayHit<T_, Traits_> Grid<T_, Traits_>::RayCast(Args_ &&...args) {
+        return Containers::RayCast(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RayHit<const T_, Traits_> Grid<T_, Traits_>::RayCast(Args_ &&...args) const {
+        return Containers::RayCast(GetView(), std::forward<Args_>(args)...);
     }
 
 }

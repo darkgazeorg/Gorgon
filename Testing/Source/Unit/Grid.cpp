@@ -3666,3 +3666,88 @@ TEST_CASE("VisibleCells 360-degree and cone field-of-view (square & hex)", "[Gri
         REQUIRE_FALSE(noWall.Contains(5, 3));
     }
 }
+
+TEST_CASE("RayCast Minimal/Dense traversal, RayPathMode, and angle/endpoint casts", "[Grid][GridView][GridSelection][RayCast]") {
+    SECTION("Wall-building workflow with RayCast::Path.Fill") {
+        constexpr int WALL_TILE = 9;
+        Grid<int> map(6, 4, 0);
+        auto hit = map.RayCast(Point(0, 0), Point(5, 0), RayCastMode::Dense, RayPathMode::PathIncludeAll);
+        REQUIRE_FALSE(hit.Hit);
+        REQUIRE(hit.Point == Point(5, 0));
+        hit.Path.Fill(WALL_TILE);
+        for(int x = 0; x < 6; ++x) {
+            REQUIRE(map(x, 0) == WALL_TILE);
+        }
+        REQUIRE(map(0, 1) == 0);
+    }
+
+    SECTION("Minimal vs Dense across a diagonal wall gap") {
+        // Diagonal wall sealing (1,0) and (0,1)
+        Grid<int> map = {
+            {0, 1, 0},
+            {1, 0, 0},
+            {0, 0, 0}
+        };
+        auto minHit = map.RayCast(Point(0, 0), Point(2, 2), RayCastMode::Minimal, RayPathMode::PathIncludeAll);
+        REQUIRE_FALSE(minHit.Hit); // Bresenham steps diagonally through (1,1)
+
+        auto denseHit = map.RayCast(Point(0, 0), Point(2, 2), RayCastMode::Dense, RayPathMode::PathIncludeAll);
+        REQUIRE(denseHit.Hit); // Supercover catches the orthogonal wall at (1,0)
+        REQUIRE(denseHit.Point == Point(1, 0));
+    }
+
+    SECTION("All 5 RayPathMode values") {
+        Grid<int> map(6, 1, 0);
+        map(4, 0) = 1; // wall at (4, 0)
+
+        auto pNone = map.RayCast(Point(0, 0), Point(5, 0), RayCastMode::Minimal, RayPathMode::None);
+        REQUIRE(pNone.Hit);
+        REQUIRE(pNone.Point == Point(4, 0));
+        REQUIRE(std::abs(pNone.Distance - 4.0f) < 1e-4f);
+        REQUIRE(pNone.Path.IsEmpty());
+
+        auto pTaken = map.RayCast(Point(0, 0), Point(5, 0), RayCastMode::Minimal, RayPathMode::PathTaken);
+        REQUIRE(pTaken.Path.GetPoints() == Points{{1, 0}, {2, 0}, {3, 0}});
+
+        auto pStart = map.RayCast(Point(0, 0), Point(5, 0), RayCastMode::Minimal, RayPathMode::PathIncludingStart);
+        REQUIRE(pStart.Path.GetPoints() == Points{{0, 0}, {1, 0}, {2, 0}, {3, 0}});
+
+        auto pHit = map.RayCast(Point(0, 0), Point(5, 0), RayCastMode::Minimal, RayPathMode::PathIncludingHit);
+        REQUIRE(pHit.Path.GetPoints() == Points{{1, 0}, {2, 0}, {3, 0}, {4, 0}});
+
+        auto pAll = map.RayCast(Point(0, 0), Point(5, 0), RayCastMode::Minimal, RayPathMode::PathIncludeAll);
+        REQUIRE(pAll.Path.GetPoints() == Points{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}});
+    }
+
+    SECTION("Angle cast, maxDistance capping, custom predicate, and const Grid") {
+        Grid<int> map(8, 5, 0);
+        map(6, 2) = 2;
+        map(3, 2) = 1;
+
+        // Default inf maxDistance hits first opaque cell (3, 2)
+        auto hit = map.RayCast(Point(0, 2), 0.0f);
+        REQUIRE(hit.Hit);
+        REQUIRE(hit.Point == Point(3, 2));
+
+        // Shorter maxDistance stops before wall
+        auto capped = map.RayCast(Point(0, 2), 0.0f, RayCastMode::Minimal, RayPathMode::PathIncludeAll, 2.0f);
+        REQUIRE_FALSE(capped.Hit);
+        REQUIRE(capped.Point == Point(2, 2));
+
+        // Custom predicate ignores value 1 and hits value 2
+        const auto &cmap = map;
+        auto custom = cmap.RayCast(Point(0, 2), Point(7, 2), [](int v) { return v == 2; });
+        REQUIRE(custom.Hit);
+        REQUIRE(custom.Point == Point(6, 2));
+
+        // Start->end with shorter maxDistance
+        auto shortEnd = map.RayCast(Point(0, 2), Point(7, 2), RayCastMode::Dense, RayPathMode::PathIncludeAll, 2.0f);
+        REQUIRE_FALSE(shortEnd.Hit);
+        REQUIRE(shortEnd.Point == Point(2, 2));
+
+        // Out-of-bounds start returns empty miss
+        auto oob = map.RayCast(Point(-1, -1), 0.0f);
+        REQUIRE_FALSE(oob.Hit);
+        REQUIRE(oob.Path.IsEmpty());
+    }
+}

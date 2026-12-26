@@ -680,6 +680,25 @@ namespace Gorgon::Containers {
         a.Swap(b);
     }
 
+    /**
+     * Result returned by Grid::RayCast / GridView::RayCast containing hit information
+     * and the traversed cell path (populated according to RayPathMode).
+     */
+    template<class T_, class Traits_ = GridTraits<std::remove_const_t<T_>>>
+    struct RayHit {
+        /// True if the ray struck a blocking cell before leaving bounds or exceeding maxDistance.
+        bool Hit = false;
+
+        /// Coordinate of the hit cell (or the last visited cell if no blocking cell was hit; {-1, -1} if start is out of bounds).
+        Geometry::Point Point = {-1, -1};
+
+        /// Euclidean distance from start to Point.
+        float Distance = 0.0f;
+
+        /// Traversed path populated according to RayPathMode.
+        GridSelection<T_, Traits_> Path;
+    };
+
     /// Returns the union of two GridSelections, preserving relative order and removing duplicates.
     /// Result element type is const if either input selection is const; preserves left's traits.
     template<class T_, class Traits_, class O_, class OTraits_,

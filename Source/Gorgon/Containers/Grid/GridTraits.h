@@ -87,6 +87,33 @@ namespace Gorgon::Containers {
         Walking
     };
 
+    /// Traversal density mode for RayCast.
+    enum class RayCastMode {
+        /// Picks minimal cells along the ray (Bresenham on square grids, single-step DDA on angle casts).
+        Minimal,
+
+        /// Supercover traversal that never misses a cell crossed by the ray (prevents leaking through diagonal walls).
+        Dense
+    };
+
+    /// Controls which traversed points are included in RayHit::Path.
+    enum class RayPathMode {
+        /// Do not record any points in RayHit::Path.
+        None,
+
+        /// Record only cells strictly between start and hit (excludes start and hit).
+        PathTaken,
+
+        /// Record start and traversed cells, excluding the blocking hit cell.
+        PathIncludingStart,
+
+        /// Record traversed cells and the blocking hit cell, excluding start.
+        PathIncludingHit,
+
+        /// Record start, all traversed cells, and the hit/end cell.
+        PathIncludeAll
+    };
+
     /**
      * Default traits controlling cell semantics, sentinel values, and default algorithm
      * behavior for Grid, GridView, GridSelection, RowSelection, and ColumnSelection.
