@@ -625,6 +625,7 @@ namespace UI {
     private:
         bool isenabled              = true;
         bool tabswitch              = true;
+        bool destroying             = false;
         Widget *def             = nullptr;
         Widget *cancel          = nullptr;
         Widget *focused         = nullptr;
