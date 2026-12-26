@@ -1022,6 +1022,7 @@ namespace Gorgon :: Graphics {
             User = 64
         };
         
+        /// Represents a pair of foreground and background colors.
         template<class C_ = RGBA>
         struct Pair {
             Pair() = default;
@@ -1060,6 +1061,8 @@ namespace Gorgon :: Graphics {
             C_ Backcolor;
         };
         
+
+        /// Represents a triplet of foreground, background and border colors.
         template<class C_ = RGBA>
         struct Triplet {
             Triplet() = default;

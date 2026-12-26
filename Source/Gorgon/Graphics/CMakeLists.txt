@@ -73,6 +73,7 @@ target_sources(Gorgon
 		Shaders.h
 		Texture.h
 		TextureAnimation.h
+		TextureSource.h
 		TextureTargets.h
 		TintedObject.h
 )

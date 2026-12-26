@@ -11,6 +11,9 @@
 #include "../Graphics/Color.h"
 #include "../IO/Stream.h"
 
+#include "Grid/GridView.h"
+
+
 namespace Gorgon :: Containers {
         
         enum class InterpolationMethod {
@@ -96,6 +99,44 @@ namespace Gorgon :: Containers {
                 Destroy();
             }
 
+            /// Converts this image to a GridView<T_>. If the image is not single channel,
+            /// the returned GridView will have a its width multiplied by the number of channels.
+            operator GridView<T_>() {
+                return {data, size, {cpp, size.Width * cpp}, {1, size.Width}};
+            }
+
+            operator GridView<const T_>() const {
+                return {data, size, {cpp, size.Width * cpp}, {1, size.Width}};
+            }
+
+            /// Converts this image to a GridView<Graphics::RGBA>. This function will throw an exception
+            /// if the image is not in RGBA mode.
+            operator GridView<Graphics::RGBA>() {
+                if(mode != Graphics::ColorMode::RGBA) {
+                    throw std::runtime_error("Cannot convert to RGBA view: image is not in RGBA mode");
+                }
+
+                if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
+                    throw std::runtime_error("Image data type is not single byte");
+                }
+
+                return {reinterpret_cast<Graphics::RGBA*>(data), size, {1, size.Width}};
+            }
+
+            /// Converts this image to a GridView<Graphics::RGBA>. This function will throw an exception
+            /// if the image is not in RGBA mode.
+            operator GridView<Graphics::RGBAf>() {
+                if(mode != Graphics::ColorMode::RGBA) {
+                    throw std::runtime_error("Cannot convert to RGBA view: image is not in RGBA mode");
+                }
+
+                if constexpr(!std::is_same_v<T_, Float>) {
+                    throw std::runtime_error("Image data type is not float");
+                }
+
+                return {reinterpret_cast<Graphics::RGBAf*>(data), size, {1, size.Width}};
+            }
+
             /// Duplicates this image, essentially performing the work of copy constructor
             basic_Image Duplicate() const {
                 basic_Image n;
@@ -105,7 +146,7 @@ namespace Gorgon :: Containers {
             }
 
             /// Resizes the image to the given size and color mode. This function discards the contents
-            /// of the image and does not perform any initialization.
+            /// of the image unless it is of the same size and color mode, and does not perform any initialization.
             void Resize(const Geometry::Size &size, Graphics::ColorMode mode) {
 #ifndef NDEBUG
                 if(!size.IsValid())
@@ -1777,18 +1818,25 @@ namespace Gorgon :: Containers {
             /// to be opaque.
             T_ GetAlphaAt(int x, int y) const {
                 if(x<0 || y<0 || x>=size.Width || y>=size.Height) {
-                    return 0;
+                    return T_{0};
                 }
 
-                if(alphaloc == -1)
-                    return static_cast<T_>(255);
+                if(alphaloc == -1) {
+                    if constexpr (std::is_floating_point_v<T_>) {
+                        return T_{1.f};
+                    }
+                    else {
+                        return std::numeric_limits<T_>::max();
+                    }
+                }
 
                 return data[cpp*(size.Width*y+x)+alphaloc];
             }
 
-            /// Returns the alpha at the given location. If the given location does not exits
-            /// this function will return 0. If there is no alpha channel, image is assumed
-            /// to be opaque.
+            /// Returns the RGBA equivalent at the given pixel. This function is slower compared
+            /// to direct channel access. If there is no pixel at the given location, this function
+            /// will return transparent black (0x00000000). If there is no alpha channel, the pixel
+            /// is assumed to be opaque.
             Graphics::RGBA GetRGBAAt(int x, int y) const {
                 if(x<0 || y<0 || x>=size.Width || y>=size.Height) {
                     return 0x00000000;
@@ -1837,15 +1885,16 @@ namespace Gorgon :: Containers {
                 }
             }
 
-            /// Returns the alpha at the given location. If the given location does not exits
-            /// this function will return 0. If there is no alpha channel, image is assumed
-            /// to be opaque.
+            /// Returns the RGBA equivalent at the given pixel. This function is slower compared
+            /// to direct channel access. If there is no pixel at the given location, this function
+            /// will return transparent black (0x00000000). If there is no alpha channel, the pixel
+            /// is assumed to be opaque.
             Graphics::RGBA GetRGBAAt(Geometry::Point p) const {
                 return GetRGBAAt(p.X, p.Y);
             }
             
-            ///Sets the color at the given location to the specified RGBA value. If pixel does not
-            ///exists, the call will be ignored.
+            /// Sets the color at the given location to the specified RGBA value performing color mode
+            /// conversion as needed. If pixel does not exists, the call will be ignored.
             void SetRGBAAt(int x, int y, Graphics::RGBA color) {
                 if(x<0 || y<0 || x>=size.Width || y>=size.Height) {
                     return;
@@ -1929,8 +1978,8 @@ namespace Gorgon :: Containers {
                 }
             }
             
-            ///Sets the color at the given location to the specified RGBA value. If pixel does not
-            ///exists, the call will be ignored.
+            /// Sets the color at the given location to the specified RGBA value performing color mode
+            /// conversion as needed. If pixel does not exists, the call will be ignored.
             void SetRGBAAt(Geometry::Point p, Graphics::RGBA color) {
                 SetRGBAAt(p.X, p.Y, color);
             }
@@ -2034,7 +2083,7 @@ namespace Gorgon :: Containers {
             }
 
             /// Total size of this image in number units
-            unsigned long GetTotalSize() const {
+            size_t GetTotalSize() const {
                 return size.Area()*cpp;
             }
 
@@ -2068,7 +2117,411 @@ namespace Gorgon :: Containers {
                 return alphaloc;
             }
 
-        protected:
+            /// Returns a grid view of the image over a single channel.
+            GridView<T_> GetGridView(unsigned channel) {
+                ASSERT(channel < cpp, "Channel index out of bounds");
+
+                return {data + channel, size, {int(cpp), int(cpp * size.Width)}};
+            }
+
+            /// Returns a grid view of the image over a single channel.
+            GridView<const T_> GetGridView(unsigned channel) const {
+                ASSERT(channel < cpp, "Channel index out of bounds");
+                
+                return {data + channel, size, {int(cpp), int(cpp * size.Width)}};
+            }
+
+            /// Returns a grid view of the image over all channels, each channel
+            /// will be treated as a separate item and the width of the grid
+            /// will be the number of channels per pixel multiplied by the width of the image.
+            GridView<T_> GetGridView() {
+                return {data, {int(size.Width*cpp), size.Height}, {1, int(cpp * size.Width)}};
+            }
+
+            /// Returns a grid view of the image over all channels, each channel
+            /// will be treated as a separate item and the width of the grid
+            /// will be the number of channels per pixel multiplied by the width of the image.
+            GridView<const T_> GetGridView() const {
+                return {data, {int(size.Width*cpp), size.Height}, {1, int(cpp * size.Width)}};
+            }
+
+            /// RGBA view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not single byte. For floating point images, use GetRGBAfView()
+            /// instead.
+            GridView<Graphics::RGBA> GetRGBAView() {
+                if(mode != Graphics::ColorMode::RGBA)
+                    throw std::runtime_error("Image does is not a RGBA image");
+            
+                if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
+                    throw std::runtime_error("Image data type is not single byte");
+                }
+
+                return {reinterpret_cast<Graphics::RGBA*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+            /// RGBA view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not single byte. For floating point images, use GetRGBAfView()
+            /// instead.
+            GridView<const Graphics::RGBA> GetRGBAView() const {
+                if(mode != Graphics::ColorMode::RGBA)
+                    throw std::runtime_error("Image does is not a RGBA image");
+            
+                if constexpr(!std::is_same_v<T_, Byte> && !std::is_same_v<T_, char>) {
+                    throw std::runtime_error("Image data type is not single byte");
+                }
+
+                return {reinterpret_cast<Graphics::RGBA*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+            /// RGBAf view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not floating point. For integer images, use GetRGBAView() instead.
+            /// Does not support double data type.
+            GridView<Graphics::RGBAf> GetRGBAfView() {
+                if(cpp != 4)
+                    throw std::runtime_error("Image does not have 4 channels per pixel");
+
+                if constexpr(!std::is_same_v<T_, float>) {
+                    throw std::runtime_error("Image data type is not floating point");
+                }
+
+                return {reinterpret_cast<Graphics::RGBAf*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+
+            /// RGBAf view of the image. Throws if the image does not have 4 channels per pixel and
+            /// the data type is not floating point. For integer images, use GetRGBAView() instead.
+            /// Does not support double data type.
+            GridView<const Graphics::RGBAf> GetRGBAfView() const {
+                if(cpp != 4)
+                    throw std::runtime_error("Image does not have 4 channels per pixel");
+
+                if constexpr(!std::is_same_v<T_, float>) {
+                    throw std::runtime_error("Image data type is not floating point");
+                }
+
+                return {reinterpret_cast<Graphics::RGBAf*>(data), {size.Width, size.Height}, {1, size.Width}};
+            }
+
+            /// Returns an owning Grid copy of a single channel of the image.
+            Grid<T_> ToGrid(unsigned channel) const {
+                return GetGridView(channel).ToGrid();
+            }
+
+            /// Returns an owning Grid copy over all channels, treating each channel as a separate
+            /// element with width equal to `GetWidth() * GetChannelsPerPixel()`.
+            Grid<T_> ToGrid() const {
+                return GetGridView().ToGrid();
+            }
+
+            /// Converts this image into an owning Grid<Graphics::RGBA> without throwing.
+            /// Supports all ColorModes using the same channel conversion rules as GetRGBAAt().
+            Grid<Graphics::RGBA> ToRGBAGrid() const {
+                if(!data || size.Width <= 0 || size.Height <= 0) {
+                    const Geometry::Size outSize = (size.Width >= 0 && size.Height >= 0) ? size : Geometry::Size(0, 0);
+                    return Grid<Graphics::RGBA>(outSize, Graphics::RGBA(0));
+                }
+
+                Grid<Graphics::RGBA> result(size);
+                Graphics::RGBA *dst = result.GetData().data();
+                const int n = size.Area();
+
+                if constexpr (std::is_floating_point_v<T_>) {
+                    switch(mode) {
+                        case Graphics::ColorMode::Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(255, 255, 255, Byte(std::round(data[i] * T_(255))));
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale_Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                const Byte g = Byte(std::round(data[i * 2 + 0] * T_(255)));
+                                dst[i] = Graphics::RGBA(g, g, g, Byte(std::round(data[i * 2 + 1] * T_(255))));
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale:
+                            for(int i = 0; i < n; ++i) {
+                                const Byte g = Byte(std::round(data[i] * T_(255)));
+                                dst[i] = Graphics::RGBA(g, g, g, 255);
+                            }
+                            break;
+                        case Graphics::ColorMode::RGB:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(
+                                    Byte(std::round(data[i * 3 + 0] * T_(255))),
+                                    Byte(std::round(data[i * 3 + 1] * T_(255))),
+                                    Byte(std::round(data[i * 3 + 2] * T_(255))),
+                                    255
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::BGR:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(
+                                    Byte(std::round(data[i * 3 + 2] * T_(255))),
+                                    Byte(std::round(data[i * 3 + 1] * T_(255))),
+                                    Byte(std::round(data[i * 3 + 0] * T_(255))),
+                                    255
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::RGBA:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(
+                                    Byte(std::round(data[i * 4 + 0] * T_(255))),
+                                    Byte(std::round(data[i * 4 + 1] * T_(255))),
+                                    Byte(std::round(data[i * 4 + 2] * T_(255))),
+                                    Byte(std::round(data[i * 4 + 3] * T_(255)))
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::BGRA:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(
+                                    Byte(std::round(data[i * 4 + 2] * T_(255))),
+                                    Byte(std::round(data[i * 4 + 1] * T_(255))),
+                                    Byte(std::round(data[i * 4 + 0] * T_(255))),
+                                    Byte(std::round(data[i * 4 + 3] * T_(255)))
+                                );
+                            }
+                            break;
+                        default:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(0);
+                            }
+                            break;
+                    }
+                }
+                else {
+                    switch(mode) {
+                        case Graphics::ColorMode::Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(255, 255, 255, Byte(data[i]));
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale_Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                const Byte g = Byte(data[i * 2 + 0]);
+                                dst[i] = Graphics::RGBA(g, g, g, Byte(data[i * 2 + 1]));
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale:
+                            for(int i = 0; i < n; ++i) {
+                                const Byte g = Byte(data[i]);
+                                dst[i] = Graphics::RGBA(g, g, g, 255);
+                            }
+                            break;
+                        case Graphics::ColorMode::RGB:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(
+                                    Byte(data[i * 3 + 0]),
+                                    Byte(data[i * 3 + 1]),
+                                    Byte(data[i * 3 + 2]),
+                                    255
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::BGR:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(
+                                    Byte(data[i * 3 + 2]),
+                                    Byte(data[i * 3 + 1]),
+                                    Byte(data[i * 3 + 0]),
+                                    255
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::RGBA:
+                            if constexpr (sizeof(T_) == 1) {
+                                memcpy(dst, data, size_t(n) * 4);
+                            }
+                            else {
+                                for(int i = 0; i < n; ++i) {
+                                    dst[i] = Graphics::RGBA(
+                                        Byte(data[i * 4 + 0]),
+                                        Byte(data[i * 4 + 1]),
+                                        Byte(data[i * 4 + 2]),
+                                        Byte(data[i * 4 + 3])
+                                    );
+                                }
+                            }
+                            break;
+                        case Graphics::ColorMode::BGRA:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(
+                                    Byte(data[i * 4 + 2]),
+                                    Byte(data[i * 4 + 1]),
+                                    Byte(data[i * 4 + 0]),
+                                    Byte(data[i * 4 + 3])
+                                );
+                            }
+                            break;
+                        default:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBA(0);
+                            }
+                            break;
+                    }
+                }
+
+                return result;
+            }
+
+            /// Converts this image into an owning Grid<Graphics::RGBAf> without throwing.
+            /// Supports all ColorModes using the same channel conversion rules as GetRGBAAt().
+            Grid<Graphics::RGBAf> ToRGBAfGrid() const {
+                if(!data || size.Width <= 0 || size.Height <= 0) {
+                    const Geometry::Size outSize = (size.Width >= 0 && size.Height >= 0) ? size : Geometry::Size(0, 0);
+                    return Grid<Graphics::RGBAf>(outSize, Graphics::RGBAf(0.f, 0.f, 0.f, 0.f));
+                }
+
+                Grid<Graphics::RGBAf> result(size);
+                Graphics::RGBAf *dst = result.GetData().data();
+                const int n = size.Area();
+
+                if constexpr (std::is_floating_point_v<T_>) {
+                    switch(mode) {
+                        case Graphics::ColorMode::Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(1.f, 1.f, 1.f, float(data[i]));
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale_Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                const float g = float(data[i * 2 + 0]);
+                                dst[i] = Graphics::RGBAf(g, g, g, float(data[i * 2 + 1]));
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale:
+                            for(int i = 0; i < n; ++i) {
+                                const float g = float(data[i]);
+                                dst[i] = Graphics::RGBAf(g, g, g, 1.f);
+                            }
+                            break;
+                        case Graphics::ColorMode::RGB:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(
+                                    float(data[i * 3 + 0]),
+                                    float(data[i * 3 + 1]),
+                                    float(data[i * 3 + 2]),
+                                    1.f
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::BGR:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(
+                                    float(data[i * 3 + 2]),
+                                    float(data[i * 3 + 1]),
+                                    float(data[i * 3 + 0]),
+                                    1.f
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::RGBA:
+                            if constexpr (std::is_same_v<T_, float>) {
+                                memcpy(dst, data, size_t(n) * 4 * sizeof(float));
+                            }
+                            else {
+                                for(int i = 0; i < n; ++i) {
+                                    dst[i] = Graphics::RGBAf(
+                                        float(data[i * 4 + 0]),
+                                        float(data[i * 4 + 1]),
+                                        float(data[i * 4 + 2]),
+                                        float(data[i * 4 + 3])
+                                    );
+                                }
+                            }
+                            break;
+                        case Graphics::ColorMode::BGRA:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(
+                                    float(data[i * 4 + 2]),
+                                    float(data[i * 4 + 1]),
+                                    float(data[i * 4 + 0]),
+                                    float(data[i * 4 + 3])
+                                );
+                            }
+                            break;
+                        default:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(0.f, 0.f, 0.f, 0.f);
+                            }
+                            break;
+                    }
+                }
+                else {
+                    constexpr float inv = 1.f / 255.f;
+                    switch(mode) {
+                        case Graphics::ColorMode::Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(1.f, 1.f, 1.f, float(Byte(data[i])) * inv);
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale_Alpha:
+                            for(int i = 0; i < n; ++i) {
+                                const float g = float(Byte(data[i * 2 + 0])) * inv;
+                                dst[i] = Graphics::RGBAf(g, g, g, float(Byte(data[i * 2 + 1])) * inv);
+                            }
+                            break;
+                        case Graphics::ColorMode::Grayscale:
+                            for(int i = 0; i < n; ++i) {
+                                const float g = float(Byte(data[i])) * inv;
+                                dst[i] = Graphics::RGBAf(g, g, g, 1.f);
+                            }
+                            break;
+                        case Graphics::ColorMode::RGB:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(
+                                    float(Byte(data[i * 3 + 0])) * inv,
+                                    float(Byte(data[i * 3 + 1])) * inv,
+                                    float(Byte(data[i * 3 + 2])) * inv,
+                                    1.f
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::BGR:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(
+                                    float(Byte(data[i * 3 + 2])) * inv,
+                                    float(Byte(data[i * 3 + 1])) * inv,
+                                    float(Byte(data[i * 3 + 0])) * inv,
+                                    1.f
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::RGBA:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(
+                                    float(Byte(data[i * 4 + 0])) * inv,
+                                    float(Byte(data[i * 4 + 1])) * inv,
+                                    float(Byte(data[i * 4 + 2])) * inv,
+                                    float(Byte(data[i * 4 + 3])) * inv
+                                );
+                            }
+                            break;
+                        case Graphics::ColorMode::BGRA:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(
+                                    float(Byte(data[i * 4 + 2])) * inv,
+                                    float(Byte(data[i * 4 + 1])) * inv,
+                                    float(Byte(data[i * 4 + 0])) * inv,
+                                    float(Byte(data[i * 4 + 3])) * inv
+                                );
+                            }
+                            break;
+                        default:
+                            for(int i = 0; i < n; ++i) {
+                                dst[i] = Graphics::RGBAf(0.f, 0.f, 0.f, 0.f);
+                            }
+                            break;
+                    }
+                }
+
+                return result;
+            }
+
+
+    protected:
             /// Data that stores pixels of the image
             T_ *data = nullptr;
 

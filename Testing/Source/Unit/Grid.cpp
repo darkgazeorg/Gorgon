@@ -1,0 +1,3401 @@
+#define CATCH_CONFIG_MAIN
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <Gorgon/Containers/Grid.h>
+#include <Gorgon/Containers/Image.h>
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+using namespace Gorgon::Containers;
+using namespace Gorgon::Geometry;
+using namespace Gorgon::Graphics;
+
+using Points = Gorgon::Geometry::PointList<Point>;
+
+namespace {
+    // Disable expensive stack trace resolution while still throwing AssertationException in tests.
+    [[maybe_unused]] const bool disableAssertBacktrace = []() {
+        Gorgon::Utils::AssertBacktrace = false;
+        Gorgon::Utils::AssertOutput = false;
+        return true;
+    }();
+
+    int SumConstView(GridView<const int> view) {
+        int sum = 0;
+        for(int y = 0; y < view.GetHeight(); ++y) {
+            for(int x = 0; x < view.GetWidth(); ++x) {
+                sum += view(x, y);
+            }
+        }
+        return sum;
+    }
+
+    void FillView(GridView<int> view, int value) {
+        for(int y = 0; y < view.GetHeight(); ++y) {
+            for(int x = 0; x < view.GetWidth(); ++x) {
+                view(x, y) = value;
+            }
+        }
+    }
+}
+
+TEST_CASE("Grid construction and dimensions", "[Grid]") {
+    SECTION("Construct with width and height") {
+        Grid<int> g(4, 3);
+        REQUIRE(g.GetWidth() == 4);
+        REQUIRE(g.GetHeight() == 3);
+        REQUIRE(g.GetSize() == Size(4, 3));
+        REQUIRE(g.GetTotalSize() == 12);
+        REQUIRE(g.GetData().size() == 12);
+
+        for(int y = 0; y < 3; ++y) {
+            for(int x = 0; x < 4; ++x) {
+                REQUIRE(g(x, y) == 0);
+            }
+        }
+    }
+
+    SECTION("Construct with Size and default value") {
+        Grid<int> g(Size(5, 2), 42);
+        REQUIRE(g.GetWidth() == 5);
+        REQUIRE(g.GetHeight() == 2);
+        REQUIRE(g.GetTotalSize() == 10);
+
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 5; ++x) {
+                REQUIRE(g(x, y) == 42);
+            }
+        }
+    }
+
+    SECTION("Construct with non-trivial type") {
+        Grid<std::string> g(2, 2, "init");
+        REQUIRE(g.GetTotalSize() == 4);
+        REQUIRE(g(1, 1) == "init");
+        g(0, 1) = "updated";
+        REQUIRE(g(0, 1) == "updated");
+        REQUIRE(g.Get(-1, 0) == "");
+    }
+
+    SECTION("Construct with initializer list") {
+        Grid<int> g = {
+            {1, 2, 3}, 
+            {4, 5, 6}
+        };
+        REQUIRE(g.GetWidth() == 3);
+        REQUIRE(g.GetHeight() == 2);
+        REQUIRE(g.GetTotalSize() == 6);
+        REQUIRE(g(0, 0) == 1);
+        REQUIRE(g(2, 1) == 6);
+    }
+
+    SECTION("Edge sizes: 1x1 and 0x0") {
+        Grid<int> single(1, 1, 7);
+        REQUIRE(single.GetTotalSize() == 1);
+        REQUIRE(single(0, 0) == 7);
+        REQUIRE(single.Get(1, 0) == 0);
+
+        Grid<int> empty(0, 0);
+        REQUIRE(empty.GetWidth() == 0);
+        REQUIRE(empty.GetHeight() == 0);
+        REQUIRE(empty.GetTotalSize() == 0);
+        REQUIRE(empty.Get(0, 0) == 0);
+    }
+}
+
+TEST_CASE("Grid element access and bounds", "[Grid]") {
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("Row-major storage order via GetData") {
+        const auto &data = g.GetData();
+        REQUIRE(data[0] == 0);
+        REQUIRE(data[3] == 3);
+        REQUIRE(data[4] == 10);
+        REQUIRE(data[11] == 23);
+    }
+
+    SECTION("Point indexing and const access") {
+        const Grid<int> &cg = g;
+        REQUIRE(cg(2, 1) == 12);
+        REQUIRE(cg(Point(3, 2)) == 23);
+
+        g(Point(1, 2)) = 99;
+        REQUIRE(cg(1, 2) == 99);
+    }
+
+    SECTION("Safe Get returns default value when out of bounds") {
+        REQUIRE(g.Get(2, 1) == 12);
+        REQUIRE(g.Get(Point(3, 2)) == 23);
+
+        REQUIRE(g.Get(-1, 0) == 0);
+        REQUIRE(g.Get(0, -1) == 0);
+        REQUIRE(g.Get(4, 0) == 0);
+        REQUIRE(g.Get(0, 3) == 0);
+        REQUIRE(g.Get(Point(-2, 5)) == 0);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds operator()") {
+        REQUIRE_THROWS_AS(g(-1, 0), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g(0, -1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g(4, 0), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g(0, 3), Gorgon::Utils::AssertationException);
+
+        const Grid<int> &cg = g;
+        REQUIRE_THROWS_AS(cg(4, 2), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("GridView access, conversions, and custom strides", "[Grid][GridView]") {
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 4 + x + 1; // 1..12, sum = 78
+        }
+    }
+
+    SECTION("Mutable view reflects and writes through to Grid") {
+        GridView<int> view = g; // implicit conversion
+        REQUIRE(view.GetSize() == Size(4, 3));
+        REQUIRE(view.GetWidth() == 4);
+        REQUIRE(view.GetHeight() == 3);
+        REQUIRE(view.GetTotalSize() == 12);
+        REQUIRE(view(2, 1) == g(2, 1));
+        REQUIRE(view(Point(3, 2)) == g(3, 2));
+
+        view(2, 1) = 100;
+        REQUIRE(g(2, 1) == 100);
+
+        FillView(g, 5); // implicit Grid -> GridView<int>
+        for(int v : g.GetData()) {
+            REQUIRE(v == 5);
+        }
+    }
+
+    SECTION("Const view and GridView<T> to GridView<const T> conversion") {
+        GridView<int> view = g.GetView();
+        REQUIRE(SumConstView(view) == 78);
+
+        const Grid<int> &cg = g;
+        GridView<const int> cview = cg.GetView();
+        REQUIRE(SumConstView(cview) == 78);
+        REQUIRE(cview.Get(0, 0) == 1);
+        REQUIRE(cview.Get(-1, 0) == 0);
+        REQUIRE(cview.Get(4, 0) == 0);
+    }
+
+    SECTION("Custom strided GridView (transposed and interleaved)") {
+        // Transposed view of 4x3 grid -> 3x4 view with stride {4, 1}
+        GridView<int> transposed(g.GetData().data(), Size(3, 4), Size(4, 1));
+        REQUIRE(transposed.GetWidth() == 3);
+        REQUIRE(transposed.GetHeight() == 4);
+        for(int y = 0; y < 4; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                REQUIRE(transposed(x, y) == g(y, x));
+            }
+        }
+
+        // Interleaved raw buffer (2 channels per cell, 3x2 grid)
+        std::vector<int> buf = {
+            10, 100,  20, 200,  30, 300,
+            40, 400,  50, 500,  60, 600
+        };
+        GridView<int> ch0(buf.data(), Size(3, 2), Size(2, 6));
+        GridView<int> ch1(buf.data() + 1, Size(3, 2), Size(2, 6));
+
+        REQUIRE(ch0(0, 0) == 10);
+        REQUIRE(ch0(2, 1) == 60);
+        REQUIRE(ch1(1, 0) == 200);
+        REQUIRE(ch1(2, 1) == 600);
+
+        ch1(1, 1) = 999;
+        REQUIRE(buf[9] == 999);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds GridView::operator()") {
+        auto view = g.GetView();
+        REQUIRE_THROWS_AS(view(-1, 0), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view(4, 0), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view(0, 3), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("Grid slicing", "[Grid][GridView]") {
+    Grid<int> g(5, 4);
+    for(int y = 0; y < 4; ++y) {
+        for(int x = 0; x < 5; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("Mutable slice maps coordinates and mutates parent") {
+        auto slice = g.Slice(1, 1, 3, 2);
+        REQUIRE(slice.GetSize() == Size(3, 2));
+        REQUIRE(slice.GetTotalSize() == 6);
+
+        REQUIRE(slice(0, 0) == 11);
+        REQUIRE(slice(2, 0) == 13);
+        REQUIRE(slice(0, 1) == 21);
+        REQUIRE(slice(2, 1) == 23);
+
+        // Out-of-bounds relative to slice dimensions
+        REQUIRE(slice.Get(-1, 0) == 0);
+        REQUIRE(slice.Get(3, 0) == 0);
+        REQUIRE(slice.Get(0, 2) == 0);
+
+        FillView(slice, -1);
+
+        // Inside slice updated
+        for(int y = 1; y <= 2; ++y) {
+            for(int x = 1; x <= 3; ++x) {
+                REQUIRE(g(x, y) == -1);
+            }
+        }
+        // Outside slice untouched
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(4, 1) == 14);
+        REQUIRE(g(1, 3) == 31);
+    }
+
+    SECTION("Const slice via Rectangle") {
+        const Grid<int> &cg = g;
+        auto cslice = cg.Slice(Rectangle(2, 1, 2, 3));
+        REQUIRE(cslice.GetSize() == Size(2, 3));
+        REQUIRE(cslice(0, 0) == 12);
+        REQUIRE(cslice(1, 2) == 33);
+        // 12 + 13 + 22 + 23 + 32 + 33 = 135
+        REQUIRE(SumConstView(cslice) == 135);
+    }
+}
+
+TEST_CASE("Containers::Image GridView interop", "[Grid][GridView][Image]") {
+    SECTION("Single-channel and all-channel views on RGBA Image") {
+        Image img(Size(3, 2), ColorMode::RGBA);
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                img(x, y, 0) = static_cast<Gorgon::Byte>(10 + y * 3 + x);
+                img(x, y, 1) = static_cast<Gorgon::Byte>(50 + y * 3 + x);
+                img(x, y, 2) = static_cast<Gorgon::Byte>(100 + y * 3 + x);
+                img(x, y, 3) = 255;
+            }
+        }
+
+        auto rView = img.GetGridView(0);
+        auto bView = img.GetGridView(2);
+        REQUIRE(rView.GetSize() == Size(3, 2));
+        REQUIRE(rView(2, 1) == 15);
+        REQUIRE(bView(1, 0) == 101);
+
+        rView(1, 1) = 77;
+        REQUIRE(img(1, 1, 0) == 77);
+        REQUIRE(img(1, 1, 1) == 54); // other channels untouched
+
+        const Image &cimg = img;
+        auto crView = cimg.GetGridView(0);
+        REQUIRE(crView(1, 1) == 77);
+
+        auto allView = img.GetGridView();
+        REQUIRE(allView.GetWidth() == 3 * 4);
+        REQUIRE(allView.GetHeight() == 2);
+        REQUIRE(allView(0, 0) == 10);
+        REQUIRE(allView(1, 0) == 50);
+        REQUIRE(allView(2, 0) == 100);
+        REQUIRE(allView(3, 0) == 255);
+        REQUIRE(allView(4, 1) == 77); // x=1, y=1, ch=0
+
+        auto callView = cimg.GetGridView();
+        REQUIRE(callView.GetWidth() == 3 * 4);
+        REQUIRE(callView.GetHeight() == 2);
+        REQUIRE(callView(4, 1) == 77);
+        REQUIRE(callView(7, 1) == 255); // x=1, y=1, ch=3
+    }
+
+    SECTION("GetRGBAView on RGBA Image") {
+        Image img(Size(2, 2), ColorMode::RGBA);
+        auto rgba = img.GetRGBAView();
+        REQUIRE(rgba.GetSize() == Size(2, 2));
+
+        rgba(1, 0) = RGBA(12, 34, 56, 78);
+        REQUIRE(img(1, 0, 0) == 12);
+        REQUIRE(img(1, 0, 1) == 34);
+        REQUIRE(img(1, 0, 2) == 56);
+        REQUIRE(img(1, 0, 3) == 78);
+
+        const Image &cimg = img;
+        auto crgba = cimg.GetRGBAView();
+        REQUIRE(crgba(1, 0) == RGBA(12, 34, 56, 78));
+
+        Image rgbImg(Size(2, 2), ColorMode::RGB);
+        REQUIRE_THROWS_AS(rgbImg.GetRGBAView(), std::runtime_error);
+        REQUIRE_THROWS_AS(img.GetRGBAfView(), std::runtime_error);
+    }
+
+    SECTION("GetRGBAfView on float RGBA basic_Image") {
+        basic_Image<float> fimg(Size(2, 2), ColorMode::RGBA);
+        auto rgbaf = fimg.GetRGBAfView();
+        REQUIRE(rgbaf.GetSize() == Size(2, 2));
+
+        rgbaf(0, 1) = RGBAf(0.25f, 0.5f, 0.75f, 1.0f);
+        REQUIRE(fimg(0, 1, 0) == 0.25f);
+        REQUIRE(fimg(0, 1, 1) == 0.5f);
+        REQUIRE(fimg(0, 1, 2) == 0.75f);
+        REQUIRE(fimg(0, 1, 3) == 1.0f);
+
+        const basic_Image<float> &cfimg = fimg;
+        auto crgbaf = cfimg.GetRGBAfView();
+        REQUIRE(crgbaf(0, 1) == RGBAf(0.25f, 0.5f, 0.75f, 1.0f));
+
+        REQUIRE_THROWS_AS(fimg.GetRGBAView(), std::runtime_error);
+
+        basic_Image<float> frgb(Size(2, 2), ColorMode::RGB);
+        REQUIRE_THROWS_AS(frgb.GetRGBAfView(), std::runtime_error);
+    }
+}
+
+TEST_CASE("GridIterator random access", "[Grid][GridIterator]") {
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<int>>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<int>>::value_type, int>);
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<const int>>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<GridIterator<const int>>::value_type, int>);
+
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 4 + x; // 0..11
+        }
+    }
+
+    auto makeBegin = [](Grid<int> &grid) {
+        return GridIterator<int>(grid.GetData().data(), grid.GetSize(), {1, grid.GetWidth()}, {0, 0});
+    };
+    auto makeEnd = [](Grid<int> &grid) {
+        int endY = grid.GetWidth() == 0 ? 0 : grid.GetHeight();
+        return GridIterator<int>(grid.GetData().data(), grid.GetSize(), {1, grid.GetWidth()}, {0, endY});
+    };
+
+    SECTION("Forward and backward traversal") {
+        auto it = makeBegin(g);
+        auto end = makeEnd(g);
+
+        for(int expected = 0; expected < 12; ++expected) {
+            REQUIRE(it != end);
+            REQUIRE(*it == expected);
+            REQUIRE(it.GetX() == expected % 4);
+            REQUIRE(it.GetY() == expected / 4);
+            REQUIRE(it.GetPosition() == Point(expected % 4, expected / 4));
+            if(expected % 2 == 0) {
+                ++it;
+            }
+            else {
+                auto prev = it++;
+                REQUIRE(*prev == expected);
+            }
+        }
+        REQUIRE(it == end);
+
+        for(int expected = 11; expected >= 0; --expected) {
+            if(expected % 2 == 0) {
+                --it;
+            }
+            else {
+                auto prev = it--;
+                REQUIRE((prev == end || *prev == expected + 1));
+            }
+            REQUIRE(*it == expected);
+            REQUIRE(it.GetPosition() == Point(expected % 4, expected / 4));
+        }
+        REQUIRE(it == makeBegin(g));
+    }
+
+    SECTION("Random access arithmetic and indexing") {
+        auto begin = makeBegin(g);
+        auto end = makeEnd(g);
+
+        REQUIRE(end - begin == 12);
+        REQUIRE(begin - end == -12);
+
+        auto it = begin;
+        it += 6; // (2, 1)
+        REQUIRE(*it == 6);
+        REQUIRE(it.GetPosition() == Point(2, 1));
+
+        it -= 3; // (3, 0)
+        REQUIRE(*it == 3);
+        REQUIRE(it.GetPosition() == Point(3, 0));
+
+        REQUIRE(*(it + 5) == 8);
+        REQUIRE(*(5 + it) == 8);
+        REQUIRE(*(it - 2) == 1);
+        REQUIRE(it[0] == 3);
+        REQUIRE(it[4] == 7);
+        REQUIRE(it[-3] == 0);
+
+        it[4] = 77;
+        REQUIRE(g(3, 1) == 77);
+    }
+
+    SECTION("Comparisons and mutable-to-const conversion") {
+        auto begin = makeBegin(g);
+        auto mid = begin + 5;
+        auto end = makeEnd(g);
+
+        REQUIRE(begin < mid);
+        REQUIRE(mid < end);
+        REQUIRE(begin <= begin);
+        REQUIRE(begin <= mid);
+        REQUIRE(end > mid);
+        REQUIRE(mid > begin);
+        REQUIRE(end >= end);
+        REQUIRE(mid >= begin);
+        REQUIRE(begin == begin);
+        REQUIRE(begin != mid);
+
+        GridIterator<const int> cbegin = begin;
+        GridIterator<const int> cend = end;
+        REQUIRE(cend - cbegin == 12);
+        REQUIRE(cbegin[7] == 7);
+    }
+
+    SECTION("Arrow operator on non-trivial type") {
+        Grid<std::string> sg(2, 2, "hello");
+        GridIterator<std::string> it(sg.GetData().data(), sg.GetSize(), {1, sg.GetWidth()}, {0, 0});
+        REQUIRE(it->size() == 5);
+        it[3] = "world!";
+        REQUIRE((it + 3)->size() == 6);
+    }
+
+    SECTION("STL algorithms on strided slice") {
+        Grid<int> s(5, 4);
+        int val = 100;
+        for(int y = 0; y < 4; ++y) {
+            for(int x = 0; x < 5; ++x) {
+                s(x, y) = val--;
+            }
+        }
+
+        // 3x2 sub-region starting at (1, 1), stride {1, 5}
+        int *slicePtr = s.GetData().data() + 1 + 1 * 5;
+        Size sliceSize(3, 2);
+        Size sliceStride(1, 5);
+        GridIterator<int> sbegin(slicePtr, sliceSize, sliceStride, {0, 0});
+        GridIterator<int> send(slicePtr, sliceSize, sliceStride, {0, 2});
+
+        REQUIRE(std::distance(sbegin, send) == 6);
+
+        // Save outside cells
+        const int orig00 = s(0, 0);
+        const int orig41 = s(4, 1);
+        const int orig13 = s(1, 3);
+
+        std::sort(sbegin, send);
+        REQUIRE(std::is_sorted(sbegin, send));
+        REQUIRE(s(1, 1) < s(2, 1));
+        REQUIRE(s(3, 1) < s(1, 2));
+
+        std::reverse(sbegin, send);
+        REQUIRE(std::is_sorted(sbegin, send, std::greater<int>{}));
+
+        // Outside cells untouched
+        REQUIRE(s(0, 0) == orig00);
+        REQUIRE(s(4, 1) == orig41);
+        REQUIRE(s(1, 3) == orig13);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds dereference") {
+        auto end = makeEnd(g);
+        REQUIRE_THROWS_AS(*end, Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(end.operator->(), Gorgon::Utils::AssertationException);
+
+        auto beforeBegin = makeBegin(g) - 1;
+        REQUIRE_THROWS_AS(*beforeBegin, Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("GridView slicing, GetRow, and GetColumn", "[Grid][GridView]") {
+    Grid<int> g(5, 4);
+    for(int y = 0; y < 4; ++y) {
+        for(int x = 0; x < 5; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("Sub-slicing a slice and a strided view") {
+        auto outer = g.Slice(1, 1, 4, 3);
+        auto inner = outer.Slice(1, 1, 2, 2);
+        REQUIRE(inner.GetSize() == Size(2, 2));
+        REQUIRE(inner(0, 0) == 22);
+        REQUIRE(inner(1, 0) == 23);
+        REQUIRE(inner(0, 1) == 32);
+        REQUIRE(inner(1, 1) == 33);
+
+        inner(1, 0) = 999;
+        REQUIRE(g(3, 2) == 999);
+
+        const GridView<int> &couter = outer;
+        auto cinner = couter.Slice(Rectangle(0, 0, 2, 2));
+        REQUIRE(cinner.GetSize() == Size(2, 2));
+        REQUIRE(cinner(0, 0) == 11);
+        REQUIRE(cinner(1, 1) == 22);
+
+        // Transposed strided view: 4x5 view where (x, y) maps to g(y, x)
+        GridView<int> transposed(g.GetData().data(), Size(4, 5), Size(5, 1));
+        auto tslice = transposed.Slice(1, 2, 2, 2);
+        REQUIRE(tslice.GetSize() == Size(2, 2));
+        REQUIRE(tslice(0, 0) == g(2, 1));
+        REQUIRE(tslice(1, 0) == g(2, 2));
+        REQUIRE(tslice(0, 1) == g(3, 1));
+        REQUIRE(tslice(1, 1) == g(3, 2));
+    }
+
+    SECTION("GetRow and GetColumn on mutable and const GridView") {
+        auto view = g.GetView();
+        auto row = view.GetRow(2);
+        REQUIRE(row.GetSize() == Size(5, 1));
+        int expectedX = 0;
+        for(int &val : row) {
+            REQUIRE(val == 20 + expectedX);
+            val += 100;
+            ++expectedX;
+        }
+        REQUIRE(expectedX == 5);
+        REQUIRE(g(3, 2) == 123);
+
+        auto col = view.GetColumn(3);
+        REQUIRE(col.GetSize() == Size(1, 4));
+        int expectedY = 0;
+        for(int &val : col) {
+            int expected = (expectedY == 2 ? 123 : expectedY * 10 + 3);
+            REQUIRE(val == expected);
+            val = -expectedY - 1;
+            ++expectedY;
+        }
+        REQUIRE(expectedY == 4);
+        REQUIRE(g(3, 0) == -1);
+        REQUIRE(g(3, 3) == -4);
+
+        const GridView<int> &cview = view;
+        auto crow = cview.GetRow(1);
+        REQUIRE(crow.GetSize() == Size(5, 1));
+        REQUIRE(crow(0, 0) == 10);
+        REQUIRE(crow(3, 0) == -2);
+
+        auto ccol = cview.GetColumn(1);
+        REQUIRE(ccol.GetSize() == Size(1, 4));
+        REQUIRE(ccol(0, 0) == 1);
+        REQUIRE(ccol(0, 2) == 121);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds Slice, GetRow, and GetColumn") {
+        auto view = g.GetView();
+        REQUIRE_THROWS_AS(view.Slice(-1, 0, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.Slice(0, 0, 6, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.Slice(3, 0, 3, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetRow(-1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetRow(4), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetColumn(-1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(view.GetColumn(5), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("Grid row and column random access iteration", "[Grid][GridView][RowIterator][ColumnIterator]") {
+    using RowIt      = GridView<int>::RowIterator;
+    using ConstRowIt = GridView<const int>::RowIterator;
+    using ColIt      = GridView<int>::ColumnIterator;
+    using ConstColIt = GridView<const int>::ColumnIterator;
+
+    static_assert(std::is_same_v<std::iterator_traits<RowIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<RowIt>::value_type, GridView<int>>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstRowIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstRowIt>::value_type, GridView<const int>>);
+
+    static_assert(std::is_same_v<std::iterator_traits<ColIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ColIt>::value_type, GridView<int>>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstColIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstColIt>::value_type, GridView<const int>>);
+
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("RowIterator random access operations and const conversion") {
+        auto rows = g.Rows();
+        REQUIRE(rows.GetCount() == 3);
+        REQUIRE(rows[1](2, 0) == 12);
+
+        auto it = rows.begin();
+        auto end = rows.end();
+        REQUIRE(end - it == 3);
+        REQUIRE(it - end == -3);
+        REQUIRE(it.GetRow() == 0);
+        REQUIRE(it->GetWidth() == 4);
+        REQUIRE(it->GetHeight() == 1);
+
+        REQUIRE(it[2](3, 0) == 23);
+        REQUIRE((*(it + 1))(1, 0) == 11);
+        REQUIRE((*(2 + it))(0, 0) == 20);
+
+        auto prev = it++;
+        REQUIRE(prev.GetRow() == 0);
+        REQUIRE(it.GetRow() == 1);
+        it += 1;
+        REQUIRE(it.GetRow() == 2);
+        auto prev2 = it--;
+        REQUIRE(prev2.GetRow() == 2);
+        REQUIRE(it.GetRow() == 1);
+        it -= 1;
+        REQUIRE(it == rows.begin());
+
+        auto mid = it + 1;
+        REQUIRE(it < mid);
+        REQUIRE(it <= it);
+        REQUIRE(end > mid);
+        REQUIRE(end >= end);
+        REQUIRE(it != mid);
+        REQUIRE((end - 1).GetRow() == 2);
+
+        ConstRowIt cit = it;
+        ConstRowIt cend = end;
+        REQUIRE(cend - cit == 3);
+        REQUIRE(cit[1](2, 0) == 12);
+
+        std::reverse_iterator<RowIt> rbegin(end);
+        std::reverse_iterator<RowIt> rend(rows.begin());
+        std::vector<int> firstCol;
+        for(auto rit = rbegin; rit != rend; ++rit) {
+            firstCol.push_back((*rit)(0, 0));
+        }
+        REQUIRE(firstCol == std::vector<int>{20, 10, 0});
+    }
+
+    SECTION("ColumnIterator random access operations and const conversion") {
+        auto cols = g.Columns();
+        REQUIRE(cols.GetCount() == 4);
+        REQUIRE(cols[2](0, 1) == 12);
+
+        auto it = cols.begin();
+        auto end = cols.end();
+        REQUIRE(end - it == 4);
+        REQUIRE(it - end == -4);
+        REQUIRE(it.GetColumn() == 0);
+        REQUIRE(it->GetWidth() == 1);
+        REQUIRE(it->GetHeight() == 3);
+
+        REQUIRE(it[3](0, 2) == 23);
+        REQUIRE((*(it + 2))(0, 1) == 12);
+        REQUIRE((*(3 + it))(0, 0) == 3);
+
+        auto prev = it++;
+        REQUIRE(prev.GetColumn() == 0);
+        REQUIRE(it.GetColumn() == 1);
+        it += 2;
+        REQUIRE(it.GetColumn() == 3);
+        auto prev2 = it--;
+        REQUIRE(prev2.GetColumn() == 3);
+        REQUIRE(it.GetColumn() == 2);
+        it -= 2;
+        REQUIRE(it == cols.begin());
+
+        auto mid = it + 2;
+        REQUIRE(it < mid);
+        REQUIRE(it <= it);
+        REQUIRE(end > mid);
+        REQUIRE(end >= end);
+        REQUIRE(it != mid);
+        REQUIRE((end - 1).GetColumn() == 3);
+
+        ConstColIt cit = it;
+        ConstColIt cend = end;
+        REQUIRE(cend - cit == 4);
+        REQUIRE(cit[2](0, 2) == 22);
+
+        std::reverse_iterator<ColIt> rbegin(end);
+        std::reverse_iterator<ColIt> rend(cols.begin());
+        std::vector<int> firstRow;
+        for(auto rit = rbegin; rit != rend; ++rit) {
+            firstRow.push_back((*rit)(0, 0));
+        }
+        REQUIRE(firstRow == std::vector<int>{3, 2, 1, 0});
+    }
+
+    SECTION("Range-for over Grid, const Grid, Grid::Slice, and Image channel") {
+        // Mutable Grid::Rows()
+        int r = 0;
+        for(auto row : g.Rows()) {
+            REQUIRE(row.GetSize() == Size(4, 1));
+            for(int x = 0; x < row.GetWidth(); ++x) {
+                row(x, 0) += 100;
+            }
+            ++r;
+        }
+        REQUIRE(r == 3);
+        REQUIRE(g(2, 1) == 112);
+
+        // Const Grid::Rows()
+        const Grid<int> &cg = g;
+        int sum = 0;
+        for(auto row : cg.Rows()) {
+            for(int val : row) {
+                sum += val;
+            }
+        }
+        // Original sum: (0+1+2+3)+(10+11+12+13)+(20+21+22+23) = 138; + 12*100 = 1338
+        REQUIRE(sum == 1338);
+
+        // Mutable Grid::Columns()
+        int c = 0;
+        for(auto col : g.Columns()) {
+            REQUIRE(col.GetSize() == Size(1, 3));
+            col(0, 0) -= 100;
+            ++c;
+        }
+        REQUIRE(c == 4);
+        REQUIRE(g(3, 0) == 3);
+        REQUIRE(g(3, 1) == 113);
+
+        // Const Grid::Columns()
+        int csum = 0;
+        for(auto col : cg.Columns()) {
+            for(int val : col) {
+                csum += val;
+            }
+        }
+        REQUIRE(csum == 938);
+
+        // Chained temporary slice: Grid::Slice(...).Rows()
+        std::vector<int> sliceVals;
+        for(auto row : g.Slice(1, 1, 2, 2).Rows()) {
+            for(int val : row) {
+                sliceVals.push_back(val);
+            }
+        }
+        REQUIRE(sliceVals == std::vector<int>{111, 112, 121, 122});
+
+        // Image channel GridView::Columns()
+        Image img(Size(3, 2), ColorMode::RGBA);
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                img(x, y, 1) = static_cast<Gorgon::Byte>(y * 10 + x);
+            }
+        }
+        std::vector<int> greenCols;
+        for(auto col : img.GetGridView(1).Columns()) {
+            for(auto val : col) {
+                greenCols.push_back(val);
+            }
+        }
+        REQUIRE(greenCols == std::vector<int>{0, 10, 1, 11, 2, 12});
+    }
+
+    SECTION("Edge cases: 0x0, 0x3, and 3x0") {
+        Grid<int> empty00(0, 0);
+        int count = 0;
+        for(auto row : empty00.Rows()) { (void)row; ++count; }
+        for(auto col : empty00.Columns()) { (void)col; ++count; }
+        REQUIRE(count == 0);
+
+        Grid<int> zeroW(0, 3);
+        int rowCount = 0;
+        int colCount = 0;
+        for(auto row : zeroW.Rows()) {
+            REQUIRE(row.GetSize() == Size(0, 1));
+            ++rowCount;
+        }
+        for(auto col : zeroW.Columns()) { (void)col; ++colCount; }
+        REQUIRE(rowCount == 3);
+        REQUIRE(colCount == 0);
+
+        Grid<int> zeroH(3, 0);
+        rowCount = 0;
+        colCount = 0;
+        for(auto row : zeroH.Rows()) { (void)row; ++rowCount; }
+        for(auto col : zeroH.Columns()) {
+            REQUIRE(col.GetSize() == Size(1, 0));
+            ++colCount;
+        }
+        REQUIRE(rowCount == 0);
+        REQUIRE(colCount == 3);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds RowIterator/ColumnIterator dereference") {
+        REQUIRE_THROWS_AS(*g.Rows().end(), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(*g.Columns().end(), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("Grid move semantics, Duplicate, const conversion, and Slice asserts", "[Grid]") {
+    static_assert(!std::is_copy_constructible_v<Grid<int>>);
+    static_assert(!std::is_copy_assignable_v<Grid<int>>);
+    static_assert(std::is_move_constructible_v<Grid<int>>);
+    static_assert(std::is_move_assignable_v<Grid<int>>);
+
+    SECTION("Move constructor and move assignment") {
+        Grid<int> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        const int *origPtr = src.GetData().data();
+
+        Grid<int> moved(std::move(src));
+        REQUIRE(moved.GetSize() == Size(3, 2));
+        REQUIRE(moved.GetData().data() == origPtr);
+        REQUIRE(moved(2, 1) == 6);
+        REQUIRE(src.GetSize() == Size(0, 0));
+        REQUIRE(src.GetTotalSize() == 0);
+
+        Grid<int> target(1, 1, 99);
+        target = std::move(moved);
+        REQUIRE(target.GetSize() == Size(3, 2));
+        REQUIRE(target.GetData().data() == origPtr);
+        REQUIRE(target(0, 0) == 1);
+        REQUIRE(target(2, 1) == 6);
+        REQUIRE(moved.GetSize() == Size(0, 0));
+        REQUIRE(moved.GetTotalSize() == 0);
+    }
+
+    SECTION("Duplicate creates independent deep copy") {
+        Grid<std::string> orig(2, 2, "a");
+        orig(1, 0) = "b";
+        orig(0, 1) = "c";
+        orig(1, 1) = "d";
+
+        Grid<std::string> copy = orig.Duplicate();
+        REQUIRE(copy.GetSize() == orig.GetSize());
+        REQUIRE(copy.GetData().data() != orig.GetData().data());
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 2; ++x) {
+                REQUIRE(copy(x, y) == orig(x, y));
+            }
+        }
+
+        copy(1, 1) = "modified";
+        REQUIRE(orig(1, 1) == "d");
+        REQUIRE(copy(1, 1) == "modified");
+
+        Grid<int> empty(0, 0);
+        Grid<int> emptyCopy = empty.Duplicate();
+        REQUIRE(emptyCopy.GetSize() == Size(0, 0));
+        REQUIRE(emptyCopy.GetTotalSize() == 0);
+    }
+
+    SECTION("Implicit const Grid to GridView<const T> conversion") {
+        const Grid<int> cg = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        REQUIRE(SumConstView(cg) == 21);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on out-of-bounds Grid::Slice") {
+        Grid<int> g(4, 3);
+        const Grid<int> &cg = g;
+        REQUIRE_THROWS_AS(g.Slice(-1, 0, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Slice(0, -1, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Slice(3, 0, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Slice(0, 2, 2, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(cg.Slice(0, 0, 5, 1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(cg.Slice(Rectangle(0, 0, -1, 1)), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("GridView::ToGrid and Image::ToGrid conversions", "[Grid][GridView][Image]") {
+    SECTION("GridView::ToGrid on contiguous, const, slice, transposed, and empty views") {
+        Grid<int> g(4, 3);
+        for(int y = 0; y < 3; ++y) {
+            for(int x = 0; x < 4; ++x) {
+                g(x, y) = y * 10 + x;
+            }
+        }
+
+        // Contiguous mutable view
+        Grid<int> fromView = g.GetView().ToGrid();
+        REQUIRE(fromView.GetSize() == Size(4, 3));
+        REQUIRE(fromView.GetData().data() != g.GetData().data());
+        for(int y = 0; y < 3; ++y) {
+            for(int x = 0; x < 4; ++x) {
+                REQUIRE(fromView(x, y) == g(x, y));
+            }
+        }
+        fromView(1, 1) = -99;
+        REQUIRE(g(1, 1) == 11);
+
+        // Const view
+        const Grid<int> &cg = g;
+        Grid<int> fromConst = cg.GetView().ToGrid();
+        REQUIRE(fromConst.GetSize() == Size(4, 3));
+        REQUIRE(fromConst(3, 2) == 23);
+
+        // Sub-slice
+        Grid<int> fromSlice = g.Slice(1, 1, 2, 2).ToGrid();
+        REQUIRE(fromSlice.GetSize() == Size(2, 2));
+        REQUIRE(fromSlice(0, 0) == 11);
+        REQUIRE(fromSlice(1, 0) == 12);
+        REQUIRE(fromSlice(0, 1) == 21);
+        REQUIRE(fromSlice(1, 1) == 22);
+
+        // Transposed strided view
+        GridView<int> transposed(g.GetData().data(), Size(3, 4), Size(4, 1));
+        Grid<int> fromTransposed = transposed.ToGrid();
+        REQUIRE(fromTransposed.GetSize() == Size(3, 4));
+        for(int y = 0; y < 4; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                REQUIRE(fromTransposed(x, y) == g(y, x));
+            }
+        }
+
+        // Empty 0x0 view
+        GridView<int> emptyView;
+        Grid<int> fromEmpty = emptyView.ToGrid();
+        REQUIRE(fromEmpty.GetSize() == Size(0, 0));
+        REQUIRE(fromEmpty.GetTotalSize() == 0);
+    }
+
+    SECTION("Image::ToGrid(channel) and Image::ToGrid()") {
+        Image img(Size(3, 2), ColorMode::RGB);
+        for(int y = 0; y < 2; ++y) {
+            for(int x = 0; x < 3; ++x) {
+                img(x, y, 0) = static_cast<Gorgon::Byte>(1 + y * 3 + x);
+                img(x, y, 1) = static_cast<Gorgon::Byte>(11 + y * 3 + x);
+                img(x, y, 2) = static_cast<Gorgon::Byte>(21 + y * 3 + x);
+            }
+        }
+
+        Grid<Gorgon::Byte> gCh = img.ToGrid(1);
+        REQUIRE(gCh.GetSize() == Size(3, 2));
+        REQUIRE(gCh(2, 1) == 16);
+
+        Grid<Gorgon::Byte> gAll = img.ToGrid();
+        REQUIRE(gAll.GetSize() == Size(9, 2));
+        REQUIRE(gAll(0, 0) == 1);
+        REQUIRE(gAll(1, 0) == 11);
+        REQUIRE(gAll(2, 0) == 21);
+        REQUIRE(gAll(3, 1) == 5);
+        REQUIRE(gAll(4, 1) == 15);
+        REQUIRE(gAll(8, 1) == 26);
+
+        // Independent copy
+        gCh(0, 0) = 250;
+        REQUIRE(img(0, 0, 1) == 11);
+    }
+
+    SECTION("Image::ToRGBAGrid and ToRGBAfGrid across all ColorModes (Byte)") {
+        const ColorMode modes[] = {
+            ColorMode::RGBA,
+            ColorMode::BGRA,
+            ColorMode::RGB,
+            ColorMode::BGR,
+            ColorMode::Grayscale,
+            ColorMode::Grayscale_Alpha,
+            ColorMode::Alpha
+        };
+
+        for(ColorMode mode : modes) {
+            Image img(Size(3, 2), mode);
+            const unsigned cpp = img.GetChannelsPerPixel();
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    for(unsigned c = 0; c < cpp; ++c) {
+                        img(x, y, c) = static_cast<Gorgon::Byte>((y * 3 + x) * 29 + c * 47 + 7);
+                    }
+                }
+            }
+
+            Grid<RGBA> rgba = img.ToRGBAGrid();
+            REQUIRE(rgba.GetSize() == Size(3, 2));
+
+            Grid<RGBAf> rgbaf = img.ToRGBAfGrid();
+            REQUIRE(rgbaf.GetSize() == Size(3, 2));
+
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    const RGBA expected = img.GetRGBAAt(x, y);
+                    REQUIRE(rgba(x, y) == expected);
+
+                    const RGBAf actualF = rgbaf(x, y);
+                    REQUIRE(std::fabs(actualF.R - expected.R / 255.f) < 1e-6f);
+                    REQUIRE(std::fabs(actualF.G - expected.G / 255.f) < 1e-6f);
+                    REQUIRE(std::fabs(actualF.B - expected.B / 255.f) < 1e-6f);
+                    REQUIRE(std::fabs(actualF.A - expected.A / 255.f) < 1e-6f);
+                }
+            }
+        }
+    }
+
+    SECTION("basic_Image<float>::ToRGBAGrid and ToRGBAfGrid across all ColorModes") {
+        const ColorMode modes[] = {
+            ColorMode::RGBA,
+            ColorMode::BGRA,
+            ColorMode::RGB,
+            ColorMode::BGR,
+            ColorMode::Grayscale,
+            ColorMode::Grayscale_Alpha,
+            ColorMode::Alpha
+        };
+
+        for(ColorMode mode : modes) {
+            basic_Image<float> fimg(Size(3, 2), mode);
+            const unsigned cpp = fimg.GetChannelsPerPixel();
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    for(unsigned c = 0; c < cpp; ++c) {
+                        fimg(x, y, c) = float((y * 3 + x) * 3 + c + 1) / 24.f;
+                    }
+                }
+            }
+
+            Grid<RGBA> rgba = fimg.ToRGBAGrid();
+            REQUIRE(rgba.GetSize() == Size(3, 2));
+
+            Grid<RGBAf> rgbaf = fimg.ToRGBAfGrid();
+            REQUIRE(rgbaf.GetSize() == Size(3, 2));
+
+            for(int y = 0; y < 2; ++y) {
+                for(int x = 0; x < 3; ++x) {
+                    const RGBA expected = fimg.GetRGBAAt(x, y);
+                    REQUIRE(rgba(x, y) == expected);
+
+                    const RGBAf actualF = rgbaf(x, y);
+                    REQUIRE(std::fabs(actualF.R - expected.R / 255.f) < 0.01f);
+                    REQUIRE(std::fabs(actualF.G - expected.G / 255.f) < 0.01f);
+                    REQUIRE(std::fabs(actualF.B - expected.B / 255.f) < 0.01f);
+                    REQUIRE(std::fabs(actualF.A - expected.A / 255.f) < 0.01f);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Grid Recreate, Resize, and ResizeCanvas", "[Grid]") {
+    SECTION("Recreate discards old contents, handles aliasing, and 0x0") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        g.Recreate(Size(2, 4), 9);
+        REQUIRE(g.GetSize() == Size(2, 4));
+        REQUIRE(g.GetTotalSize() == 8);
+        for(int v : g.GetData()) {
+            REQUIRE(v == 9);
+        }
+
+        // Self-aliasing reference into existing storage
+        g(1, 1) = 77;
+        g.Recreate(3, 3, g(1, 1));
+        REQUIRE(g.GetSize() == Size(3, 3));
+        for(int v : g.GetData()) {
+            REQUIRE(v == 77);
+        }
+
+        // Default fill value
+        g.Recreate(2, 2);
+        for(int v : g.GetData()) {
+            REQUIRE(v == 0);
+        }
+
+        // 0x0 edge case
+        g.Recreate(0, 0, 5);
+        REQUIRE(g.GetSize() == Size(0, 0));
+        REQUIRE(g.GetTotalSize() == 0);
+    }
+
+    SECTION("Resize preserves top-left contents across grow, shrink, fast path, and no-op") {
+        Grid<std::string> g = {
+            {"a", "b", "c"},
+            {"d", "e", "f"}
+        };
+
+        // No-op same size
+        const auto *origPtr = g.GetData().data();
+        g.Resize(3, 2, "x");
+        REQUIRE(g.GetData().data() == origPtr);
+        REQUIRE(g(2, 1) == "f");
+
+        // Same-width height grow fast path
+        g.Resize(Size(3, 4), "fill");
+        REQUIRE(g.GetSize() == Size(3, 4));
+        REQUIRE(g(0, 0) == "a");
+        REQUIRE(g(2, 1) == "f");
+        REQUIRE(g(0, 2) == "fill");
+        REQUIRE(g(2, 3) == "fill");
+
+        // Same-width height shrink fast path
+        g.Resize(3, 2, "unused");
+        REQUIRE(g.GetSize() == Size(3, 2));
+        REQUIRE(g(0, 0) == "a");
+        REQUIRE(g(2, 1) == "f");
+
+        // General grow (both width and height)
+        g.Resize(5, 3, "new");
+        REQUIRE(g.GetSize() == Size(5, 3));
+        REQUIRE(g(2, 1) == "f");
+        REQUIRE(g(3, 0) == "new");
+        REQUIRE(g(4, 2) == "new");
+        REQUIRE(g(0, 2) == "new");
+
+        // General shrink
+        g.Resize(Size(2, 1));
+        REQUIRE(g.GetSize() == Size(2, 1));
+        REQUIRE(g(0, 0) == "a");
+        REQUIRE(g(1, 0) == "b");
+
+        // To 0x0 and back
+        g.Resize(0, 0, "gone");
+        REQUIRE(g.GetSize() == Size(0, 0));
+        REQUIRE(g.GetTotalSize() == 0);
+
+        g.Resize(2, 2, "reborn");
+        REQUIRE(g.GetSize() == Size(2, 2));
+        for(const auto &s : g.GetData()) {
+            REQUIRE(s == "reborn");
+        }
+    }
+
+    SECTION("ResizeCanvas with Placement overloads (expand and crop)") {
+        // Expand centered: 2x2 -> 4x4 places old grid at (1, 1)
+        Grid<int> g = {
+            {1, 2},
+            {3, 4}
+        };
+        g.ResizeCanvas(Size(4, 4), Placement::MiddleCenter, -1);
+        REQUIRE(g.GetSize() == Size(4, 4));
+        REQUIRE(g(0, 0) == -1);
+        REQUIRE(g(1, 1) == 1);
+        REQUIRE(g(2, 1) == 2);
+        REQUIRE(g(1, 2) == 3);
+        REQUIRE(g(2, 2) == 4);
+        REQUIRE(g(3, 3) == -1);
+
+        // Crop BottomRight: 4x4 -> 2x2 keeps bottom-right corner
+        Grid<int> c = {
+            {0, 1, 2, 3},
+            {4, 5, 6, 7},
+            {8, 9, 10, 11},
+            {12, 13, 14, 15}
+        };
+        c.ResizeCanvas(2, 2, Placement::BottomRight);
+        REQUIRE(c.GetSize() == Size(2, 2));
+        REQUIRE(c(0, 0) == 10);
+        REQUIRE(c(1, 0) == 11);
+        REQUIRE(c(0, 1) == 14);
+        REQUIRE(c(1, 1) == 15);
+
+        // Expand TopRight: 2x2 -> 3x3 places old grid at (1, 0)
+        Grid<int> tr = {
+            {1, 2},
+            {3, 4}
+        };
+        tr.ResizeCanvas(3, 3, Placement::TopRight, 9);
+        REQUIRE(tr(0, 0) == 9);
+        REQUIRE(tr(1, 0) == 1);
+        REQUIRE(tr(2, 0) == 2);
+        REQUIRE(tr(1, 1) == 3);
+        REQUIRE(tr(2, 1) == 4);
+        REQUIRE(tr(2, 2) == 9);
+
+        // Expand BottomLeft: 2x2 -> 3x3 places old grid at (0, 1)
+        Grid<int> bl = {
+            {1, 2},
+            {3, 4}
+        };
+        bl.ResizeCanvas(Size(3, 3), Placement::BottomLeft, 8);
+        REQUIRE(bl(0, 0) == 8);
+        REQUIRE(bl(0, 1) == 1);
+        REQUIRE(bl(1, 1) == 2);
+        REQUIRE(bl(0, 2) == 3);
+        REQUIRE(bl(1, 2) == 4);
+        REQUIRE(bl(2, 2) == 8);
+
+        // Expand TopLeft: 2x2 -> 3x3 keeps old grid at (0, 0)
+        Grid<int> tl = {
+            {1, 2},
+            {3, 4}
+        };
+        tl.ResizeCanvas(3, 3, Placement::TopLeft, 7);
+        REQUIRE(tl(0, 0) == 1);
+        REQUIRE(tl(1, 1) == 4);
+        REQUIRE(tl(2, 2) == 7);
+    }
+
+    SECTION("ResizeCanvas with Point and (x, y) offsets (positive, negative, mixed, non-overlapping)") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        // Mixed offset via Size + Point: (-1, 1) into 4x4
+        g.ResizeCanvas(Size(4, 4), Point(-1, 1), 0);
+        REQUIRE(g.GetSize() == Size(4, 4));
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(0, 1) == 2);
+        REQUIRE(g(1, 1) == 3);
+        REQUIRE(g(2, 1) == 0);
+        REQUIRE(g(0, 2) == 5);
+        REQUIRE(g(1, 2) == 6);
+        REQUIRE(g(0, 3) == 0);
+
+        // Positive offset via (w, h, x, y, fill)
+        Grid<int> p = {
+            {10, 20},
+            {30, 40}
+        };
+        p.ResizeCanvas(4, 4, 2, 1, -5);
+        REQUIRE(p(0, 0) == -5);
+        REQUIRE(p(2, 1) == 10);
+        REQUIRE(p(3, 1) == 20);
+        REQUIRE(p(2, 2) == 30);
+        REQUIRE(p(3, 2) == 40);
+        REQUIRE(p(3, 3) == -5);
+
+        // Negative offset via (w, h, Point, fill)
+        p.ResizeCanvas(2, 2, Point(-2, -1), 99);
+        REQUIRE(p(0, 0) == 10);
+        REQUIRE(p(1, 0) == 20);
+        REQUIRE(p(0, 1) == 30);
+        REQUIRE(p(1, 1) == 40);
+
+        // Non-overlapping offset via Size + (x, y, fill)
+        p.ResizeCanvas(Size(2, 2), 5, 5, 42);
+        for(int v : p.GetData()) {
+            REQUIRE(v == 42);
+        }
+    }
+
+    SECTION("Disambiguation for Grid<Point>, Grid<Placement>, and 2-field aggregate Tile") {
+        // Grid<Point>
+        Grid<Point> pg(2, 2, Point(1, 1));
+        pg.Resize(3, 3, Point(9, 9));
+        REQUIRE(pg(0, 0) == Point(1, 1));
+        REQUIRE(pg(2, 2) == Point(9, 9));
+        pg.ResizeCanvas(4, 4, Point(1, 0), Point(7, 7));
+        REQUIRE(pg(0, 0) == Point(7, 7));
+        REQUIRE(pg(1, 0) == Point(1, 1));
+
+        // Grid<Placement>
+        Grid<Placement> plg(1, 1, Placement::TopLeft);
+        plg.Resize(2, 2, Placement::BottomRight);
+        REQUIRE(plg(0, 0) == Placement::TopLeft);
+        REQUIRE(plg(1, 1) == Placement::BottomRight);
+        plg.ResizeCanvas(Size(4, 4), Placement::MiddleCenter, Placement::TopCenter);
+        REQUIRE(plg(0, 0) == Placement::TopCenter);
+        REQUIRE(plg(1, 1) == Placement::TopLeft);
+
+        // 2-int aggregate struct with brace-init
+        struct Tile {
+            int id = 0;
+            int variant = 0;
+            bool operator==(const Tile &o) const { return id == o.id && variant == o.variant; }
+        };
+        Grid<Tile> tg(2, 2, {1, 2});
+        tg.Resize(3, 3, {3, 4});
+        REQUIRE(tg(0, 0) == Tile{1, 2});
+        REQUIRE(tg(2, 2) == Tile{3, 4});
+        tg.Resize({4, 4}, {5, 6});
+        REQUIRE(tg(0, 0) == Tile{1, 2});
+        REQUIRE(tg(3, 3) == Tile{5, 6});
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on negative dimensions") {
+        Grid<int> g(2, 2);
+        REQUIRE_THROWS_AS(g.Recreate(-1, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Recreate(2, -1), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.Resize(-1, 2), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(g.ResizeCanvas(2, -1, 0, 0), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+TEST_CASE("Grid core fixes, Assign, Fill, CopyFrom, and equality", "[Grid][GridView]") {
+    SECTION("Default constructor initializes size to 0x0") {
+        Grid<int> g;
+        REQUIRE(g.GetWidth() == 0);
+        REQUIRE(g.GetHeight() == 0);
+        REQUIRE(g.GetSize() == Size(0, 0));
+        REQUIRE(g.GetTotalSize() == 0);
+        REQUIRE(g.begin() == g.end());
+    }
+
+    SECTION("Mismatched initializer_list rows throw invalid_argument") {
+        REQUIRE_THROWS_AS((Grid<int>{{1, 2}, {3}}), std::invalid_argument);
+    }
+
+    SECTION("Swap and free swap on Grid and GridView") {
+        Grid<int> a = {{1, 2}, {3, 4}};
+        Grid<int> b = {{9, 8, 7}};
+
+        using std::swap;
+        swap(a, b);
+        REQUIRE(a.GetSize() == Size(3, 1));
+        REQUIRE(a(2, 0) == 7);
+        REQUIRE(b.GetSize() == Size(2, 2));
+        REQUIRE(b(1, 1) == 4);
+
+        auto va = a.GetView();
+        auto vb = b.GetView();
+        swap(va, vb);
+        REQUIRE(va.GetSize() == Size(2, 2));
+        REQUIRE(vb.GetSize() == Size(3, 1));
+    }
+
+    SECTION("IsInside, custom Get defaultValue, and element range-for") {
+        Grid<int> g = {{10, 20}, {30, 40}};
+        REQUIRE(g.IsInside(0, 0));
+        REQUIRE(g.IsInside(Point(1, 1)));
+        REQUIRE_FALSE(g.IsInside(-1, 0));
+        REQUIRE_FALSE(g.IsInside(2, 1));
+        REQUIRE(g.Get(5, 5, -7) == -7);
+        REQUIRE(g.Get(Point(0, -1), -9) == -9);
+
+        auto v = g.GetView();
+        REQUIRE(v.Get(1, 0, -1) == 20);
+        REQUIRE(v.Get(2, 0, -3) == -3);
+        REQUIRE(v.Get(Point(-1, 0), -4) == -4);
+
+        int sum = 0;
+        for(int &val : g) {
+            sum += val;
+        }
+        REQUIRE(sum == 100);
+    }
+
+    SECTION("Assign from vector and GridView") {
+        Grid<int> g;
+        std::vector<int> vec = {1, 2, 3, 4, 5, 6};
+        const int *ptr = vec.data();
+        g.Assign(std::move(vec), 3, 2);
+        REQUIRE(g.GetSize() == Size(3, 2));
+        REQUIRE(g.GetData().data() == ptr);
+        REQUIRE(g(2, 1) == 6);
+
+        REQUIRE_THROWS_AS(g.Assign({1, 2, 3}, Size(2, 2)), std::invalid_argument);
+
+        Grid<int> fromSlice;
+        fromSlice.Assign(g.Slice(1, 0, 2, 2));
+        REQUIRE(fromSlice.GetSize() == Size(2, 2));
+        REQUIRE(fromSlice(0, 0) == 2);
+        REQUIRE(fromSlice(1, 1) == 6);
+
+        GridView<int> emptyView;
+        fromSlice.Assign(emptyView);
+        REQUIRE(fromSlice.GetSize() == Size(0, 0));
+    }
+
+    SECTION("Fill on Grid, slice, and Image channel") {
+        Grid<int> g(4, 3, 0);
+        g.Fill(5);
+        for(int v : g.GetData()) {
+            REQUIRE(v == 5);
+        }
+
+        g.Slice(1, 1, 2, 1).Fill(9);
+        REQUIRE(g(0, 1) == 5);
+        REQUIRE(g(1, 1) == 9);
+        REQUIRE(g(2, 1) == 9);
+        REQUIRE(g(3, 1) == 5);
+
+        Image img(Size(2, 2), ColorMode::RGBA);
+        img.GetGridView(3).Fill(200);
+        REQUIRE(img(0, 0, 3) == 200);
+        REQUIRE(img(1, 1, 3) == 200);
+    }
+
+    SECTION("CopyFrom with clipping and overlapping self-copy") {
+        Grid<int> dst(4, 3, 0);
+        Grid<int> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        // Clipped top-left offset (-1, -1)
+        dst.CopyFrom(src, -1, -1);
+        REQUIRE(dst(0, 0) == 5);
+        REQUIRE(dst(1, 0) == 6);
+        REQUIRE(dst(2, 0) == 0);
+        REQUIRE(dst(0, 1) == 0);
+
+        // Clipped bottom-right offset (2, 2)
+        dst.CopyFrom(src, Point(2, 2));
+        REQUIRE(dst(2, 2) == 1);
+        REQUIRE(dst(3, 2) == 2);
+
+        // Overlapping self-copy forward (shift right-down by 1, 1)
+        Grid<int> self = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        self.CopyFrom(self.Slice(0, 0, 2, 2), 1, 1);
+        REQUIRE(self(1, 1) == 1);
+        REQUIRE(self(2, 1) == 2);
+        REQUIRE(self(1, 2) == 4);
+        REQUIRE(self(2, 2) == 5);
+        REQUIRE(self(0, 0) == 1);
+    }
+
+    SECTION("Equality and inequality operators") {
+        Grid<int> a = {{1, 2}, {3, 4}};
+        Grid<int> b = {{1, 2}, {3, 4}};
+        Grid<int> c = {{1, 2}, {3, 5}};
+        Grid<int> d = {{1, 3}, {2, 4}};
+
+        REQUIRE(a == b);
+        REQUIRE_FALSE(a != b);
+        REQUIRE(a != c);
+        REQUIRE(a == a.GetView());
+        REQUIRE(a.GetView() == b.GetView());
+        REQUIRE(a.GetView() != c.GetView());
+
+        // Compare contiguous view with transposed strided view
+        GridView<int> transposed(d.GetData().data(), Size(2, 2), Size(2, 1));
+        REQUIRE(a == transposed);
+        REQUIRE(a == transposed.operator GridView<const int>());
+    }
+}
+
+TEST_CASE("Grid geometric transformations", "[Grid][GridView]") {
+    SECTION("FlipHorizontal, FlipVertical, Rotate180 on Grid and slice") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        g.FlipHorizontal();
+        REQUIRE(g == Grid<int>{{3, 2, 1}, {6, 5, 4}});
+
+        g.FlipVertical();
+        REQUIRE(g == Grid<int>{{6, 5, 4}, {3, 2, 1}});
+
+        g.Rotate180();
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}});
+
+        // Odd-sized 3x3 slice inside 4x4
+        Grid<int> big = {
+            {0,  1,  2,  3},
+            {4,  5,  6,  7},
+            {8,  9, 10, 11},
+            {12, 13, 14, 15}
+        };
+        auto slice = big.Slice(1, 1, 3, 3);
+        slice.Rotate180();
+        REQUIRE(big(1, 1) == 15);
+        REQUIRE(big(2, 2) == 10);
+        REQUIRE(big(3, 3) == 5);
+        REQUIRE(big(0, 0) == 0);
+        REQUIRE(big(0, 3) == 12);
+
+        slice.FlipHorizontal();
+        REQUIRE(big(1, 1) == 13);
+        REQUIRE(big(3, 1) == 15);
+
+        slice.FlipVertical();
+        REQUIRE(big(1, 1) == 5);
+        REQUIRE(big(3, 1) == 7);
+    }
+
+    SECTION("Transpose and TransposedView on square, non-square, and std::string") {
+        Grid<int> sq = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        auto tv = sq.GetView().TransposedView();
+        REQUIRE(tv == Grid<int>{{1, 4, 7}, {2, 5, 8}, {3, 6, 9}});
+
+        sq.Transpose();
+        REQUIRE(sq == Grid<int>{{1, 4, 7}, {2, 5, 8}, {3, 6, 9}});
+        sq.Transpose();
+        REQUIRE(sq == Grid<int>{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}});
+
+        Grid<std::string> rect = {
+            {"a", "b", "c"},
+            {"d", "e", "f"}
+        };
+        rect.Transpose();
+        REQUIRE(rect.GetSize() == Size(2, 3));
+        REQUIRE(rect(0, 0) == "a");
+        REQUIRE(rect(1, 0) == "d");
+        REQUIRE(rect(0, 2) == "c");
+        REQUIRE(rect(1, 2) == "f");
+    }
+
+    SECTION("Rotate90 and Rotate270 identities on square and non-square grids") {
+        Grid<int> rect = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> orig = rect.Duplicate();
+
+        rect.Rotate90();
+        REQUIRE(rect.GetSize() == Size(2, 3));
+        REQUIRE(rect == Grid<int>{{4, 1}, {5, 2}, {6, 3}});
+
+        rect.Rotate270();
+        REQUIRE(rect == orig);
+
+        rect.Rotate270();
+        REQUIRE(rect == Grid<int>{{3, 6}, {2, 5}, {1, 4}});
+        rect.Rotate90();
+        REQUIRE(rect == orig);
+
+        // 4x Rotate90 == identity on odd square (3x3)
+        Grid<int> sq = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        Grid<int> sqOrig = sq.Duplicate();
+        sq.Rotate90();
+        REQUIRE(sq == Grid<int>{{7, 4, 1}, {8, 5, 2}, {9, 6, 3}});
+        sq.Rotate90();
+        sq.Rotate90();
+        sq.Rotate90();
+        REQUIRE(sq == sqOrig);
+
+        sq.Rotate270();
+        REQUIRE(sq == Grid<int>{{3, 6, 9}, {2, 5, 8}, {1, 4, 7}});
+
+        // 1x1 and 0x0 edge cases
+        Grid<int> one(1, 1, 42);
+        one.Rotate90();
+        one.Rotate270();
+        one.Transpose();
+        one.Rotate180();
+        REQUIRE(one(0, 0) == 42);
+
+        Grid<int> empty(0, 3);
+        empty.Transpose();
+        REQUIRE(empty.GetSize() == Size(3, 0));
+        empty.Rotate90();
+        REQUIRE(empty.GetSize() == Size(0, 3));
+    }
+}
+
+TEST_CASE("GridSelection view, set operations, conversion, and Neighbors", "[Grid][GridView][GridSelection]") {
+    using SelIt = GridSelection<int>::Iterator;
+    using ConstSelIt = GridSelection<const int>::ConstIterator;
+    static_assert(std::is_same_v<std::iterator_traits<SelIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ConstSelIt>::iterator_category, std::random_access_iterator_tag>);
+
+    Grid<int> g(4, 3);
+    for(int y = 0; y < 3; ++y) {
+        for(int x = 0; x < 4; ++x) {
+            g(x, y) = y * 10 + x;
+        }
+    }
+
+    SECTION("Construction, random-access iteration, std::sort, Fill, Contains") {
+        GridSelection<int> sel(g.GetView(), {{3, 2}, {0, 0}, {2, 1}});
+        REQUIRE(sel.GetSize() == 3);
+        REQUIRE(sel.GetCount() == 3);
+        REQUIRE(sel.GetTotalSize() == 3);
+        REQUIRE_FALSE(sel.IsEmpty());
+        REQUIRE(sel.GetGridSize() == Size(4, 3));
+        REQUIRE(sel.Contains(2, 1));
+        REQUIRE_FALSE(sel.Contains(1, 1));
+        REQUIRE(sel.GetPoint(0) == Point(3, 2));
+        REQUIRE(sel[0] == 23);
+        REQUIRE(sel[1] == 0);
+        REQUIRE(sel[2] == 12);
+
+        // Random-access sort only reorders values at the selected coordinates
+        std::sort(sel.begin(), sel.end());
+        REQUIRE(g(3, 2) == 0);
+        REQUIRE(g(0, 0) == 12);
+        REQUIRE(g(2, 1) == 23);
+        REQUIRE(g(1, 1) == 11); // unselected untouched
+
+        // Iterator position helpers and mutable->const conversion
+        auto it = sel.begin() + 1;
+        REQUIRE(it.GetPosition() == Point(0, 0));
+        REQUIRE(it.GetX() == 0);
+        REQUIRE(it.GetY() == 0);
+        ConstSelIt cit = it;
+        REQUIRE(*cit == 12);
+
+        // Fill selected cells only
+        sel.Fill(99);
+        REQUIRE(g(3, 2) == 99);
+        REQUIRE(g(0, 0) == 99);
+        REQUIRE(g(2, 1) == 99);
+        REQUIRE(g(1, 0) == 1);
+    }
+
+    SECTION("GridView to GridSelection conversion and ToSelection on slice and Image channel") {
+        GridSelection<int> all = g.GetView(); // implicit conversion
+        REQUIRE(all.GetSize() == 12);
+        REQUIRE(all[0] == 0);
+        REQUIRE(all[11] == 23);
+
+        auto sliceSel = g.Slice(1, 1, 2, 2).ToSelection();
+        REQUIRE(sliceSel.GetSize() == 4);
+        sliceSel.Fill(-1);
+        REQUIRE(g(1, 1) == -1);
+        REQUIRE(g(2, 2) == -1);
+        REQUIRE(g(0, 0) == 0);
+
+        Image img(Size(3, 2), ColorMode::RGBA);
+        img.Clear();
+        img.GetGridView(2).ToSelection().Fill(123);
+        REQUIRE(img(0, 0, 2) == 123);
+        REQUIRE(img(2, 1, 2) == 123);
+        REQUIRE(img(0, 0, 0) == 0);
+    }
+
+    SECTION("Union, Intersect, and Difference (small and large > 32 points)") {
+        GridSelection<int> a(g.GetView(), {{0, 0}, {1, 0}, {2, 0}, {1, 0}}); // includes dup
+        GridSelection<const int> b(g.GetView(), {{1, 0}, {3, 0}, {2, 0}});
+
+        auto u = a | b;
+        static_assert(std::is_same_v<decltype(u), GridSelection<const int>>);
+        REQUIRE(u.GetPoints() == Points{{0, 0}, {1, 0}, {2, 0}, {3, 0}});
+
+        auto inter = a & b;
+        static_assert(std::is_same_v<decltype(inter), GridSelection<const int>>);
+        REQUIRE(inter.GetPoints() == Points{{1, 0}, {2, 0}});
+
+        auto diff = a - b;
+        static_assert(std::is_same_v<decltype(diff), GridSelection<int>>);
+        REQUIRE(diff.GetPoints() == Points{{0, 0}});
+
+        // PointList copy construction, copy assignment, Duplicate, and non-member Translate with clipping
+        GridSelection<int> copiedCtor(a);
+        GridSelection<int> copiedAssign;
+        copiedAssign = a;
+        REQUIRE(copiedCtor.GetPoints().Points == a.GetPoints().Points);
+        REQUIRE(copiedAssign.GetPoints().Points == a.GetPoints().Points);
+        Translate(copiedCtor, 1, 0);
+        REQUIRE(copiedCtor.GetPoints().Points != a.GetPoints().Points);
+
+        auto copy = a.Duplicate();
+        REQUIRE(copy.GetPoints().Points == a.GetPoints().Points);
+        Translate(copy, 2, 1);
+        // (0,0)->(2,1), (1,0)->(3,1), (2,0)->(4,1 out of bounds), (1,0)->(3,1)
+        REQUIRE(copy.GetPoints() == Points{{2, 1}, {3, 1}, {3, 1}});
+        Translate(copy, Point(-3, 0));
+        // Only (3,1)->(0,1) remains inside [0,4) x [0,3)
+        REQUIRE(copy.GetPoints() == Points{{0, 1}, {0, 1}});
+
+        // Large selections (> 32 points)
+        Grid<int> big(10, 10, 0);
+        std::vector<Point> ptsA, ptsB;
+        for(int i = 0; i < 60; ++i) {
+            ptsA.push_back({i % 10, i / 10});
+        }
+        for(int i = 40; i < 90; ++i) {
+            ptsB.push_back({i % 10, i / 10});
+        }
+        GridSelection<int> la(big.GetView(), std::move(ptsA));
+        GridSelection<int> lb(big.GetView(), std::move(ptsB));
+        REQUIRE(Union(la, lb).GetSize() == 90);
+        REQUIRE(Intersect(la, lb).GetSize() == 20);
+        REQUIRE(Difference(la, lb).GetSize() == 40);
+    }
+
+    SECTION("GridView Translate, Intersect, Difference, and Union") {
+        Grid<int> mat(6, 5);
+        for(int y = 0; y < 5; ++y) {
+            for(int x = 0; x < 6; ++x) {
+                mat(x, y) = y * 10 + x;
+            }
+        }
+
+        // Translate
+        auto s1 = mat.Slice(1, 1, 3, 2); // (1,1)..(3,2)
+        auto s1Moved = Translate(s1, 1, 1); // (2,2)..(4,3)
+        REQUIRE(s1Moved.GetSize() == Size(3, 2));
+        REQUIRE(s1Moved(0, 0) == mat(2, 2));
+        REQUIRE(s1Moved(2, 1) == mat(4, 3));
+        auto s1Back = Translate(s1Moved, Point(-1, -1));
+        REQUIRE(s1Back.GetData() == s1.GetData());
+
+        // Intersect overlapping (mutable + mutable, mutable + const, symmetric)
+        auto s2 = mat.Slice(2, 2, 3, 2); // (2,2)..(4,3)
+        auto hit = Intersect(s1, s2);
+        REQUIRE(hit.GetSize() == Size(2, 1));
+        REQUIRE(hit(0, 0) == mat(2, 2));
+        REQUIRE(hit(1, 0) == mat(3, 2));
+
+        auto hitSym = Intersect(s2, static_cast<GridView<const int>>(s1));
+        static_assert(std::is_same_v<decltype(hitSym), GridView<const int>>);
+        REQUIRE(hitSym.GetSize() == Size(2, 1));
+        REQUIRE(hitSym(0, 0) == mat(2, 2));
+
+        // Intersect disjoint -> empty GridView
+        auto sDisjoint = mat.Slice(4, 3, 2, 2);
+        auto noHit = Intersect(mat.Slice(0, 0, 2, 2), sDisjoint);
+        REQUIRE(noHit.GetTotalSize() == 0);
+
+        // Intersect on transposed views
+        auto t1 = mat.TransposedView().Slice(1, 1, 2, 3);
+        auto t2 = mat.TransposedView().Slice(2, 2, 2, 3);
+        auto tHit = Intersect(t1, t2);
+        REQUIRE(tHit.GetSize() == Size(1, 2));
+        REQUIRE(tHit(0, 0) == mat.TransposedView()(2, 2));
+        REQUIRE(tHit(0, 1) == mat.TransposedView()(2, 3));
+
+        // Intersect on different image channels -> empty (non-overlapping stride lattice)
+        Image img(Size(4, 4), ColorMode::RGBA);
+        REQUIRE(Intersect(img.GetGridView(0), img.GetGridView(1)).GetTotalSize() == 0);
+
+        // Difference (partial overlap, full containment, disjoint)
+        auto diff = Difference(s1, s2);
+        REQUIRE(diff.GetSize() == 4); // 6 - 2
+        int diffSum = 0;
+        for(int v : diff) {
+            diffSum += v;
+        }
+        REQUIRE(diffSum == mat(1, 1) + mat(2, 1) + mat(3, 1) + mat(1, 2));
+        REQUIRE(Difference(s1, mat.GetView()).IsEmpty());
+        REQUIRE(Difference(mat.Slice(0, 0, 2, 2), sDisjoint).GetSize() == 4);
+
+        // Union (overlapping positive offset, negative offset, disjoint, empty, mutable+const)
+        auto uPos = Union(s1, s2);
+        REQUIRE(uPos.GetSize() == 10); // 6 + 6 - 2
+        auto uNeg = Union(s2, static_cast<GridView<const int>>(s1));
+        static_assert(std::is_same_v<decltype(uNeg), GridSelection<const int>>);
+        REQUIRE(uNeg.GetSize() == 10);
+
+        int uPosSum = 0, uNegSum = 0;
+        for(int v : uPos) uPosSum += v;
+        for(int v : uNeg) uNegSum += v;
+        REQUIRE(uPosSum == uNegSum);
+
+        // Disjoint union preserves both regions' exact cells
+        auto dA = mat.Slice(0, 0, 2, 2);
+        auto dB = mat.Slice(4, 3, 2, 2);
+        auto uDisj = Union(dA, dB);
+        REQUIRE(uDisj.GetSize() == 8);
+        int expectedDisj = 0;
+        for(int v : dA) expectedDisj += v;
+        for(int v : dB) expectedDisj += v;
+        int actualDisj = 0;
+        for(int v : uDisj) actualDisj += v;
+        REQUIRE(actualDisj == expectedDisj);
+
+        // Empty union
+        auto uEmpty = Union(GridView<int>{}, dA);
+        REQUIRE(uEmpty.GetSize() == 4);
+
+        // GridView::IsCompatible checks
+        REQUIRE(s1.IsCompatible(s2));
+        REQUIRE(s1.IsCompatible(static_cast<GridView<const int>>(s2)));
+        REQUIRE(t1.IsCompatible(t2));
+        REQUIRE_FALSE(s1.IsCompatible(t1)); // normal vs transposed (different stride)
+        Grid<int> otherSameSize(6, 5);
+        REQUIRE_FALSE(mat.GetView().IsCompatible(otherSameSize.GetView())); // different buffer, same size/stride
+        Grid<int> otherWidth(4, 4);
+        REQUIRE_FALSE(s1.IsCompatible(otherWidth.GetView())); // different grid width/stride
+        Grid<float> floatGrid(6, 5);
+        REQUIRE_FALSE(s1.IsCompatible(floatGrid.GetView())); // different element type
+        REQUIRE(img.GetGridView(0).Slice(0, 0, 2, 2).IsCompatible(img.GetGridView(0).Slice(1, 1, 2, 2)));
+        REQUIRE_FALSE(img.GetGridView(0).IsCompatible(img.GetGridView(1))); // different RGBA channel
+        REQUIRE_FALSE(s1.IsCompatible(GridView<int>{})); // null view
+        REQUIRE_FALSE(GridView<int>{}.IsCompatible(s1));
+
+        // Origin & Bounds propagation across Slice, GetRow, GetColumn, Rows, Columns, TransposedView, Intersect
+        REQUIRE(mat.GetView().GetOrigin() == Point(0, 0));
+        REQUIRE(mat.GetView().GetBounds() == Bounds(0, 0, 6, 5));
+        REQUIRE(s1.GetOrigin() == Point(1, 1));
+        REQUIRE(s1.GetBounds() == Bounds(1, 1, 4, 3));
+        REQUIRE(s1.Slice(1, 1, 2, 1).GetOrigin() == Point(2, 2));
+        REQUIRE(s1.GetRow(1).GetOrigin() == Point(1, 2));
+        REQUIRE(s1.GetColumn(2).GetOrigin() == Point(3, 1));
+        REQUIRE(s1.Rows()[1].GetOrigin() == Point(1, 2));
+        REQUIRE(s1.Columns()[2].GetOrigin() == Point(3, 1));
+        REQUIRE(s1.TransposedView().GetOrigin() == Point(1, 1));
+        REQUIRE(hit.GetOrigin() == Point(2, 2));
+        REQUIRE(hit.GetBounds() == Bounds(2, 2, 4, 3));
+        REQUIRE(mat.GetColumn(4).TransposedView().GetOrigin() == Point(0, 4));
+
+        // Disjoint Union across wrapped coordinates (no wrap-around ambiguity with origin metadata)
+        Grid<int> wide(10, 3);
+        for(int y = 0; y < 3; ++y) {
+            for(int x = 0; x < 10; ++x) {
+                wide(x, y) = y * 10 + x;
+            }
+        }
+        auto wA = wide.Slice(8, 0, 2, 2);
+        auto wB = wide.Slice(1, 1, 2, 2);
+        auto wU = Union(wA, wB);
+        REQUIRE(wU.GetSize() == 8);
+        int wExpected = 0, wActual = 0;
+        for(int v : wA) wExpected += v;
+        for(int v : wB) wExpected += v;
+        for(int v : wU) wActual += v;
+        REQUIRE(wActual == wExpected);
+
+        // Clamped Translate with parent Grid and Size (sliding-window scan)
+        auto win = mat.Slice(0, 0, 2, 2);
+        const size_t initial = win.GetTotalSize();
+        int fullSteps = 0;
+        for(auto cur = win; cur.GetTotalSize() == initial; cur = Translate(cur, 1, 0, mat)) {
+            ++fullSteps;
+        }
+        REQUIRE(fullSteps == 5); // x = 0, 1, 2, 3, 4
+
+        int anySteps = 0;
+        for(auto cur = win; cur.GetTotalSize() > 0; cur = Translate(cur, Point(1, 0), mat.GetSize())) {
+            ++anySteps;
+        }
+        REQUIRE(anySteps == 6); // x = 0..4 full (2x2), x = 5 clipped (1x2)
+
+        auto negClip = Translate(win, -1, -1, mat);
+        REQUIRE(negClip.GetOrigin() == Point(0, 0));
+        REQUIRE(negClip.GetSize() == Size(1, 1));
+        REQUIRE(negClip(0, 0) == mat(0, 0));
+
+        auto outClip = Translate(win, 10, 10, mat);
+        REQUIRE(outClip.GetTotalSize() == 0);
+    }
+
+    SECTION("Neighbors (4-way and 8-way) at center, edge, corner, 1x1, and out-of-bounds") {
+        auto n4 = g.Neighbors(1, 1, Connectivity::Four);
+        REQUIRE(n4.GetPoints() == Points{{1, 0}, {0, 1}, {2, 1}, {1, 2}});
+
+        auto n8 = g.Neighbors(Point(1, 1), Connectivity::Eight);
+        REQUIRE(n8.GetPoints() == Points{
+            {0, 0}, {1, 0}, {2, 0},
+            {0, 1},         {2, 1},
+            {0, 2}, {1, 2}, {2, 2}
+        });
+
+        REQUIRE(g.Neighbors(0, 0, Connectivity::Four).GetSize() == 2);
+        REQUIRE(g.Neighbors(0, 0, Connectivity::Eight).GetSize() == 3);
+        REQUIRE(g.Neighbors(1, 0, Connectivity::Four).GetSize() == 3);
+        REQUIRE(g.Neighbors(1, 0, Connectivity::Eight).GetSize() == 5);
+        REQUIRE(g.Neighbors(10, 10, Connectivity::Eight).IsEmpty());
+
+        const Grid<int> &cg = g;
+        auto cn4 = cg.Neighbors(0, 0);
+        REQUIRE(cn4.GetPoints() == Points{{1, 0}, {0, 1}});
+
+        // Mutating through Neighbors
+        n4.Fill(55);
+        REQUIRE(g(1, 0) == 55);
+        REQUIRE(g(0, 1) == 55);
+        REQUIRE(g(2, 1) == 55);
+        REQUIRE(g(1, 2) == 55);
+        REQUIRE(g(1, 1) == 11);
+
+        // 1x1 grid has no neighbors
+        Grid<int> one(1, 1, 7);
+        REQUIRE(one.Neighbors(0, 0, Connectivity::Eight).IsEmpty());
+    }
+}
+
+TEST_CASE("Grid algorithms: ForEach, FindRows/FindColumns, RandomFill, Shuffle", "[Grid][GridAlgorithms]") {
+    SECTION("ForEach supports (T&), (x, y, T&), and (Point, T&) on Grid, Slice, and GridSelection") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        int sum = 0;
+        g.ForEach([&](int v) { sum += v; });
+        REQUIRE(sum == 21);
+
+        g.ForEach([](int x, int y, int &v) { v = x + y * 10; });
+        REQUIRE(g(2, 1) == 12);
+
+        g.Slice(1, 0, 2, 2).ForEach([](Point p, int &v) { v += p.X * 100 + p.Y * 1000; });
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(1, 0) == 1);
+        REQUIRE(g(2, 0) == 102);
+        REQUIRE(g(2, 1) == 1112);
+
+        auto sel = g.Neighbors(1, 1);
+        int selSum = 0;
+        sel.ForEach([&](Point, int v) { selSum += v; });
+        REQUIRE(selSum == g(1, 0) + g(0, 1) + g(2, 1));
+    }
+
+    SECTION("FindRows and FindColumns (view predicate, cell predicate, value match, All/Any/None)") {
+        Grid<int> g = {
+            {1, 1, 1},
+            {0, 2, 0},
+            {1, 0, 1},
+            {0, 0, 0}
+        };
+
+        REQUIRE(g.FindRows(1, MatchMode::All).GetIndices() == std::vector<int>{0});
+        REQUIRE(g.FindRows(1, MatchMode::Any).GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(g.FindRows(1, MatchMode::None).GetIndices() == std::vector<int>{1, 3});
+        REQUIRE(g.FindRows([](int v) { return v == 0; }, MatchMode::All).GetIndices() == std::vector<int>{3});
+        REQUIRE(g.FindRows([](GridView<const int> row) {
+            int s = 0;
+            for(int v : row) s += v;
+            return s >= 2;
+        }).GetIndices() == std::vector<int>{0, 1, 2});
+
+        REQUIRE(g.FindColumns(0, MatchMode::Any).GetIndices() == std::vector<int>{0, 1, 2});
+        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::Any).GetIndices() == std::vector<int>{1});
+        REQUIRE(g.FindColumns([](int v) { return v == 2; }, MatchMode::None).GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(g.FindColumns([](GridView<const int> col) { return col(0, 0) == 1 && col(0, 2) == 1; }).GetIndices() == std::vector<int>{0, 2});
+    }
+
+    SECTION("RandomFill (generator, int, Byte, float, choices, GridSelection)") {
+        std::mt19937 rng(12345);
+
+        Grid<int> g(5, 4);
+        int counter = 0;
+        g.RandomFill([&]() { return ++counter; });
+        REQUIRE(g(0, 0) == 1);
+        REQUIRE(g(4, 3) == 20);
+
+        g.RandomFill(10, 20, rng);
+        for(int v : g.GetData()) {
+            REQUIRE((v >= 10 && v <= 20));
+        }
+
+        // 1-byte integral type (MSVC-safe distribution widening)
+        Grid<Gorgon::Byte> bg(4, 4);
+        bg.RandomFill(Gorgon::Byte(5), Gorgon::Byte(15), rng);
+        for(Gorgon::Byte v : bg.GetData()) {
+            REQUIRE((v >= 5 && v <= 15));
+        }
+
+        Grid<float> fg(4, 4);
+        fg.RandomFill(0.5f, 1.5f, rng);
+        for(float v : fg.GetData()) {
+            REQUIRE((v >= 0.5f && v <= 1.5f));
+        }
+
+        g.RandomFill({2, 4, 8}, rng);
+        for(int v : g.GetData()) {
+            REQUIRE((v == 2 || v == 4 || v == 8));
+        }
+
+        auto sel = g.Neighbors(2, 2, Connectivity::Eight);
+        sel.RandomFill(100, 105, rng);
+        for(int v : sel) {
+            REQUIRE((v >= 100 && v <= 105));
+        }
+        REQUIRE(g(0, 0) < 100);
+    }
+
+    SECTION("Shuffle on Grid, Slice, Rows, Columns, and GridSelection") {
+        std::mt19937 rng(42);
+
+        Grid<int> g(4, 4);
+        for(int y = 0; y < 4; ++y) {
+            for(int x = 0; x < 4; ++x) {
+                g(x, y) = y * 10 + x;
+            }
+        }
+
+        // Shuffle Rows: every row must remain internally consistent (same tens digit, same x offsets)
+        auto rows = g.Rows();
+        rows.Shuffle(rng);
+        for(int y = 0; y < 4; ++y) {
+            const int base = g(0, y);
+            REQUIRE(base % 10 == 0);
+            for(int x = 1; x < 4; ++x) {
+                REQUIRE(g(x, y) == base + x);
+            }
+        }
+
+        // Shuffle Columns: every column must remain internally consistent (same ones digit)
+        g.Columns().Shuffle(rng);
+        for(int x = 0; x < 4; ++x) {
+            const int unit = g(x, 0) % 10;
+            for(int y = 1; y < 4; ++y) {
+                REQUIRE(g(x, y) % 10 == unit);
+            }
+        }
+
+        // Shuffle GridSelection: unselected cells untouched, multiset preserved
+        GridSelection<int> sel(g.GetView(), {{0, 0}, {3, 0}, {0, 3}, {3, 3}});
+        std::vector<int> before(sel.begin(), sel.end());
+        const int untouched = g(1, 1);
+        sel.Shuffle(rng);
+        std::vector<int> after(sel.begin(), sel.end());
+        std::sort(before.begin(), before.end());
+        std::sort(after.begin(), after.end());
+        REQUIRE(before == after);
+        REQUIRE(g(1, 1) == untouched);
+
+        // Shuffle entire grid preserves multiset
+        std::vector<int> allBefore = g.GetData();
+        Shuffle(g, rng);
+        std::vector<int> allAfter = g.GetData();
+        std::sort(allBefore.begin(), allBefore.end());
+        std::sort(allAfter.begin(), allAfter.end());
+        REQUIRE(allBefore == allAfter);
+    }
+}
+
+TEST_CASE("Grid iterative FloodFind and FloodFill", "[Grid][GridSelection][GridAlgorithms]") {
+    SECTION("FloodFind 4-way vs 8-way diagonal bridge and set ops") {
+        Grid<int> g = {
+            {1, 0, 0, 2},
+            {0, 1, 2, 0},
+            {0, 2, 1, 0},
+            {2, 0, 0, 1}
+        };
+
+        auto f4 = g.FloodFind(0, 0, Connectivity::Four);
+        REQUIRE(f4.GetSize() == 1);
+        REQUIRE(f4.Contains(0, 0));
+
+        auto f8 = g.FloodFind(Point(0, 0), Connectivity::Eight);
+        REQUIRE(f8.GetSize() == 4);
+        REQUIRE(f8.Contains(3, 3));
+
+        // Predicate-based FloodFind (all values <= 1 from (0, 0))
+        auto fp = g.FloodFind(0, 0, [](int v) { return v <= 1; }, Connectivity::Four);
+        REQUIRE(fp.Contains(0, 0));
+        REQUIRE(fp.Contains(1, 0));
+        REQUIRE_FALSE(fp.Contains(3, 0));
+
+        // Set ops between two FloodFind regions
+        auto diff = fp - f4;
+        REQUIRE(diff.GetSize() == fp.GetSize() - 1);
+        REQUIRE_FALSE(diff.Contains(0, 0));
+
+        // Out-of-bounds start returns empty selection
+        REQUIRE(g.FloodFind(-1, 0).IsEmpty());
+        REQUIRE(g.FloodFind(10, 10, Connectivity::Eight).IsEmpty());
+
+        // Shuffling a FloodFind region leaves other cells untouched
+        std::mt19937 rng(7);
+        const int untouched = g(3, 0);
+        fp.Shuffle(rng);
+        REQUIRE(g(3, 0) == untouched);
+    }
+
+    SECTION("FloodFill 4-way, 8-way, same-color safety, predicate, slice containment, and 200x200") {
+        Grid<int> g = {
+            {1, 1, 0, 0},
+            {1, 0, 1, 0},
+            {0, 1, 1, 0},
+            {0, 0, 0, 2}
+        };
+
+        // 4-way fills only top-left cluster of 3 ones
+        size_t filled = g.FloodFill(0, 0, 9, Connectivity::Four);
+        REQUIRE(filled == 3);
+        REQUIRE(g(0, 0) == 9);
+        REQUIRE(g(1, 0) == 9);
+        REQUIRE(g(0, 1) == 9);
+        REQUIRE(g(2, 1) == 1);
+
+        // Same-color replacement terminates cleanly and reports region size
+        size_t same = g.FloodFill(0, 0, 9, Connectivity::Four);
+        REQUIRE(same == 3);
+
+        // 8-way fills remaining ones across diagonal
+        REQUIRE(g.FloodFill(2, 1, 7, Connectivity::Eight) == 3);
+        REQUIRE(g(1, 2) == 7);
+
+        // Predicate fill contained within slice
+        Grid<int> big(5, 5, 0);
+        size_t sliceFilled = big.Slice(1, 1, 3, 3).FloodFill(1, 1, 5, [](int v) { return v == 0; });
+        REQUIRE(sliceFilled == 9);
+        REQUIRE(big(0, 0) == 0);
+        REQUIRE(big(4, 4) == 0);
+        REQUIRE(big(2, 2) == 5);
+
+        // Large 200x200 grid (iterative BFS avoids stack overflow)
+        Grid<int> huge(200, 200, 1);
+        REQUIRE(huge.FloodFill(100, 100, 2, Connectivity::Four) == 40000);
+        REQUIRE(huge(0, 0) == 2);
+        REQUIRE(huge(199, 199) == 2);
+    }
+}
+
+TEST_CASE("Grid Shift, Rotate, and RemoveWithShift", "[Grid][GridView][GridAlgorithms]") {
+    SECTION("ShiftUp, ShiftDown, ShiftLeft, ShiftRight (normal, negative, 0, >= dim, slice)") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+
+        g.ShiftUp(1, 0);
+        REQUIRE(g == Grid<int>{{4, 5, 6}, {7, 8, 9}, {0, 0, 0}});
+
+        g.ShiftUp(-1, -1); // delegates to ShiftDown(1, -1)
+        REQUIRE(g == Grid<int>{{-1, -1, -1}, {4, 5, 6}, {7, 8, 9}});
+
+        g.ShiftLeft(2, 9);
+        REQUIRE(g == Grid<int>{{-1, 9, 9}, {6, 9, 9}, {9, 9, 9}});
+
+        g.ShiftRight(0, 5); // no-op
+        REQUIRE(g(0, 1) == 6);
+
+        g.ShiftRight(1, 3);
+        REQUIRE(g == Grid<int>{{3, -1, 9}, {3, 6, 9}, {3, 9, 9}});
+
+        g.ShiftDown(5, 7); // >= height fills whole grid
+        REQUIRE(g == Grid<int>{{7, 7, 7}, {7, 7, 7}, {7, 7, 7}});
+
+        // Shift inside a slice leaves outside untouched
+        Grid<int> big(4, 4, 0);
+        big(1, 1) = 1; big(2, 1) = 2;
+        big(1, 2) = 3; big(2, 2) = 4;
+        big.Slice(1, 1, 2, 2).ShiftRight(1, 9);
+        REQUIRE(big(1, 1) == 9);
+        REQUIRE(big(2, 1) == 1);
+        REQUIRE(big(1, 2) == 9);
+        REQUIRE(big(2, 2) == 3);
+        REQUIRE(big(0, 1) == 0);
+        REQUIRE(big(3, 1) == 0);
+    }
+
+    SECTION("RotateUp, RotateDown, RotateLeft, RotateRight (wrap, negative, > dim, slice)") {
+        Grid<int> g = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+
+        g.RotateUp(1);
+        REQUIRE(g == Grid<int>{{4, 5, 6}, {7, 8, 9}, {1, 2, 3}});
+
+        g.RotateDown(4); // 4 % 3 == 1
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}});
+
+        g.RotateLeft(2);
+        REQUIRE(g == Grid<int>{{3, 1, 2}, {6, 4, 5}, {9, 7, 8}});
+
+        g.RotateRight(-1); // delegates to RotateLeft(1)
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}});
+
+        // Slice rotate
+        g.Slice(0, 0, 2, 2).RotateLeft(1);
+        REQUIRE(g == Grid<int>{{2, 1, 3}, {5, 4, 6}, {7, 8, 9}});
+    }
+
+    SECTION("RemoveRowWithShift, RemoveColumnWithShift, and Tetris multi-line clear") {
+        Grid<int> board = {
+            {0, 1, 0},
+            {9, 9, 9},
+            {2, 0, 3},
+            {8, 8, 8}
+        };
+
+        auto fullRows = board.FindRows([](int v) { return v != 0; }, MatchMode::All);
+        REQUIRE(fullRows.GetIndices() == std::vector<int>{1, 3});
+        board.RemoveRowsWithShift(fullRows, ShiftDirection::Down, 0);
+        REQUIRE(board == Grid<int>{
+            {0, 0, 0},
+            {0, 0, 0},
+            {0, 1, 0},
+            {2, 0, 3}
+        });
+
+        board.RemoveRowWithShift(2, ShiftDirection::Up, 7);
+        REQUIRE(board == Grid<int>{
+            {0, 0, 0},
+            {0, 0, 0},
+            {2, 0, 3},
+            {7, 7, 7}
+        });
+
+        Grid<int> cols = {
+            {1, 2, 3, 4},
+            {5, 6, 7, 8}
+        };
+        cols.RemoveColumnWithShift(1, ShiftDirection::Left, 0);
+        REQUIRE(cols == Grid<int>{
+            {1, 3, 4, 0},
+            {5, 7, 8, 0}
+        });
+        cols.RemoveColumnsWithShift({0, 2}, ShiftDirection::Right, 9);
+        REQUIRE(cols == Grid<int>{
+            {9, 9, 3, 0},
+            {9, 9, 7, 0}
+        });
+    }
+
+    SECTION("RemoveWithShift with FloodFind selection, predicate, and value (all 4 directions)") {
+        // Match-3 gravity collapse (Down)
+        Grid<int> m = {
+            {1, 2, 3},
+            {4, 2, 2},
+            {5, 6, 7}
+        };
+        auto cluster = m.FloodFind(1, 0, Connectivity::Four);
+        REQUIRE(cluster.GetSize() == 3);
+        size_t removed = m.RemoveWithShift(cluster, ShiftDirection::Down, 0);
+        REQUIRE(removed == 3);
+        REQUIRE(m == Grid<int>{
+            {1, 0, 0},
+            {4, 0, 3},
+            {5, 6, 7}
+        });
+
+        // Up direction with predicate
+        Grid<int> u = {
+            {1, 0, 3},
+            {4, 5, 0},
+            {7, 8, 9}
+        };
+        REQUIRE(u.RemoveWithShift([](int v) { return v == 0; }, ShiftDirection::Up, -1) == 2);
+        REQUIRE(u == Grid<int>{
+            {1, 5, 3},
+            {4, 8, 9},
+            {7, -1, -1}
+        });
+
+        // Left direction with value
+        Grid<int> l = {
+            {1, 9, 2, 9},
+            {3, 4, 9, 5}
+        };
+        REQUIRE(l.RemoveWithShift(9, ShiftDirection::Left, 0) == 3);
+        REQUIRE(l == Grid<int>{
+            {1, 2, 0, 0},
+            {3, 4, 5, 0}
+        });
+
+        // Right direction with value
+        Grid<int> r = {
+            {1, 9, 2, 9},
+            {3, 4, 9, 5}
+        };
+        REQUIRE(r.RemoveWithShift(9, ShiftDirection::Right, 0) == 3);
+        REQUIRE(r == Grid<int>{
+            {0, 0, 1, 2},
+            {0, 3, 4, 5}
+        });
+    }
+}
+
+namespace {
+    struct TestTile {
+        int id = 0;
+        int x = -1;
+        int y = -1;
+
+        bool operator==(const TestTile &o) const {
+            return id == o.id && x == o.x && y == o.y;
+        }
+    };
+
+    inline bool operator==(const TestTile &t, int id) {
+        return t.id == id;
+    }
+
+    inline bool operator==(int id, const TestTile &t) {
+        return t.id == id;
+    }
+}
+
+TEST_CASE("Grid::TransposedView and cross-type operations", "[Grid][GridView]") {
+    SECTION("Grid::TransposedView mutable and const") {
+        Grid<int> rect = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        auto tv = rect.TransposedView();
+        REQUIRE(tv.GetSize() == Size(2, 3));
+        REQUIRE(tv == Grid<int>{{1, 4}, {2, 5}, {3, 6}});
+
+        tv(1, 2) = 99;
+        REQUIRE(rect(2, 1) == 99);
+
+        const Grid<int> &crect = rect;
+        auto ctv = crect.TransposedView();
+        REQUIRE(ctv.GetSize() == Size(2, 3));
+        REQUIRE(ctv(1, 2) == 99);
+
+        rect.Transpose();
+        Grid<int> expected = {{1, 4}, {2, 5}, {3, 99}};
+        REQUIRE(rect == expected);
+    }
+
+    SECTION("Heterogeneous equality and inequality operators") {
+        Grid<int> gi = {{1, 2}, {3, 4}};
+        Grid<short> gs = {{1, 2}, {3, 4}};
+        Grid<short> gsDiff = {{1, 2}, {3, 5}};
+        Grid<double> gd = {{1.0, 2.0}, {3.0, 4.0}};
+
+        REQUIRE(gi == gs);
+        REQUIRE_FALSE(gi != gs);
+        REQUIRE(gi != gsDiff);
+        REQUIRE(gi == gs.GetView());
+        REQUIRE(gs.GetView() == gi);
+        REQUIRE(gi.GetView() == gd.GetView());
+        REQUIRE(gi.GetView() != gsDiff.GetView());
+        REQUIRE(static_cast<GridView<const int>>(gi.GetView()) == gd.GetView());
+
+        // Symmetric cross-type comparison with custom struct
+        Grid<TestTile> tiles = {
+            {TestTile{1, 0, 0}, TestTile{2, 1, 0}},
+            {TestTile{3, 0, 1}, TestTile{4, 1, 1}}
+        };
+        REQUIRE(tiles == gi);
+        REQUIRE(gi == tiles);
+        REQUIRE(tiles == gi.GetView());
+        REQUIRE(gi.GetView() == tiles);
+    }
+
+    SECTION("Cross-type CopyFrom (direct assignable and converters)") {
+        Grid<uint8_t> srcBytes = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> dst(4, 3, 0);
+
+        // Direct assignable from Grid (contiguous & offset)
+        dst.CopyFrom(srcBytes);
+        REQUIRE(dst(0, 0) == 1);
+        REQUIRE(dst(2, 1) == 6);
+        REQUIRE(dst(3, 0) == 0);
+
+        // Direct assignable from strided slice with offset
+        dst.Fill(0);
+        dst.CopyFrom(srcBytes.Slice(1, 0, 2, 2), 1, 1);
+        REQUIRE(dst(1, 1) == 2);
+        REQUIRE(dst(2, 2) == 6);
+        REQUIRE(dst(0, 0) == 0);
+
+        // Direct assignable into GridView from Grid
+        dst.Fill(0);
+        dst.Slice(1, 0, 3, 2).CopyFrom(srcBytes);
+        REQUIRE(dst(1, 0) == 1);
+        REQUIRE(dst(3, 1) == 6);
+
+        // Converter taking (const O_&) at (0, 0)
+        Grid<TestTile> tileGrid(3, 2);
+        tileGrid.CopyFrom(srcBytes, [](uint8_t id) { return TestTile{id * 10, 0, 0}; });
+        REQUIRE(tileGrid(2, 1) == TestTile{60, 0, 0});
+
+        // Converter taking (Point srcPos, const O_&) with Point destination
+        Grid<TestTile> offsetTiles(4, 3);
+        offsetTiles.CopyFrom(srcBytes, Point(1, 1), [](Point p, uint8_t id) {
+            return TestTile{id, p.X, p.Y};
+        });
+        REQUIRE(offsetTiles(1, 1) == TestTile{1, 0, 0});
+        REQUIRE(offsetTiles(3, 2) == TestTile{6, 2, 1});
+        REQUIRE(offsetTiles(0, 0) == TestTile{0, -1, -1});
+
+        // Converter taking (int x, int y, const O_&) with (x, y) destination and clipping
+        offsetTiles.Fill(TestTile{0, -1, -1});
+        offsetTiles.CopyFrom(srcBytes.GetView(), -1, -1, [](int x, int y, uint8_t id) {
+            return TestTile{id, x, y};
+        });
+        REQUIRE(offsetTiles(0, 0) == TestTile{5, 1, 1});
+        REQUIRE(offsetTiles(1, 0) == TestTile{6, 2, 1});
+        REQUIRE(offsetTiles(2, 0) == TestTile{0, -1, -1});
+
+        // Overlapping same-type CopyFrom with converter
+        Grid<int> self = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        self.CopyFrom(self.Slice(0, 0, 2, 2), 1, 1, [](int v) { return v * 10; });
+        REQUIRE(self(1, 1) == 10);
+        REQUIRE(self(2, 1) == 20);
+        REQUIRE(self(1, 2) == 40);
+        REQUIRE(self(2, 2) == 50);
+    }
+
+    SECTION("Cross-type Assign (direct, self-aliasing slice, and converter)") {
+        Grid<short> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> dst;
+        dst.Assign(src);
+        REQUIRE(dst.GetSize() == Size(3, 2));
+        REQUIRE(dst == src);
+
+        dst.Assign(src.TransposedView());
+        REQUIRE(dst.GetSize() == Size(2, 3));
+        REQUIRE(dst == Grid<int>{{1, 4}, {2, 5}, {3, 6}});
+
+        // Self-aliasing slice Assign
+        Grid<int> self = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        self.Assign(self.Slice(0, 1, 3, 2));
+        REQUIRE(self.GetSize() == Size(3, 2));
+        REQUIRE(self == Grid<int>{{4, 5, 6}, {7, 8, 9}});
+
+        // Converter Assign from Grid and GridView
+        Grid<TestTile> tiles;
+        tiles.Assign(src, [](Point p, short id) { return TestTile{id, p.X, p.Y}; });
+        REQUIRE(tiles.GetSize() == Size(3, 2));
+        REQUIRE(tiles(2, 1) == TestTile{6, 2, 1});
+
+        tiles.Assign(src.GetView(), [](short id) { return TestTile{id + 100, 0, 0}; });
+        REQUIRE(tiles(0, 0) == TestTile{101, 0, 0});
+    }
+
+    SECTION("Cross-type ToGrid on Grid and GridView") {
+        Grid<int> src = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+
+        auto asFloat = src.ToGrid<float>();
+        REQUIRE(asFloat.GetSize() == Size(3, 2));
+        REQUIRE(asFloat(2, 1) == 6.0f);
+
+        auto tvFloat = src.TransposedView().ToGrid<float>();
+        REQUIRE(tvFloat.GetSize() == Size(2, 3));
+        REQUIRE(tvFloat(1, 2) == 6.0f);
+
+        auto deduced = src.ToGrid([](int v) { return double(v) * 0.5; });
+        static_assert(std::is_same_v<decltype(deduced), Grid<double>>);
+        REQUIRE(deduced(1, 1) == 2.5);
+
+        auto explicitTiles = src.Slice(1, 0, 2, 2).ToGrid<TestTile>([](Point p, int id) {
+            return TestTile{id, p.X, p.Y};
+        });
+        REQUIRE(explicitTiles.GetSize() == Size(2, 2));
+        REQUIRE(explicitTiles(0, 0) == TestTile{2, 0, 0});
+        REQUIRE(explicitTiles(1, 1) == TestTile{6, 1, 1});
+    }
+}
+
+TEST_CASE("RowSelection and ColumnSelection", "[Grid][GridSelection][GridAlgorithms]") {
+    using RowSelIt = RowSelection<int>::Iterator;
+    using ColSelIt = ColumnSelection<int>::Iterator;
+    static_assert(std::is_same_v<std::iterator_traits<RowSelIt>::iterator_category, std::random_access_iterator_tag>);
+    static_assert(std::is_same_v<std::iterator_traits<ColSelIt>::iterator_category, std::random_access_iterator_tag>);
+
+    SECTION("RowSelection Tetris workflow: FindRows, GetTotalSize, Fill, RemoveRowsWithShift") {
+        Grid<int> board = {
+            {0, 1, 0},
+            {9, 9, 9},
+            {2, 0, 3},
+            {8, 8, 8}
+        };
+
+        auto found = board.FindRows([](int v) { return v != 0; }, MatchMode::All);
+        REQUIRE(found.GetCount() == 2);
+        REQUIRE(found.GetTotalSize() == 6);
+        REQUIRE(found.Contains(1));
+        REQUIRE(found.Contains(3));
+        REQUIRE_FALSE(found.Contains(2));
+
+        size_t score = 0;
+        score += found.GetTotalSize();
+        found.Fill(0);
+        REQUIRE(score == 6);
+        REQUIRE(board(1, 1) == 0);
+        REQUIRE(board(2, 3) == 0);
+        REQUIRE(board(0, 2) == 2);
+
+        board.RemoveRowsWithShift(found, ShiftDirection::Down, -1);
+        REQUIRE(board == Grid<int>{
+            {-1, -1, -1},
+            {-1, -1, -1},
+            {0, 1, 0},
+            {2, 0, 3}
+        });
+    }
+
+    SECTION("RowSelection iteration, ForEach, RandomFill, Shuffle, set ops, Translate, and GridSelection conversion") {
+        Grid<int> g = {
+            {10, 11, 12},
+            {20, 21, 22},
+            {30, 31, 32},
+            {40, 41, 42}
+        };
+
+        RowSelection<int> rA(g.GetView(), {0, 2});
+        RowSelection<const int> rB(g.GetView(), {2, 3});
+
+        // Iteration and origin preservation
+        std::vector<int> firstCells;
+        for(auto row : rA) {
+            firstCells.push_back(row(0, 0));
+        }
+        REQUIRE(firstCells == std::vector<int>{10, 30});
+        REQUIRE(rA[1].GetOrigin() == Point(0, 2));
+
+        // Convert to GridSelection (explicit and implicit)
+        GridSelection<int> gs = rA;
+        REQUIRE(gs.GetSize() == 6);
+        REQUIRE(gs.Contains(2, 0));
+        REQUIRE(gs.Contains(1, 2));
+        REQUIRE_FALSE(gs.Contains(0, 1));
+        GridSelection<const int> cgs = rB.ToSelection();
+        REQUIRE(cgs.GetSize() == 6);
+
+        // Set ops
+        auto rU = rA | rB;
+        static_assert(std::is_same_v<decltype(rU), RowSelection<const int>>);
+        REQUIRE(rU.GetIndices() == std::vector<int>{0, 2, 3});
+        REQUIRE((rA & rB).GetIndices() == std::vector<int>{2});
+        REQUIRE((rA - rB).GetIndices() == std::vector<int>{0});
+
+        // Translate with clipping
+        RowSelection<int> rCopy = rA;
+        Translate(rCopy, 2); // {0, 2} -> {2, 4 (clipped)}
+        REQUIRE(rCopy.GetIndices() == std::vector<int>{2});
+
+        // ForEach, RandomFill, Shuffle
+        int sum = 0;
+        rA.ForEach([&](int v) { sum += v; });
+        REQUIRE(sum == (10 + 11 + 12 + 30 + 31 + 32));
+
+        std::mt19937 rng(99);
+        rA.Shuffle(rng);
+        REQUIRE((g(0, 0) == 10 || g(0, 0) == 30));
+        REQUIRE(g(0, 1) == 20); // unselected row untouched
+
+        rA.RandomFill({7, 8}, rng);
+        for(auto row : rA) {
+            for(int v : row) {
+                REQUIRE((v == 7 || v == 8));
+            }
+        }
+        REQUIRE(g(0, 1) == 20);
+    }
+
+    SECTION("ColumnSelection ops, RemoveColumnsWithShift, RemoveWithShift, and GridSelection conversion") {
+        Grid<int> g = {
+            {1, 2, 3, 4},
+            {5, 6, 7, 8},
+            {9, 10, 11, 12}
+        };
+
+        auto cols = g.FindColumns([](GridView<const int> c) { return c(0, 0) % 2 == 0; }); // cols 1, 3
+        REQUIRE(cols.GetIndices() == std::vector<int>{1, 3});
+        REQUIRE(cols.GetCount() == 2);
+        REQUIRE(cols.GetTotalSize() == 6);
+        REQUIRE(cols[0].GetOrigin() == Point(1, 0));
+
+        // Conversion to GridSelection
+        auto gs = cols.ToGridSelection();
+        REQUIRE(gs.GetSize() == 6);
+        REQUIRE(gs.Contains(1, 2));
+        REQUIRE(gs.Contains(3, 0));
+        REQUIRE_FALSE(gs.Contains(0, 0));
+
+        // Set ops and Translate
+        ColumnSelection<int> cOther(g.GetView(), {0, 1});
+        REQUIRE(Union(cols, cOther).GetIndices() == std::vector<int>{1, 3, 0});
+        REQUIRE(Intersect(cols, cOther).GetIndices() == std::vector<int>{1});
+        REQUIRE(Difference(cols, cOther).GetIndices() == std::vector<int>{3});
+        Translate(cOther, -1); // {0, 1} -> {-1 (clipped), 0}
+        REQUIRE(cOther.GetIndices() == std::vector<int>{0});
+
+        // Fill & RemoveColumnsWithShift
+        cols.Fill(0);
+        REQUIRE(g(1, 1) == 0);
+        REQUIRE(g(3, 2) == 0);
+        REQUIRE(g(0, 0) == 1);
+
+        g.RemoveColumnsWithShift(cols, ShiftDirection::Left, -1);
+        REQUIRE(g == Grid<int>{
+            {1, 3, -1, -1},
+            {5, 7, -1, -1},
+            {9, 11, -1, -1}
+        });
+
+        // RemoveWithShift accepting RowSelection directly
+        Grid<int> r = {
+            {1, 2},
+            {9, 9},
+            {3, 4}
+        };
+        auto matchRows = r.FindRows(9, MatchMode::All);
+        REQUIRE(r.RemoveWithShift(matchRows, ShiftDirection::Down, 0) == 2);
+        REQUIRE(r == Grid<int>{
+            {0, 0},
+            {1, 2},
+            {3, 4}
+        });
+    }
+}
+
+TEST_CASE("Grid element-wise arithmetic operators", "[Grid][GridView][GridAlgorithms]") {
+    SECTION("Binary Grid/GridView ops and cross-type results") {
+        Grid<int> a = {
+            {1, 2, 3},
+            {4, 5, 6}
+        };
+        Grid<int> b = {
+            {10, 20, 30},
+            {40, 50, 60}
+        };
+        Grid<float> f = {
+            {0.5f, 1.5f, 2.5f},
+            {3.5f, 4.5f, 5.5f}
+        };
+
+        REQUIRE((a + b) == Grid<int>{{11, 22, 33}, {44, 55, 66}});
+        REQUIRE((b - a) == Grid<int>{{9, 18, 27}, {36, 45, 54}});
+        REQUIRE((a * b) == Grid<int>{{10, 40, 90}, {160, 250, 360}});
+        REQUIRE((b / a) == Grid<int>{{10, 10, 10}, {10, 10, 10}});
+        REQUIRE((b % Grid<int>{{3, 3, 3}, {3, 3, 3}}) == Grid<int>{{1, 2, 0}, {1, 2, 0}});
+
+        // Grid + GridView, GridView + Grid, GridView + GridView
+        auto sliceA = a.Slice(1, 0, 2, 2); // {{2,3},{5,6}}
+        auto sliceB = b.Slice(0, 0, 2, 2); // {{10,20},{40,50}}
+        REQUIRE((sliceA + sliceB) == Grid<int>{{12, 23}, {45, 56}});
+        REQUIRE((sliceA + sliceB.ToGrid()) == Grid<int>{{12, 23}, {45, 56}});
+        REQUIRE((sliceA.ToGrid() + sliceB) == Grid<int>{{12, 23}, {45, 56}});
+
+        // Cross-type result deduction
+        auto mixed = a + f;
+        static_assert(std::is_same_v<decltype(mixed), Grid<float>>);
+        REQUIRE(mixed(0, 0) == 1.5f);
+        REQUIRE(mixed(2, 1) == 11.5f);
+
+        // Transposed/strided views
+        Grid<int> sq = {{1, 2}, {3, 4}};
+        REQUIRE((sq + sq.TransposedView()) == Grid<int>{{2, 5}, {5, 8}});
+    }
+
+    SECTION("Scalar left/right and unary operators") {
+        Grid<int> g = {{1, 2}, {3, 4}};
+
+        REQUIRE((g + 5) == Grid<int>{{6, 7}, {8, 9}});
+        REQUIRE((5 + g) == Grid<int>{{6, 7}, {8, 9}});
+        REQUIRE((10 - g) == Grid<int>{{9, 8}, {7, 6}});
+        REQUIRE((g * 3) == Grid<int>{{3, 6}, {9, 12}});
+        REQUIRE((3 * g) == Grid<int>{{3, 6}, {9, 12}});
+        REQUIRE((12 / g) == Grid<int>{{12, 6}, {4, 3}});
+        REQUIRE((g % 3) == Grid<int>{{1, 2}, {0, 1}});
+
+        auto scaled = g * 0.5f;
+        static_assert(std::is_same_v<decltype(scaled), Grid<float>>);
+        REQUIRE(scaled(1, 1) == 2.0f);
+
+        // Unary + and -
+        REQUIRE((+g) == g);
+        REQUIRE((-g) == Grid<int>{{-1, -2}, {-3, -4}});
+        REQUIRE((-g.GetRow(1)) == Grid<int>{{-3, -4}});
+    }
+
+    SECTION("Compound assignment on Grid, GridView, selections, and overlapping self-ops") {
+        Grid<int> g = {{1, 2, 3}, {4, 5, 6}};
+        g += 10;
+        REQUIRE(g == Grid<int>{{11, 12, 13}, {14, 15, 16}});
+        g -= 10;
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}});
+        g *= 2;
+        REQUIRE(g == Grid<int>{{2, 4, 6}, {8, 10, 12}});
+        g /= 2;
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {4, 5, 6}});
+        g %= 4;
+        REQUIRE(g == Grid<int>{{1, 2, 3}, {0, 1, 2}});
+
+        // Rvalue slice compound assignment
+        g.Slice(1, 0, 2, 2) += 10;
+        REQUIRE(g == Grid<int>{{1, 12, 13}, {0, 11, 12}});
+
+        // GridSelection, RowSelection, ColumnSelection scalar compound assignment
+        g.Neighbors(0, 0) += 100;
+        REQUIRE(g(1, 0) == 112);
+        REQUIRE(g(0, 1) == 100);
+        REQUIRE(g(0, 0) == 1);
+
+        auto rows = g.FindRows(1, MatchMode::Any); // row 0 only
+        rows += 1;
+        REQUIRE(g(0, 0) == 2);
+        REQUIRE(g(0, 1) == 100);
+
+        auto cols = g.FindColumns([](GridView<const int> c) { return c(0, 0) == 2; }); // col 0
+        cols *= 2;
+        REQUIRE(g(0, 0) == 4);
+        REQUIRE(g(0, 1) == 200);
+        REQUIRE(g(1, 0) == 113);
+
+        // Overlapping self-ops: identical, transposed, and shifted slice
+        Grid<int> sq = {{1, 2}, {3, 4}};
+        sq += sq;
+        REQUIRE(sq == Grid<int>{{2, 4}, {6, 8}});
+
+        sq += sq.TransposedView();
+        REQUIRE(sq == Grid<int>{{4, 10}, {10, 16}});
+
+        Grid<int> shift = {{1, 2, 3}, {4, 5, 6}};
+        shift.Slice(1, 0, 2, 2) += shift.Slice(0, 0, 2, 2);
+        REQUIRE(shift == Grid<int>{{1, 3, 5}, {4, 9, 11}});
+    }
+
+    SECTION("Non-numeric types and SFINAE checks") {
+        Grid<Point> pts = {{Point(1, 2), Point(3, 4)}};
+        pts += Point(10, 20);
+        REQUIRE(pts(0, 0) == Point(11, 22));
+        REQUIRE((pts + Point(-1, -2))(1, 0) == Point(12, 22));
+
+        Grid<std::string> strs = {{"a", "b"}};
+        REQUIRE((strs + std::string("!")) == Grid<std::string>{{"a!", "b!"}});
+
+        static_assert(Gorgon::Containers::internal::HasAdd<std::string, std::string>::value);
+        static_assert(!Gorgon::Containers::internal::HasSub<std::string, std::string>::value);
+        static_assert(!Gorgon::Containers::internal::HasMul<std::string, std::string>::value);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on dimension mismatch") {
+        Grid<int> a(2, 2, 1);
+        Grid<int> b(3, 2, 1);
+        REQUIRE_THROWS_AS(a + b, Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(a += b, Gorgon::Utils::AssertationException);
+    }
+#endif
+}
+
+namespace {
+    struct DungeonTraits : GridTraits<int, DungeonTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::Eight;
+        static int EmptyValue() { return -99; }
+        static bool IsWalkable(int cell) { return cell == 0 || cell > 0; }
+        static bool IsOpaque(int cell) { return cell == -2; }
+    };
+}
+
+TEST_CASE("GridTraits, custom traits propagation, Clear, and default connectivity", "[Grid][GridTraits]") {
+    SECTION("Default GridTraits<int> semantics and Clear") {
+        using DefaultTraits = GridTraits<int>;
+        static_assert(std::is_same_v<DefaultTraits::ValueType, int>);
+        static_assert(DefaultTraits::DefaultConnectivity == Connectivity::Four);
+        REQUIRE(DefaultTraits::EmptyValue() == 0);
+        REQUIRE(DefaultTraits::IsEmpty(0));
+        REQUIRE(!DefaultTraits::IsEmpty(5));
+        REQUIRE(DefaultTraits::IsWalkable(0));
+        REQUIRE(!DefaultTraits::IsWalkable(5));
+        REQUIRE(DefaultTraits::MoveCost(0) == 1.0f);
+        REQUIRE(!DefaultTraits::IsOpaque(0));
+        REQUIRE(DefaultTraits::IsOpaque(5));
+
+        Grid<int> g = {{1, 2}, {3, 4}};
+        static_assert(std::is_same_v<decltype(g)::Traits, GridTraits<int>>);
+        REQUIRE(g.Get(-1, -1) == 0);
+
+        g.Clear();
+        REQUIRE(g == Grid<int>{{0, 0}, {0, 0}});
+    }
+
+    SECTION("Custom DungeonTraits defaults on Grid") {
+        Grid<int, DungeonTraits> dungeon(3, 3);
+        static_assert(std::is_same_v<decltype(dungeon)::Traits, DungeonTraits>);
+        for(int v : dungeon) {
+            REQUIRE(v == -99);
+        }
+
+        // Semantic helpers
+        REQUIRE(DungeonTraits::IsEmpty(-99));
+        REQUIRE(!DungeonTraits::IsEmpty(0));
+        REQUIRE(DungeonTraits::IsWalkable(0));
+        REQUIRE(DungeonTraits::IsWalkable(3));
+        REQUIRE(!DungeonTraits::IsWalkable(-2));
+        REQUIRE(DungeonTraits::IsOpaque(-2));
+        REQUIRE(!DungeonTraits::IsOpaque(0));
+
+        // Get defaults to EmptyValue()
+        REQUIRE(dungeon.Get(-1, 0) == -99);
+        REQUIRE(dungeon.Get(Point{10, 10}) == -99);
+        REQUIRE(dungeon.GetView().Get(-1, 0) == -99);
+
+        // Resize / Recreate / ResizeCanvas default to EmptyValue()
+        dungeon.Resize(4, 3);
+        REQUIRE(dungeon(3, 0) == -99);
+        dungeon.ResizeCanvas(5, 4, 1, 1);
+        REQUIRE(dungeon(0, 0) == -99);
+        REQUIRE(dungeon(4, 3) == -99);
+        dungeon.Recreate(3, 3);
+        for(int v : dungeon) {
+            REQUIRE(v == -99);
+        }
+    }
+
+    SECTION("Clear across all 5 grid-like types") {
+        Grid<int, DungeonTraits> dungeon = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+
+        auto sel = dungeon.Neighbors(1, 1, Connectivity::Four);
+        sel.Clear();
+        REQUIRE(dungeon(1, 0) == -99);
+        REQUIRE(dungeon(0, 1) == -99);
+        REQUIRE(dungeon(2, 1) == -99);
+        REQUIRE(dungeon(1, 2) == -99);
+        REQUIRE(dungeon(1, 1) == 5);
+
+        auto rows = dungeon.FindRows(5, MatchMode::Any);
+        static_assert(std::is_same_v<decltype(rows)::Traits, DungeonTraits>);
+        rows.Clear();
+        REQUIRE(dungeon(0, 1) == -99);
+        REQUIRE(dungeon(1, 1) == -99);
+        REQUIRE(dungeon(2, 1) == -99);
+        REQUIRE(dungeon(0, 0) == 1);
+
+        auto cols = dungeon.FindColumns(7, MatchMode::Any);
+        static_assert(std::is_same_v<decltype(cols)::Traits, DungeonTraits>);
+        cols.Clear();
+        REQUIRE(dungeon(0, 0) == -99);
+        REQUIRE(dungeon(0, 2) == -99);
+        REQUIRE(dungeon(2, 2) == 9);
+
+        auto sub = dungeon.Slice(1, 0, 2, 1);
+        static_assert(std::is_same_v<decltype(sub)::Traits, DungeonTraits>);
+        sub.Clear();
+        REQUIRE(dungeon(1, 0) == -99);
+        REQUIRE(dungeon(2, 0) == -99);
+        REQUIRE(dungeon(2, 2) == 9);
+
+        dungeon.Clear();
+        for(int v : dungeon) {
+            REQUIRE(v == -99);
+        }
+    }
+
+    SECTION("Default connectivity (Eight) in Neighbors, FloodFind, FloodFill") {
+        Grid<int, DungeonTraits> map = {
+            {1, 0, 0},
+            {0, 1, 0},
+            {0, 0, 1}
+        };
+
+        // Center has 8 neighbors by default (DungeonTraits::DefaultConnectivity == Eight)
+        auto nb = map.Neighbors(1, 1);
+        static_assert(std::is_same_v<decltype(nb)::Traits, DungeonTraits>);
+        REQUIRE(nb.GetCount() == 8);
+        REQUIRE(map.GetView().Neighbors(1, 1).GetCount() == 8);
+        // Explicit override to Four still works
+        REQUIRE(map.Neighbors(1, 1, Connectivity::Four).GetCount() == 4);
+
+        // Diagonal 1s connect under default Eight connectivity
+        auto found = map.FloodFind(0, 0);
+        static_assert(std::is_same_v<decltype(found)::Traits, DungeonTraits>);
+        REQUIRE(found.GetCount() == 3);
+        REQUIRE(map.FloodFind(0, 0, Connectivity::Four).GetCount() == 1);
+
+        size_t filled = map.FloodFill(0, 0, 7);
+        REQUIRE(filled == 3);
+        REQUIRE(map(0, 0) == 7);
+        REQUIRE(map(1, 1) == 7);
+        REQUIRE(map(2, 2) == 7);
+        REQUIRE(map(1, 0) == 0);
+    }
+
+    SECTION("Shift and RemoveWithShift default fillValue uses EmptyValue()") {
+        Grid<int, DungeonTraits> g = {
+            {1, 2, 3},
+            {4, 5, 6},
+            {7, 8, 9}
+        };
+        g.ShiftUp(1);
+        REQUIRE(g == Grid<int>{{4, 5, 6}, {7, 8, 9}, {-99, -99, -99}});
+
+        g.RemoveRowWithShift(1, ShiftDirection::Down);
+        REQUIRE(g == Grid<int>{{-99, -99, -99}, {4, 5, 6}, {-99, -99, -99}});
+
+        g.RemoveColumnWithShift(0, ShiftDirection::Left);
+        REQUIRE(g(2, 1) == -99);
+        REQUIRE(g(0, 1) == 5);
+        REQUIRE(g(1, 1) == 6);
+    }
+
+    SECTION("Traits propagation, plain GridView conversion, and arithmetic traits preservation") {
+        Grid<int, DungeonTraits> dungeon = {
+            {1, 2},
+            {3, 4}
+        };
+
+        auto v = dungeon.GetView();
+        auto sv = dungeon.Slice(0, 0, 2, 1);
+        auto sel = dungeon.Neighbors(0, 0);
+        auto rows = dungeon.FindRows(1, MatchMode::Any);
+        auto cols = dungeon.FindColumns(2, MatchMode::Any);
+        auto copy = dungeon.ToGrid();
+        auto viewCopy = v.ToGrid();
+
+        static_assert(std::is_same_v<decltype(v)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(sv)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(sel)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(rows)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(cols)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(copy)::Traits, DungeonTraits>);
+        static_assert(std::is_same_v<decltype(viewCopy)::Traits, DungeonTraits>);
+
+        // Implicit conversion of custom-traits GridView to plain GridView<const int>
+        auto sumPlain = [](GridView<const int> plain) {
+            int s = 0;
+            for(int x : plain) s += x;
+            return s;
+        };
+        REQUIRE(sumPlain(v) == 10);
+        REQUIRE(sumPlain(static_cast<const decltype(dungeon) &>(dungeon).GetView()) == 10);
+        static_assert(std::is_convertible_v<GridView<int, DungeonTraits>, GridView<int>>);
+        static_assert(std::is_convertible_v<GridView<int, DungeonTraits>, GridView<const int>>);
+        static_assert(std::is_convertible_v<const GridView<int, DungeonTraits>, GridView<const int>>);
+        static_assert(std::is_convertible_v<GridView<const int, DungeonTraits>, GridView<const int>>);
+
+        // Arithmetic preserves traits when result type matches A_
+        auto plusOne = dungeon + 1;
+        static_assert(std::is_same_v<decltype(plusOne)::Traits, DungeonTraits>);
+        REQUIRE(plusOne == Grid<int>{{2, 3}, {4, 5}});
+
+        auto plusDouble = dungeon + 0.5;
+        static_assert(std::is_same_v<decltype(plusDouble)::Traits, GridTraits<double>>);
+        REQUIRE(plusDouble(0, 0) == 1.5);
+
+        // Cross-traits comparison and CopyFrom
+        Grid<int> plain = {{2, 3}, {4, 5}};
+        REQUIRE(plusOne == plain);
+        REQUIRE(dungeon != plain);
+    }
+}
+
+namespace {
+    struct HexPointyOddTraits : GridTraits<int, HexPointyOddTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::HexPointyOdd;
+    };
+
+    struct HexFlatEvenTraits : GridTraits<int, HexFlatEvenTraits> {
+        static constexpr Connectivity DefaultConnectivity = Connectivity::HexFlatEven;
+    };
+}
+
+
+TEST_CASE("Hexagonal 6-neighborhood connectivity (Pointy/Flat, Odd/Even, Slice origin, FloodFind/FloodFill, Traits)",
+          "[Grid][GridView][GridSelection][Hex]") {
+    SECTION("Enum aliases and IsHexConnectivity") {
+        static_assert(Connectivity::HexPointy == Connectivity::HexPointyOdd);
+        static_assert(Connectivity::HexFlat == Connectivity::HexFlatOdd);
+        static_assert(!IsHexConnectivity(Connectivity::Four));
+        static_assert(!IsHexConnectivity(Connectivity::Eight));
+        static_assert(IsHexConnectivity(Connectivity::HexPointyOdd));
+        static_assert(IsHexConnectivity(Connectivity::HexPointyEven));
+        static_assert(IsHexConnectivity(Connectivity::HexFlatOdd));
+        static_assert(IsHexConnectivity(Connectivity::HexFlatEven));
+    }
+
+    SECTION("Exact row-major neighbors for all 4 hex modes, clipping, and const overload") {
+        Grid<int> g(5, 5, 0);
+        const Grid<int> &cg = g;
+
+        // Pointy-top odd-r
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexPointyOdd).GetPoints() == Points{
+            {1, 1}, {2, 1},
+            {1, 2}, {3, 2},
+            {1, 3}, {2, 3}
+        });
+        REQUIRE(cg.Neighbors(2, 1, Connectivity::HexPointyOdd).GetPoints() == Points{
+            {2, 0}, {3, 0},
+            {1, 1}, {3, 1},
+            {2, 2}, {3, 2}
+        });
+
+        // Pointy-top even-r
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexPointyEven).GetPoints() == Points{
+            {2, 1}, {3, 1},
+            {1, 2}, {3, 2},
+            {2, 3}, {3, 3}
+        });
+        REQUIRE(cg.Neighbors(2, 1, Connectivity::HexPointyEven).GetPoints() == Points{
+            {1, 0}, {2, 0},
+            {1, 1}, {3, 1},
+            {1, 2}, {2, 2}
+        });
+
+        // Flat-top odd-q
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexFlatOdd).GetPoints() == Points{
+            {1, 1}, {2, 1}, {3, 1},
+            {1, 2},         {3, 2},
+                    {2, 3}
+        });
+        REQUIRE(cg.Neighbors(1, 2, Connectivity::HexFlatOdd).GetPoints() == Points{
+                    {1, 1},
+            {0, 2},         {2, 2},
+            {0, 3}, {1, 3}, {2, 3}
+        });
+
+        // Flat-top even-q
+        REQUIRE(g.Neighbors(2, 2, Connectivity::HexFlatEven).GetPoints() == Points{
+                    {2, 1},
+            {1, 2},         {3, 2},
+            {1, 3}, {2, 3}, {3, 3}
+        });
+        REQUIRE(cg.Neighbors(1, 2, Connectivity::HexFlatEven).GetPoints() == Points{
+            {0, 1}, {1, 1}, {2, 1},
+            {0, 2},         {2, 2},
+                    {1, 3}
+        });
+
+        // Corner/edge clipping and out-of-bounds
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexPointyOdd).GetPoints() == Points{{1, 0}, {0, 1}});
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexPointyEven).GetPoints() == Points{{1, 0}, {0, 1}, {1, 1}});
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexFlatOdd).GetPoints() == Points{{1, 0}, {0, 1}});
+        REQUIRE(g.Neighbors(0, 0, Connectivity::HexFlatEven).GetPoints() == Points{{1, 0}, {0, 1}, {1, 1}});
+        REQUIRE(g.Neighbors(10, 10, Connectivity::HexPointyOdd).IsEmpty());
+    }
+
+    SECTION("Bidirectional adjacency symmetry across all 4 hex modes") {
+        Grid<int> g(6, 6, 0);
+        const Connectivity modes[] = {
+            Connectivity::HexPointyOdd,
+            Connectivity::HexPointyEven,
+            Connectivity::HexFlatOdd,
+            Connectivity::HexFlatEven
+        };
+
+        for(auto mode : modes) {
+            for(int y = 0; y < g.GetHeight(); ++y) {
+                for(int x = 0; x < g.GetWidth(); ++x) {
+                    const Point a{x, y};
+                    auto na = g.Neighbors(a, mode);
+                    REQUIRE(na.GetCount() <= 6);
+                    REQUIRE_FALSE(na.Contains(a));
+                    for(const Point &b : na.GetPoints()) {
+                        REQUIRE(g.Neighbors(b, mode).Contains(a));
+                    }
+                }
+            }
+        }
+    }
+
+    SECTION("Transpose duality between pointy and flat layouts") {
+        Grid<int> g(6, 5, 0);
+        auto tv = g.TransposedView();
+        auto checkDuality = [](auto viewA, auto viewB, Connectivity modeA, Connectivity modeB) {
+            for(int y = 0; y < viewA.GetHeight(); ++y) {
+                for(int x = 0; x < viewA.GetWidth(); ++x) {
+                    auto nbA = viewA.Neighbors(x, y, modeA);
+                    auto nbB = viewB.Neighbors(y, x, modeB);
+                    REQUIRE(nbA.GetCount() == nbB.GetCount());
+                    for(const Point &p : nbA.GetPoints()) {
+                        REQUIRE(nbB.Contains(p.Y, p.X));
+                    }
+                }
+            }
+        };
+
+        checkDuality(g.GetView(), tv, Connectivity::HexPointyOdd, Connectivity::HexFlatOdd);
+        checkDuality(g.GetView(), tv, Connectivity::HexPointyEven, Connectivity::HexFlatEven);
+
+        // Sliced view transposed duality (odd origin)
+        auto sub = g.Slice(1, 1, 4, 3);
+        checkDuality(sub, sub.TransposedView(), Connectivity::HexPointyOdd, Connectivity::HexFlatOdd);
+        checkDuality(sub, sub.TransposedView(), Connectivity::HexPointyEven, Connectivity::HexFlatEven);
+    }
+
+    SECTION("Slice preserves parent-grid hex parity for Neighbors and FloodFind") {
+        Grid<int> g(6, 6, 0);
+        auto sub = g.Slice(1, 1, 4, 4);
+        const Point origin = sub.GetOrigin();
+        REQUIRE(origin == Point(1, 1));
+
+        const Connectivity modes[] = {
+            Connectivity::HexPointyOdd,
+            Connectivity::HexPointyEven,
+            Connectivity::HexFlatOdd,
+            Connectivity::HexFlatEven
+        };
+
+        for(auto mode : modes) {
+            for(int y = 0; y < sub.GetHeight(); ++y) {
+                for(int x = 0; x < sub.GetWidth(); ++x) {
+                    const Point local{x, y};
+                    const Point parent{x + origin.X, y + origin.Y};
+
+                    auto subNb = sub.Neighbors(local, mode);
+                    auto parentNb = g.Neighbors(parent, mode);
+
+                    std::vector<Point> expected;
+                    for(const Point &pp : parentNb.GetPoints()) {
+                        const Point lp{pp.X - origin.X, pp.Y - origin.Y};
+                        if(sub.IsInside(lp)) {
+                            expected.push_back(pp);
+                        }
+                    }
+
+                    std::vector<Point> actual;
+                    for(const Point &lp : subNb.GetPoints()) {
+                        actual.push_back({lp.X + origin.X, lp.Y + origin.Y});
+                    }
+                    REQUIRE(actual == expected);
+                }
+            }
+        }
+
+        // FloodFind inside odd-origin slice follows parent parity, not 0-based local parity
+        g(2, 1) = 1; // local (1, 0) -> parent Y=1 (odd)
+        g(2, 2) = 1; // local (1, 1) -> parent Y=2 (even)
+        g(3, 3) = 1; // local (2, 2) -> parent Y=3 (odd)
+        REQUIRE(sub.FloodFind(1, 0, Connectivity::HexPointyOdd).GetCount() == 2);
+        REQUIRE(sub.FloodFind(1, 0, Connectivity::HexPointyEven).GetCount() == 3);
+    }
+
+    SECTION("FloodFind and FloodFill along hex diagonal chains") {
+        // Pointy-odd chain: (1,0) -> (1,1) -> (2,2) -> (2,3)
+        Grid<int> pointy = {
+            {0, 1, 0, 0},
+            {0, 1, 0, 0},
+            {0, 0, 1, 0},
+            {0, 0, 1, 0}
+        };
+        REQUIRE(pointy.FloodFind(1, 0, Connectivity::HexPointyOdd).GetCount() == 4);
+        REQUIRE(pointy.FloodFind(1, 0, Connectivity::HexPointyEven).GetCount() == 2);
+        REQUIRE(pointy.FloodFind(1, 0, Connectivity::Four).GetCount() == 2);
+        REQUIRE(pointy.FloodFind(1, 0, [](int v) { return v == 1; }, Connectivity::HexPointyOdd).GetCount() == 4);
+
+        REQUIRE(pointy.FloodFill(1, 0, 9, Connectivity::HexPointyOdd) == 4);
+        REQUIRE(pointy(1, 0) == 9);
+        REQUIRE(pointy(2, 3) == 9);
+
+        // Pointy-even chain: (0,0) -> (1,1) -> (1,2) -> (2,3)
+        Grid<int> pointyEven = {
+            {1, 0, 0, 0},
+            {0, 1, 0, 0},
+            {0, 1, 0, 0},
+            {0, 0, 1, 0}
+        };
+        REQUIRE(pointyEven.FloodFind(0, 0, Connectivity::HexPointyEven).GetCount() == 4);
+        REQUIRE(pointyEven.FloodFind(0, 0, Connectivity::HexPointyOdd).GetCount() == 1);
+
+        // Flat-odd chain: (0,1) -> (1,1) -> (2,2) -> (3,2)
+        Grid<int> flat = {
+            {0, 0, 0, 0},
+            {1, 1, 0, 0},
+            {0, 0, 1, 1},
+            {0, 0, 0, 0}
+        };
+        REQUIRE(flat.FloodFind(0, 1, Connectivity::HexFlatOdd).GetCount() == 4);
+        REQUIRE(flat.FloodFind(0, 1, Connectivity::HexFlatEven).GetCount() == 2);
+        REQUIRE(flat.FloodFind(0, 1, Connectivity::Four).GetCount() == 2);
+        REQUIRE(flat.FloodFill(0, 1, 7, Connectivity::HexFlatOdd) == 4);
+        REQUIRE(flat(3, 2) == 7);
+    }
+
+    SECTION("Custom GridTraits with default hex connectivity") {
+        Grid<int, HexPointyOddTraits> pointyMap = {
+            {0, 1, 0, 0},
+            {0, 1, 0, 0},
+            {0, 0, 1, 0},
+            {0, 0, 1, 0}
+        };
+        REQUIRE(pointyMap.Neighbors(2, 2).GetCount() == 6);
+        REQUIRE(pointyMap.FloodFind(1, 0).GetCount() == 4);
+        REQUIRE(pointyMap.FloodFill(1, 0, 5) == 4);
+        REQUIRE(pointyMap(2, 3) == 5);
+
+        Grid<int, HexFlatEvenTraits> flatMap = {
+            {1, 0, 0, 0},
+            {0, 1, 0, 0},
+            {0, 1, 1, 0},
+            {0, 0, 0, 0}
+        };
+        // Flat-even chain: (0,0) [X=0 shifted down] -> (1,1) -> (1,2) -> (2,2)
+        REQUIRE(flatMap.Neighbors(2, 1).GetCount() == 6);
+        REQUIRE(flatMap.FloodFind(0, 0).GetCount() == 4);
+        REQUIRE(flatMap.FloodFill(0, 0, 8) == 4);
+        REQUIRE(flatMap(2, 2) == 8);
+    }
+}
+
+namespace {
+    int NextMonsterId() {
+        static int id = 100;
+        return ++id;
+    }
+
+    int MakeEmptySentinel() {
+        return -99;
+    }
+
+    struct FilterDungeonTraits : GridTraits<int, FilterDungeonTraits> {
+        static int EmptyValue() { return -99; }
+    };
+}
+
+TEST_CASE("Grid filtering, KeepEmpty/KeepNotEmpty, Remove*, FilterRandomly, and Generate",
+          "[Grid][GridSelection][GridAlgorithms]") {
+    SECTION("Grid and GridView Filter, KeepEmpty, KeepNotEmpty, and const overloads") {
+        Grid<int, FilterDungeonTraits> map = {
+            {-99,   1, -99},
+            {  2, -99,   3},
+            {-99,   4, -99}
+        };
+        const auto &cmap = map;
+
+        REQUIRE(map.KeepEmpty().GetCount() == 5);
+        REQUIRE(cmap.KeepEmpty().GetCount() == 5);
+        REQUIRE(map.KeepNotEmpty().GetCount() == 4);
+        REQUIRE(cmap.KeepNotEmpty().GetCount() == 4);
+
+        auto gtTwo = map.Filter([](int v) { return v > 2; });
+        REQUIRE(gtTwo.GetPoints() == Points{{2, 1}, {1, 2}});
+
+        auto topHalf = map.Filter([](Point p, int v) { return p.Y == 0 && v != -99; });
+        REQUIRE(topHalf.GetPoints() == Points{{1, 0}});
+
+        auto exactOne = cmap.Filter(1);
+        REQUIRE(exactOne.GetPoints() == Points{{1, 0}});
+
+        auto sliceEmpty = map.Slice(0, 0, 2, 2).KeepEmpty();
+        REQUIRE(sliceEmpty.GetPoints() == Points{{0, 0}, {1, 1}});
+    }
+
+    SECTION("GridSelection lvalue and rvalue chaining: Filter, Remove, Keep*, Remove*, FilterRandomly") {
+        Grid<int> g = {
+            {0, 1, 2, 0},
+            {3, 0, 0, 4},
+            {0, 5, 6, 0}
+        };
+
+        // Lvalue chaining
+        auto sel = g.GetView().ToSelection();
+        sel.RemoveEmpty().Remove([](int v) { return v > 4; });
+        REQUIRE(sel.GetPoints() == Points{{1, 0}, {2, 0}, {0, 1}, {3, 1}});
+
+        sel.Filter([](Point p, int) { return p.Y == 0; });
+        REQUIRE(sel.GetPoints() == Points{{1, 0}, {2, 0}});
+
+        sel.Remove(2);
+        REQUIRE(sel.GetPoints() == Points{{1, 0}});
+
+        // Rvalue chaining with KeepNotEmpty / RemoveNotEmpty / KeepEmpty
+        auto onlyZeros = g.GetView().ToSelection().RemoveNotEmpty();
+        REQUIRE(onlyZeros.GetCount() == 6);
+        auto stillZeros = std::move(onlyZeros).KeepEmpty();
+        REQUIRE(stillZeros.GetCount() == 6);
+        REQUIRE(std::move(stillZeros).KeepNotEmpty().IsEmpty());
+
+        // FilterRandomly(ratio) boundary and seeded checks
+        std::mt19937 rng(42);
+        REQUIRE(g.KeepEmpty().FilterRandomly(0.0, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(-0.5, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(1.0, rng).GetCount() == 6);
+        REQUIRE(g.KeepEmpty().FilterRandomly(2.5, rng).GetCount() == 6);
+
+        auto ratioSel = g.GetView().ToSelection().FilterRandomly(0.5, rng);
+        REQUIRE(ratioSel.GetCount() > 0);
+        REQUIRE(ratioSel.GetCount() < 12);
+
+        // FilterRandomly(count) boundary, uniqueness, and order preservation
+        REQUIRE(g.KeepEmpty().FilterRandomly(0, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(-3, rng).IsEmpty());
+        REQUIRE(g.KeepEmpty().FilterRandomly(100, rng).GetCount() == 6);
+
+        auto countSel = g.KeepEmpty().FilterRandomly(2, rng);
+        REQUIRE(countSel.GetCount() == 2);
+        REQUIRE(countSel.GetPoint(0) != countSel.GetPoint(1));
+        REQUIRE(g.KeepEmpty().Contains(countSel.GetPoint(0)));
+        REQUIRE(g.KeepEmpty().Contains(countSel.GetPoint(1)));
+        // Order preserved in row-major order
+        const Point p0 = countSel.GetPoint(0);
+        const Point p1 = countSel.GetPoint(1);
+        REQUIRE((p0.Y < p1.Y || (p0.Y == p1.Y && p0.X < p1.X)));
+    }
+
+    SECTION("RowRange, ColumnRange, RowSelection, and ColumnSelection filtering") {
+        Grid<int> g = {
+            {0, 0, 0},
+            {1, 0, 2},
+            {0, 0, 0},
+            {3, 4, 5}
+        };
+
+        // RowRange returns RowSelection (identical to FindRows)
+        auto emptyRows = g.Rows().KeepEmpty();
+        REQUIRE(emptyRows.GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(g.Rows().Filter([](int v) { return v == 0; }, MatchMode::All).GetIndices() == std::vector<int>{0, 2});
+
+        auto nonEmptyRows = g.Rows().KeepNotEmpty();
+        REQUIRE(nonEmptyRows.GetIndices() == std::vector<int>{1, 3});
+
+        // RowSelection chaining: Remove, Filter, Keep*, Remove*, FilterRandomly
+        auto fullRows = g.Rows().KeepNotEmpty().Filter([](int v) { return v > 0; }, MatchMode::All);
+        REQUIRE(fullRows.GetIndices() == std::vector<int>{3});
+
+        auto rmRows = g.Rows().Filter([](GridView<const int>) { return true; }).RemoveEmpty();
+        REQUIRE(rmRows.GetIndices() == std::vector<int>{1, 3});
+        rmRows.RemoveNotEmpty(MatchMode::All);
+        REQUIRE(rmRows.GetIndices() == std::vector<int>{1});
+
+        std::mt19937 rng(7);
+        REQUIRE(g.Rows().FilterRandomly(2, rng).GetCount() == 2);
+        REQUIRE(g.Rows().FilterRandomly(0.0, rng).IsEmpty());
+        REQUIRE(g.Rows().FilterRandomly(1.0, rng).GetCount() == 4);
+
+        // ColumnRange and ColumnSelection
+        Grid<int> cg = {
+            {0, 1, 0, 4},
+            {0, 0, 0, 5}
+        };
+        REQUIRE(cg.Columns().KeepEmpty().GetIndices() == std::vector<int>{0, 2});
+        REQUIRE(cg.Columns().KeepNotEmpty().GetIndices() == std::vector<int>{1, 3});
+        REQUIRE(cg.Columns().KeepNotEmpty().Remove(5, MatchMode::Any).GetIndices() == std::vector<int>{1});
+        REQUIRE(cg.Columns().FilterRandomly(2, rng).GetCount() == 2);
+        REQUIRE(cg.Columns().Filter([](GridView<const int>) { return true; }).RemoveEmpty().GetIndices() == std::vector<int>{1, 3});
+    }
+
+    SECTION("Generate on Grid, GridView, GridSelection, RowSelection, ColumnSelection") {
+        Grid<int> g(3, 3, 0);
+        g.Generate(&MakeEmptySentinel);
+        for(int v : g) { REQUIRE(v == -99); }
+
+        g.Slice(1, 0, 2, 2).Generate([](Point p) { return p.X * 10 + p.Y; });
+        REQUIRE(g(1, 0) == 0);
+        REQUIRE(g(2, 0) == 10);
+        REQUIRE(g(1, 1) == 1);
+        REQUIRE(g(2, 1) == 11);
+
+        g.Rows().Filter([](GridView<const int> r) { return r.GetOrigin().Y == 2; }).Generate([](int x, int y) { return x + y; });
+        REQUIRE(g(0, 2) == 2);
+        REQUIRE(g(1, 2) == 3);
+        REQUIRE(g(2, 2) == 4);
+
+        g.Columns().Filter([](GridView<const int> c) { return c.GetOrigin().X == 0; }).Generate([]() { return 77; });
+        REQUIRE(g(0, 0) == 77);
+        REQUIRE(g(0, 1) == 77);
+        REQUIRE(g(0, 2) == 77);
+    }
+
+    SECTION("Real-world chaining workflows") {
+        constexpr int POTION_TILE = 42;
+        Grid<int> map(5, 5, 0);
+        std::mt19937 rng(123);
+
+        // Place exactly 2 potions on empty tiles
+        map.KeepEmpty().FilterRandomly(2, rng).Fill(POTION_TILE);
+        REQUIRE(map.Filter(POTION_TILE).GetCount() == 2);
+
+        // Spawn monsters on empty tiles outside player's immediate neighbors
+        const Point player{2, 2};
+        auto spawned = Difference(map.KeepEmpty(), map.Neighbors(player, Connectivity::Eight));
+        spawned.Remove([&](Point p, int) { return p == player; });
+        const size_t beforeCount = spawned.GetCount();
+        REQUIRE(beforeCount == 25 - 2 - 9);
+
+        spawned.FilterRandomly(0.5, rng).Generate(&NextMonsterId);
+        int monsterCount = 0;
+        for(int v : map) {
+            if(v >= 100) { ++monsterCount; }
+        }
+        REQUIRE(monsterCount == static_cast<int>(spawned.GetCount()));
+    }
+}
