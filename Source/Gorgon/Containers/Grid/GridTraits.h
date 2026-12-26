@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../Graphics/Color.h"
 #include <type_traits>
 
 namespace Gorgon::Containers {
@@ -165,6 +166,32 @@ namespace Gorgon::Containers {
         static bool IsOpaque(const T_ &cell) {
             return !Self::IsEmpty(cell);
         }
+    };
+
+    /// Specialization of GridTraits for Graphics::RGBA pixels.
+    template<>
+    struct GridTraits<Graphics::RGBA> {
+        using ValueType = Graphics::RGBA;
+        static constexpr Connectivity DefaultConnectivity = Connectivity::Eight;
+        static Graphics::RGBA EmptyValue() { return Graphics::RGBA{0, 0, 0, 0}; }
+        static bool IsEmpty(const Graphics::RGBA &cell) { return cell.A == 0; }
+        static bool IsWalkable(const Graphics::RGBA &cell) { return cell.A == 0; }
+        static float MoveCost(const Graphics::RGBA &) { return 1.0f; }
+        static float MoveCost(const Graphics::RGBA &, const Graphics::RGBA &) { return 1.0f; }
+        static bool IsOpaque(const Graphics::RGBA &cell) { return cell.A > 63; }
+    };
+
+    /// Specialization of GridTraits for Graphics::RGBAf pixels.
+    template<>
+    struct GridTraits<Graphics::RGBAf> {
+        using ValueType = Graphics::RGBAf;
+        static constexpr Connectivity DefaultConnectivity = Connectivity::Eight;
+        static Graphics::RGBAf EmptyValue() { return Graphics::RGBAf{0.0f, 0.0f, 0.0f, 0.0f}; }
+        static bool IsEmpty(const Graphics::RGBAf &cell) { return cell.A == 0.0f; }
+        static bool IsWalkable(const Graphics::RGBAf &cell) { return cell.A == 0.0f; }
+        static float MoveCost(const Graphics::RGBAf &) { return 1.0f; }
+        static float MoveCost(const Graphics::RGBAf &, const Graphics::RGBAf &) { return 1.0f; }
+        static bool IsOpaque(const Graphics::RGBAf &cell) { return cell.A > 0.25f; }
     };
 
 }
