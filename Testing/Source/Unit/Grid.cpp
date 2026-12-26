@@ -3267,15 +3267,24 @@ TEST_CASE("Grid filtering, KeepEmpty/KeepNotEmpty, Remove*, FilterRandomly, and 
             {0, 5, 6, 0}
         };
 
-        // Lvalue chaining
+        // Lvalue filtering returns a copy without mutating the source selection
         auto sel = g.GetView().ToSelection();
-        sel.RemoveEmpty().Remove([](int v) { return v > 4; });
+        auto nonEmpty = sel.RemoveEmpty();
+        REQUIRE(sel.GetCount() == 12); // original untouched
+        REQUIRE(nonEmpty.GetCount() == 6);
+
+        // Const lvalue filtering also works
+        const auto &cSel = sel;
+        REQUIRE(cSel.RemoveEmpty().GetCount() == 6);
+
+        // Explicit self-assignment and chaining
+        sel = sel.RemoveEmpty().Remove([](int v) { return v > 4; });
         REQUIRE(sel.GetPoints() == Points{{1, 0}, {2, 0}, {0, 1}, {3, 1}});
 
-        sel.Filter([](Point p, int) { return p.Y == 0; });
+        sel = sel.Filter([](Point p, int) { return p.Y == 0; });
         REQUIRE(sel.GetPoints() == Points{{1, 0}, {2, 0}});
 
-        sel.Remove(2);
+        sel = sel.Remove(2);
         REQUIRE(sel.GetPoints() == Points{{1, 0}});
 
         // Rvalue chaining with KeepNotEmpty / RemoveNotEmpty / KeepEmpty
@@ -3334,7 +3343,10 @@ TEST_CASE("Grid filtering, KeepEmpty/KeepNotEmpty, Remove*, FilterRandomly, and 
 
         auto rmRows = g.Rows().Filter([](GridView<const int>) { return true; }).RemoveEmpty();
         REQUIRE(rmRows.GetIndices() == std::vector<int>{1, 3});
-        rmRows.RemoveNotEmpty(MatchMode::All);
+        auto partialRows = rmRows.RemoveNotEmpty(MatchMode::All);
+        REQUIRE(rmRows.GetIndices() == std::vector<int>{1, 3}); // original untouched
+        REQUIRE(partialRows.GetIndices() == std::vector<int>{1});
+        rmRows = rmRows.RemoveNotEmpty(MatchMode::All);
         REQUIRE(rmRows.GetIndices() == std::vector<int>{1});
 
         std::mt19937 rng(7);
@@ -3388,16 +3400,18 @@ TEST_CASE("Grid filtering, KeepEmpty/KeepNotEmpty, Remove*, FilterRandomly, and 
         // Spawn monsters on empty tiles outside player's immediate neighbors
         const Point player{2, 2};
         auto spawned = Difference(map.KeepEmpty(), map.Neighbors(player, Connectivity::Eight));
-        spawned.Remove([&](Point p, int) { return p == player; });
+        spawned = spawned.Remove([&](Point p, int) { return p == player; });
         const size_t beforeCount = spawned.GetCount();
         REQUIRE(beforeCount == 25 - 2 - 9);
 
-        spawned.FilterRandomly(0.5, rng).Generate(&NextMonsterId);
+        auto chosen = spawned.FilterRandomly(0.5, rng);
+        REQUIRE(spawned.GetCount() == beforeCount); // original untouched
+        chosen.Generate(&NextMonsterId);
         int monsterCount = 0;
         for(int v : map) {
             if(v >= 100) { ++monsterCount; }
         }
-        REQUIRE(monsterCount == static_cast<int>(spawned.GetCount()));
+        REQUIRE(monsterCount == static_cast<int>(chosen.GetCount()));
     }
 }
 
@@ -3433,10 +3447,9 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
         auto ovSub2 = sub.On(overlay.GetView());
         REQUIRE(ovSub2(0, 0) == 2.5f);
 
-        // In-place Rebind mutates *this and returns a reference to *this
+        // In-place Rebind mutates *this (returns void)
         Grid<int> other(4, 3, 0);
-        auto &rebound = sub.Rebind(other);
-        REQUIRE(&rebound == &sub);
+        sub.Rebind(other);
         sub.Fill(77);
         REQUIRE(other(1, 0) == 77);
         REQUIRE(other(2, 1) == 77);
@@ -3481,10 +3494,9 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
         auto constSel = sel.On(cFog);
         for(uint8_t v : constSel) { REQUIRE(v == 1); }
 
-        // In-place Rebind mutates *this without changing coordinates
+        // In-place Rebind mutates *this without changing coordinates (returns void)
         Grid<int> dest(4, 3, 0);
-        auto &rebound = sel.Rebind(dest);
-        REQUIRE(&rebound == &sel);
+        sel.Rebind(dest);
         sel.Fill(42);
         REQUIRE(dest(0, 0) == 42);
         REQUIRE(dest(2, 1) == 42);
@@ -3516,10 +3528,9 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
         REQUIRE(colTarget(1, 4) == 3.0f);
         REQUIRE(colTarget(0, 0) == 0.0f);
 
-        // In-place Rebind on RowSelection and ColumnSelection
+        // In-place Rebind on RowSelection and ColumnSelection (returns void)
         Grid<int> rowDest(6, 3, 0);
-        auto &rBound = emptyRows.Rebind(rowDest);
-        REQUIRE(&rBound == &emptyRows);
+        emptyRows.Rebind(rowDest);
         emptyRows.Fill(7);
         REQUIRE(rowDest(5, 0) == 7);
         REQUIRE(rowDest(0, 1) == 0);
@@ -3527,8 +3538,7 @@ TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][Gr
 
         auto cols = map.Columns().Filter(2, MatchMode::Any);
         Grid<int> colDest(4, 5, 0);
-        auto &cBound = cols.Rebind(colDest);
-        REQUIRE(&cBound == &cols);
+        cols.Rebind(colDest);
         cols.Fill(9);
         REQUIRE(colDest(1, 0) == 9);
         REQUIRE(colDest(1, 4) == 9);

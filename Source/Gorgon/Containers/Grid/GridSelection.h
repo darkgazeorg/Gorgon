@@ -309,17 +309,17 @@ namespace Gorgon::Containers {
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
                                   (!std::is_const_v<O_> || std::is_const_v<T_>), int> = 0>
-        GridSelection &Rebind(GridView<O_, OTraits_> target);
+        void Rebind(GridView<O_, OTraits_> target);
 
         /// Rebinds this selection in place onto another Grid without copying coordinates.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int> = 0>
-        GridSelection &Rebind(Grid<O_, OTraits_> &target);
+        void Rebind(Grid<O_, OTraits_> &target);
 
         /// Rebinds this const selection in place onto a const Grid without copying coordinates.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int> = 0>
-        GridSelection &Rebind(const Grid<O_, OTraits_> &target);
+        void Rebind(const Grid<O_, OTraits_> &target);
 
         /// Allows converting a mutable GridSelection to a const GridSelection.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -451,176 +451,181 @@ namespace Gorgon::Containers {
 
         /// Retains only selected cells for which pred returns true (discards non-matching cells).
         /// Supports predicates taking `(Point, const T&)` or `(const T&)`.
+        /// Returns a filtered copy retaining only selected cells for which pred returns true.
         template<class Pred_,
                  std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
                                   std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
-        GridSelection &Filter(Pred_ &&pred) & {
+        GridSelection Filter(Pred_ &&pred) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).Filter(std::forward<Pred_>(pred));
+        }
+
+        /// Retains only selected cells for which pred returns true (moves in place).
+        template<class Pred_,
+                 std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
+                                  std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
+        GridSelection Filter(Pred_ &&pred) && {
             auto &vec = points.Points;
             vec.erase(std::remove_if(vec.begin(), vec.end(), [&](const Geometry::Point &pt) {
                 ASSERT(IsInside(pt), "Selected point out of grid bounds");
                 return !internal::InvokeCellPred(pred, pt, static_cast<const RawType &>(data[pt.X * stride.Width + pt.Y * stride.Height]));
             }), vec.end());
-            return *this;
+            return std::move(*this);
         }
 
-        /// Retains only selected cells for which pred returns true (rvalue chainable overload).
-        template<class Pred_,
-                 std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
-                                  std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
-        GridSelection &&Filter(Pred_ &&pred) && {
-            return std::move(Filter(std::forward<Pred_>(pred)));
-        }
-
-        /// Retains only selected cells equal to value (discards non-matching cells).
+        /// Returns a filtered copy retaining only selected cells equal to value.
         template<class Val_,
                  std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
                                   !std::is_invocable_v<Val_ &, const RawType &> &&
                                   internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
-        GridSelection &Filter(const Val_ &value) & {
+        GridSelection Filter(const Val_ &value) const & {
             return Filter([&](const RawType &cell) { return cell == value; });
         }
 
-        /// Retains only selected cells equal to value (rvalue chainable overload).
+        /// Retains only selected cells equal to value (moves in place).
         template<class Val_,
                  std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
                                   !std::is_invocable_v<Val_ &, const RawType &> &&
                                   internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
-        GridSelection &&Filter(const Val_ &value) && {
-            return std::move(Filter(value));
+        GridSelection Filter(const Val_ &value) && {
+            return std::move(*this).Filter([&](const RawType &cell) { return cell == value; });
         }
 
-        /// Retains only selected cells considered empty by Traits::IsEmpty.
-        GridSelection &KeepEmpty() & {
+        /// Returns a filtered copy retaining only selected cells considered empty by Traits::IsEmpty.
+        GridSelection KeepEmpty() const & {
             return Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); });
         }
 
-        /// Retains only selected cells considered empty by Traits::IsEmpty (rvalue chainable overload).
-        GridSelection &&KeepEmpty() && {
-            return std::move(KeepEmpty());
+        /// Retains only selected cells considered empty by Traits::IsEmpty (moves in place).
+        GridSelection KeepEmpty() && {
+            return std::move(*this).Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); });
         }
 
-        /// Retains only selected cells not considered empty by Traits::IsEmpty.
-        GridSelection &KeepNotEmpty() & {
+        /// Returns a filtered copy retaining only selected cells not considered empty by Traits::IsEmpty.
+        GridSelection KeepNotEmpty() const & {
             return Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); });
         }
 
-        /// Retains only selected cells not considered empty by Traits::IsEmpty (rvalue chainable overload).
-        GridSelection &&KeepNotEmpty() && {
-            return std::move(KeepNotEmpty());
+        /// Retains only selected cells not considered empty by Traits::IsEmpty (moves in place).
+        GridSelection KeepNotEmpty() && {
+            return std::move(*this).Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); });
         }
 
-        /// Removes selected cells for which pred returns true (retains non-matching cells).
+        /// Returns a filtered copy removing selected cells for which pred returns true.
         /// Supports predicates taking `(Point, const T&)` or `(const T&)`.
         template<class Pred_,
                  std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
                                   std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
-        GridSelection &Remove(Pred_ &&pred) & {
+        GridSelection Remove(Pred_ &&pred) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).Remove(std::forward<Pred_>(pred));
+        }
+
+        /// Removes selected cells for which pred returns true (moves in place).
+        template<class Pred_,
+                 std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
+                                  std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
+        GridSelection Remove(Pred_ &&pred) && {
             auto &vec = points.Points;
             vec.erase(std::remove_if(vec.begin(), vec.end(), [&](const Geometry::Point &pt) {
                 ASSERT(IsInside(pt), "Selected point out of grid bounds");
                 return internal::InvokeCellPred(pred, pt, static_cast<const RawType &>(data[pt.X * stride.Width + pt.Y * stride.Height]));
             }), vec.end());
-            return *this;
+            return std::move(*this);
         }
 
-        /// Removes selected cells for which pred returns true (rvalue chainable overload).
-        template<class Pred_,
-                 std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
-                                  std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
-        GridSelection &&Remove(Pred_ &&pred) && {
-            return std::move(Remove(std::forward<Pred_>(pred)));
-        }
-
-        /// Removes selected cells equal to value (retains non-matching cells).
+        /// Returns a filtered copy removing selected cells equal to value.
         template<class Val_,
                  std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
                                   !std::is_invocable_v<Val_ &, const RawType &> &&
                                   internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
-        GridSelection &Remove(const Val_ &value) & {
+        GridSelection Remove(const Val_ &value) const & {
             return Remove([&](const RawType &cell) { return cell == value; });
         }
 
-        /// Removes selected cells equal to value (rvalue chainable overload).
+        /// Removes selected cells equal to value (moves in place).
         template<class Val_,
                  std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
                                   !std::is_invocable_v<Val_ &, const RawType &> &&
                                   internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
-        GridSelection &&Remove(const Val_ &value) && {
-            return std::move(Remove(value));
+        GridSelection Remove(const Val_ &value) && {
+            return std::move(*this).Remove([&](const RawType &cell) { return cell == value; });
         }
 
-        /// Removes selected cells considered empty by Traits::IsEmpty.
-        GridSelection &RemoveEmpty() & {
+        /// Returns a filtered copy removing selected cells considered empty by Traits::IsEmpty.
+        GridSelection RemoveEmpty() const & {
             return Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); });
         }
 
-        /// Removes selected cells considered empty by Traits::IsEmpty (rvalue chainable overload).
-        GridSelection &&RemoveEmpty() && {
-            return std::move(RemoveEmpty());
+        /// Removes selected cells considered empty by Traits::IsEmpty (moves in place).
+        GridSelection RemoveEmpty() && {
+            return std::move(*this).Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); });
         }
 
-        /// Removes selected cells not considered empty by Traits::IsEmpty.
-        GridSelection &RemoveNotEmpty() & {
+        /// Returns a filtered copy removing selected cells not considered empty by Traits::IsEmpty.
+        GridSelection RemoveNotEmpty() const & {
             return Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); });
         }
 
-        /// Removes selected cells not considered empty by Traits::IsEmpty (rvalue chainable overload).
-        GridSelection &&RemoveNotEmpty() && {
-            return std::move(RemoveNotEmpty());
+        /// Removes selected cells not considered empty by Traits::IsEmpty (moves in place).
+        GridSelection RemoveNotEmpty() && {
+            return std::move(*this).Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); });
         }
 
-        /// Randomly retains each selected cell independently with probability ratio (clamped to [0, 1]).
+        /// Returns a copy randomly retaining each selected cell independently with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        GridSelection &FilterRandomly(Real_ ratio, URBG_ &&rng) & {
+        GridSelection FilterRandomly(Real_ ratio, URBG_ &&rng) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).FilterRandomly(ratio, std::forward<URBG_>(rng));
+        }
+
+        /// Randomly retains each selected cell independently with probability ratio (moves in place).
+        template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+        GridSelection FilterRandomly(Real_ ratio, URBG_ &&rng) && {
             internal::FilterVectorRandomlyRatio(points.Points, double(ratio), rng);
-            return *this;
+            return std::move(*this);
         }
 
-        /// Randomly retains each selected cell independently with probability ratio (rvalue chainable overload).
-        template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        GridSelection &&FilterRandomly(Real_ ratio, URBG_ &&rng) && {
-            return std::move(FilterRandomly(ratio, std::forward<URBG_>(rng)));
-        }
-
-        /// Randomly retains each selected cell independently with probability ratio using the default RNG.
+        /// Returns a copy randomly retaining each selected cell independently with probability ratio using the default RNG.
         template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        GridSelection &FilterRandomly(Real_ ratio) & {
+        GridSelection FilterRandomly(Real_ ratio) const & {
             return FilterRandomly(ratio, internal::DefaultGridRng());
         }
 
-        /// Randomly retains each selected cell independently with probability ratio using the default RNG (rvalue).
+        /// Randomly retains each selected cell independently with probability ratio using the default RNG (moves in place).
         template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        GridSelection &&FilterRandomly(Real_ ratio) && {
-            return std::move(FilterRandomly(ratio));
+        GridSelection FilterRandomly(Real_ ratio) && {
+            return std::move(*this).FilterRandomly(ratio, internal::DefaultGridRng());
         }
 
-        /// Randomly retains up to count selected cells uniformly without replacement, preserving order.
+        /// Returns a copy randomly retaining up to count selected cells uniformly without replacement, preserving order.
         template<class Int_, class URBG_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        GridSelection &FilterRandomly(Int_ count, URBG_ &&rng) & {
+        GridSelection FilterRandomly(Int_ count, URBG_ &&rng) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).FilterRandomly(count, std::forward<URBG_>(rng));
+        }
+
+        /// Randomly retains up to count selected cells uniformly without replacement (moves in place).
+        template<class Int_, class URBG_,
+                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+        GridSelection FilterRandomly(Int_ count, URBG_ &&rng) && {
             internal::FilterVectorRandomlyCount(points.Points, count <= 0 ? size_t(0) : size_t(count), rng);
-            return *this;
+            return std::move(*this);
         }
 
-        /// Randomly retains up to count selected cells uniformly without replacement (rvalue chainable overload).
-        template<class Int_, class URBG_,
-                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        GridSelection &&FilterRandomly(Int_ count, URBG_ &&rng) && {
-            return std::move(FilterRandomly(count, std::forward<URBG_>(rng)));
-        }
-
-        /// Randomly retains up to count selected cells using the default RNG, preserving order.
+        /// Returns a copy randomly retaining up to count selected cells using the default RNG, preserving order.
         template<class Int_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        GridSelection &FilterRandomly(Int_ count) & {
+        GridSelection FilterRandomly(Int_ count) const & {
             return FilterRandomly(count, internal::DefaultGridRng());
         }
 
-        /// Randomly retains up to count selected cells using the default RNG (rvalue chainable overload).
+        /// Randomly retains up to count selected cells using the default RNG (moves in place).
         template<class Int_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        GridSelection &&FilterRandomly(Int_ count) && {
-            return std::move(FilterRandomly(count));
+        GridSelection FilterRandomly(Int_ count) && {
+            return std::move(*this).FilterRandomly(count, internal::DefaultGridRng());
         }
 
         /// Calls fn for every selected element. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
@@ -1135,17 +1140,17 @@ namespace Gorgon::Containers {
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
                                   (!std::is_const_v<O_> || std::is_const_v<T_>), int> = 0>
-        RowSelection &Rebind(GridView<O_, OTraits_> target);
+        void Rebind(GridView<O_, OTraits_> target);
 
         /// Rebinds this row selection in place onto another Grid without copying row indices.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int> = 0>
-        RowSelection &Rebind(Grid<O_, OTraits_> &target);
+        void Rebind(Grid<O_, OTraits_> &target);
 
         /// Rebinds this const row selection in place onto a const Grid without copying row indices.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int> = 0>
-        RowSelection &Rebind(const Grid<O_, OTraits_> &target);
+        void Rebind(const Grid<O_, OTraits_> &target);
 
         /// Allows converting a mutable RowSelection to a const RowSelection.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -1236,82 +1241,84 @@ namespace Gorgon::Containers {
                  std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, RawType>::value, int> = 0>
         void Generate(Gen_ &&gen);
 
-        /// Retains only selected rows matching the given view predicate, cell predicate, or value.
+        /// Returns a filtered copy retaining only selected rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        RowSelection &Filter(Args_ &&...args) &;
+        RowSelection Filter(Args_ &&...args) const &;
 
-        /// Retains only selected rows matching the given criteria (rvalue chainable overload).
+        /// Retains only selected rows matching the given criteria (moves in place).
         template<class... Args_>
-        RowSelection &&Filter(Args_ &&...args) &&;
+        RowSelection Filter(Args_ &&...args) &&;
 
-        /// Removes selected rows matching the given view predicate, cell predicate, or value.
+        /// Returns a filtered copy removing selected rows matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        RowSelection &Remove(Args_ &&...args) &;
+        RowSelection Remove(Args_ &&...args) const &;
 
-        /// Removes selected rows matching the given criteria (rvalue chainable overload).
+        /// Removes selected rows matching the given criteria (moves in place).
         template<class... Args_>
-        RowSelection &&Remove(Args_ &&...args) &&;
+        RowSelection Remove(Args_ &&...args) &&;
 
-        /// Retains only selected rows considered empty by Traits::IsEmpty under mode.
-        RowSelection &KeepEmpty(MatchMode mode = MatchMode::All) &;
-        /// Retains only selected rows considered empty by Traits::IsEmpty (rvalue chainable overload).
-        RowSelection &&KeepEmpty(MatchMode mode = MatchMode::All) &&;
+        /// Returns a filtered copy retaining only selected rows considered empty by Traits::IsEmpty under mode.
+        RowSelection KeepEmpty(MatchMode mode = MatchMode::All) const &;
+        /// Retains only selected rows considered empty by Traits::IsEmpty (moves in place).
+        RowSelection KeepEmpty(MatchMode mode = MatchMode::All) &&;
 
-        /// Retains only selected rows containing non-empty cells under mode.
-        RowSelection &KeepNotEmpty(MatchMode mode = MatchMode::Any) &;
-        /// Retains only selected rows containing non-empty cells (rvalue chainable overload).
-        RowSelection &&KeepNotEmpty(MatchMode mode = MatchMode::Any) &&;
+        /// Returns a filtered copy retaining only selected rows containing non-empty cells under mode.
+        RowSelection KeepNotEmpty(MatchMode mode = MatchMode::Any) const &;
+        /// Retains only selected rows containing non-empty cells (moves in place).
+        RowSelection KeepNotEmpty(MatchMode mode = MatchMode::Any) &&;
 
-        /// Removes selected rows considered empty by Traits::IsEmpty under mode.
-        RowSelection &RemoveEmpty(MatchMode mode = MatchMode::All) &;
-        /// Removes selected rows considered empty by Traits::IsEmpty (rvalue chainable overload).
-        RowSelection &&RemoveEmpty(MatchMode mode = MatchMode::All) &&;
+        /// Returns a filtered copy removing selected rows considered empty by Traits::IsEmpty under mode.
+        RowSelection RemoveEmpty(MatchMode mode = MatchMode::All) const &;
+        /// Removes selected rows considered empty by Traits::IsEmpty (moves in place).
+        RowSelection RemoveEmpty(MatchMode mode = MatchMode::All) &&;
 
-        /// Removes selected rows containing non-empty cells under mode.
-        RowSelection &RemoveNotEmpty(MatchMode mode = MatchMode::Any) &;
-        /// Removes selected rows containing non-empty cells (rvalue chainable overload).
-        RowSelection &&RemoveNotEmpty(MatchMode mode = MatchMode::Any) &&;
+        /// Returns a filtered copy removing selected rows containing non-empty cells under mode.
+        RowSelection RemoveNotEmpty(MatchMode mode = MatchMode::Any) const &;
+        /// Removes selected rows containing non-empty cells (moves in place).
+        RowSelection RemoveNotEmpty(MatchMode mode = MatchMode::Any) &&;
 
-        /// Randomly retains each selected row independently with probability ratio (clamped to [0, 1]).
+        /// Returns a copy randomly retaining each selected row independently with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        RowSelection &FilterRandomly(Real_ ratio, URBG_ &&rng) & {
-            internal::FilterVectorRandomlyRatio(indices, double(ratio), rng);
-            return *this;
+        RowSelection FilterRandomly(Real_ ratio, URBG_ &&rng) const & {
+            RowSelection copy = Duplicate();
+            return std::move(copy).FilterRandomly(ratio, std::forward<URBG_>(rng));
         }
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        RowSelection &&FilterRandomly(Real_ ratio, URBG_ &&rng) && {
-            return std::move(FilterRandomly(ratio, std::forward<URBG_>(rng)));
+        RowSelection FilterRandomly(Real_ ratio, URBG_ &&rng) && {
+            internal::FilterVectorRandomlyRatio(indices, double(ratio), rng);
+            return std::move(*this);
         }
         template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        RowSelection &FilterRandomly(Real_ ratio) & {
+        RowSelection FilterRandomly(Real_ ratio) const & {
             return FilterRandomly(ratio, internal::DefaultGridRng());
         }
         template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        RowSelection &&FilterRandomly(Real_ ratio) && {
-            return std::move(FilterRandomly(ratio));
+        RowSelection FilterRandomly(Real_ ratio) && {
+            return std::move(*this).FilterRandomly(ratio, internal::DefaultGridRng());
         }
 
-        /// Randomly retains up to count selected rows uniformly without replacement, preserving order.
+        /// Returns a copy randomly retaining up to count selected rows uniformly without replacement, preserving order.
         template<class Int_, class URBG_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        RowSelection &FilterRandomly(Int_ count, URBG_ &&rng) & {
-            internal::FilterVectorRandomlyCount(indices, count <= 0 ? size_t(0) : size_t(count), rng);
-            return *this;
+        RowSelection FilterRandomly(Int_ count, URBG_ &&rng) const & {
+            RowSelection copy = Duplicate();
+            return std::move(copy).FilterRandomly(count, std::forward<URBG_>(rng));
         }
         template<class Int_, class URBG_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        RowSelection &&FilterRandomly(Int_ count, URBG_ &&rng) && {
-            return std::move(FilterRandomly(count, std::forward<URBG_>(rng)));
+        RowSelection FilterRandomly(Int_ count, URBG_ &&rng) && {
+            internal::FilterVectorRandomlyCount(indices, count <= 0 ? size_t(0) : size_t(count), rng);
+            return std::move(*this);
         }
         template<class Int_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        RowSelection &FilterRandomly(Int_ count) & {
+        RowSelection FilterRandomly(Int_ count) const & {
             return FilterRandomly(count, internal::DefaultGridRng());
         }
         template<class Int_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        RowSelection &&FilterRandomly(Int_ count) && {
-            return std::move(FilterRandomly(count));
+        RowSelection FilterRandomly(Int_ count) && {
+            return std::move(*this).FilterRandomly(count, internal::DefaultGridRng());
         }
 
         /// Calls fn for every cell in all selected rows. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
@@ -1470,17 +1477,17 @@ namespace Gorgon::Containers {
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
                                   (!std::is_const_v<O_> || std::is_const_v<T_>), int> = 0>
-        ColumnSelection &Rebind(GridView<O_, OTraits_> target);
+        void Rebind(GridView<O_, OTraits_> target);
 
         /// Rebinds this column selection in place onto another Grid without copying column indices.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int> = 0>
-        ColumnSelection &Rebind(Grid<O_, OTraits_> &target);
+        void Rebind(Grid<O_, OTraits_> &target);
 
         /// Rebinds this const column selection in place onto a const Grid without copying column indices.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int> = 0>
-        ColumnSelection &Rebind(const Grid<O_, OTraits_> &target);
+        void Rebind(const Grid<O_, OTraits_> &target);
 
         /// Allows converting a mutable ColumnSelection to a const ColumnSelection.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
@@ -1571,82 +1578,84 @@ namespace Gorgon::Containers {
                  std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, RawType>::value, int> = 0>
         void Generate(Gen_ &&gen);
 
-        /// Retains only selected columns matching the given view predicate, cell predicate, or value.
+        /// Returns a filtered copy retaining only selected columns matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        ColumnSelection &Filter(Args_ &&...args) &;
+        ColumnSelection Filter(Args_ &&...args) const &;
 
-        /// Retains only selected columns matching the given criteria (rvalue chainable overload).
+        /// Retains only selected columns matching the given criteria (moves in place).
         template<class... Args_>
-        ColumnSelection &&Filter(Args_ &&...args) &&;
+        ColumnSelection Filter(Args_ &&...args) &&;
 
-        /// Removes selected columns matching the given view predicate, cell predicate, or value.
+        /// Returns a filtered copy removing selected columns matching the given view predicate, cell predicate, or value.
         template<class... Args_>
-        ColumnSelection &Remove(Args_ &&...args) &;
+        ColumnSelection Remove(Args_ &&...args) const &;
 
-        /// Removes selected columns matching the given criteria (rvalue chainable overload).
+        /// Removes selected columns matching the given criteria (moves in place).
         template<class... Args_>
-        ColumnSelection &&Remove(Args_ &&...args) &&;
+        ColumnSelection Remove(Args_ &&...args) &&;
 
-        /// Retains only selected columns considered empty by Traits::IsEmpty under mode.
-        ColumnSelection &KeepEmpty(MatchMode mode = MatchMode::All) &;
-        /// Retains only selected columns considered empty by Traits::IsEmpty (rvalue chainable overload).
-        ColumnSelection &&KeepEmpty(MatchMode mode = MatchMode::All) &&;
+        /// Returns a filtered copy retaining only selected columns considered empty by Traits::IsEmpty under mode.
+        ColumnSelection KeepEmpty(MatchMode mode = MatchMode::All) const &;
+        /// Retains only selected columns considered empty by Traits::IsEmpty (moves in place).
+        ColumnSelection KeepEmpty(MatchMode mode = MatchMode::All) &&;
 
-        /// Retains only selected columns containing non-empty cells under mode.
-        ColumnSelection &KeepNotEmpty(MatchMode mode = MatchMode::Any) &;
-        /// Retains only selected columns containing non-empty cells (rvalue chainable overload).
-        ColumnSelection &&KeepNotEmpty(MatchMode mode = MatchMode::Any) &&;
+        /// Returns a filtered copy retaining only selected columns containing non-empty cells under mode.
+        ColumnSelection KeepNotEmpty(MatchMode mode = MatchMode::Any) const &;
+        /// Retains only selected columns containing non-empty cells (moves in place).
+        ColumnSelection KeepNotEmpty(MatchMode mode = MatchMode::Any) &&;
 
-        /// Removes selected columns considered empty by Traits::IsEmpty under mode.
-        ColumnSelection &RemoveEmpty(MatchMode mode = MatchMode::All) &;
-        /// Removes selected columns considered empty by Traits::IsEmpty (rvalue chainable overload).
-        ColumnSelection &&RemoveEmpty(MatchMode mode = MatchMode::All) &&;
+        /// Returns a filtered copy removing selected columns considered empty by Traits::IsEmpty under mode.
+        ColumnSelection RemoveEmpty(MatchMode mode = MatchMode::All) const &;
+        /// Removes selected columns considered empty by Traits::IsEmpty (moves in place).
+        ColumnSelection RemoveEmpty(MatchMode mode = MatchMode::All) &&;
 
-        /// Removes selected columns containing non-empty cells under mode.
-        ColumnSelection &RemoveNotEmpty(MatchMode mode = MatchMode::Any) &;
-        /// Removes selected columns containing non-empty cells (rvalue chainable overload).
-        ColumnSelection &&RemoveNotEmpty(MatchMode mode = MatchMode::Any) &&;
+        /// Returns a filtered copy removing selected columns containing non-empty cells under mode.
+        ColumnSelection RemoveNotEmpty(MatchMode mode = MatchMode::Any) const &;
+        /// Removes selected columns containing non-empty cells (moves in place).
+        ColumnSelection RemoveNotEmpty(MatchMode mode = MatchMode::Any) &&;
 
-        /// Randomly retains each selected column independently with probability ratio (clamped to [0, 1]).
+        /// Returns a copy randomly retaining each selected column independently with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        ColumnSelection &FilterRandomly(Real_ ratio, URBG_ &&rng) & {
-            internal::FilterVectorRandomlyRatio(indices, double(ratio), rng);
-            return *this;
+        ColumnSelection FilterRandomly(Real_ ratio, URBG_ &&rng) const & {
+            ColumnSelection copy = Duplicate();
+            return std::move(copy).FilterRandomly(ratio, std::forward<URBG_>(rng));
         }
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        ColumnSelection &&FilterRandomly(Real_ ratio, URBG_ &&rng) && {
-            return std::move(FilterRandomly(ratio, std::forward<URBG_>(rng)));
+        ColumnSelection FilterRandomly(Real_ ratio, URBG_ &&rng) && {
+            internal::FilterVectorRandomlyRatio(indices, double(ratio), rng);
+            return std::move(*this);
         }
         template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        ColumnSelection &FilterRandomly(Real_ ratio) & {
+        ColumnSelection FilterRandomly(Real_ ratio) const & {
             return FilterRandomly(ratio, internal::DefaultGridRng());
         }
         template<class Real_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
-        ColumnSelection &&FilterRandomly(Real_ ratio) && {
-            return std::move(FilterRandomly(ratio));
+        ColumnSelection FilterRandomly(Real_ ratio) && {
+            return std::move(*this).FilterRandomly(ratio, internal::DefaultGridRng());
         }
 
-        /// Randomly retains up to count selected columns uniformly without replacement, preserving order.
+        /// Returns a copy randomly retaining up to count selected columns uniformly without replacement, preserving order.
         template<class Int_, class URBG_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        ColumnSelection &FilterRandomly(Int_ count, URBG_ &&rng) & {
-            internal::FilterVectorRandomlyCount(indices, count <= 0 ? size_t(0) : size_t(count), rng);
-            return *this;
+        ColumnSelection FilterRandomly(Int_ count, URBG_ &&rng) const & {
+            ColumnSelection copy = Duplicate();
+            return std::move(copy).FilterRandomly(count, std::forward<URBG_>(rng));
         }
         template<class Int_, class URBG_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        ColumnSelection &&FilterRandomly(Int_ count, URBG_ &&rng) && {
-            return std::move(FilterRandomly(count, std::forward<URBG_>(rng)));
+        ColumnSelection FilterRandomly(Int_ count, URBG_ &&rng) && {
+            internal::FilterVectorRandomlyCount(indices, count <= 0 ? size_t(0) : size_t(count), rng);
+            return std::move(*this);
         }
         template<class Int_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        ColumnSelection &FilterRandomly(Int_ count) & {
+        ColumnSelection FilterRandomly(Int_ count) const & {
             return FilterRandomly(count, internal::DefaultGridRng());
         }
         template<class Int_,
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
-        ColumnSelection &&FilterRandomly(Int_ count) && {
-            return std::move(FilterRandomly(count));
+        ColumnSelection FilterRandomly(Int_ count) && {
+            return std::move(*this).FilterRandomly(count, internal::DefaultGridRng());
         }
 
         /// Calls fn for every cell in all selected columns. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.

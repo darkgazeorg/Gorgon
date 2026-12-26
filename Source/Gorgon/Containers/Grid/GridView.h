@@ -621,7 +621,7 @@ namespace Gorgon::Containers {
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
                                   (!std::is_const_v<O_> || std::is_const_v<T_>), int> = 0>
-        GridView &Rebind(GridView<O_, OTraits_> target) {
+        void Rebind(GridView<O_, OTraits_> target) {
             ASSERT(origin.X >= 0 && origin.Y >= 0 &&
                    origin.X + size.Width <= target.GetWidth() &&
                    origin.Y + size.Height <= target.GetHeight(),
@@ -631,18 +631,17 @@ namespace Gorgon::Containers {
             size = sliced.GetSize();
             stride = sliced.GetStride();
             origin = sliced.GetOrigin();
-            return *this;
         }
 
         /// Rebinds this view in place to the same region ({origin, size}) on target Grid.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_>, int> = 0>
-        GridView &Rebind(Grid<O_, OTraits_> &target);
+        void Rebind(Grid<O_, OTraits_> &target);
 
         /// Rebinds this const view in place to the same region ({origin, size}) on a const target Grid.
         template<class O_, class OTraits_,
                  std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, O_> && std::is_const_v<T_>, int> = 0>
-        GridView &Rebind(const Grid<O_, OTraits_> &target);
+        void Rebind(const Grid<O_, OTraits_> &target);
 
         /// Returns true if this view and other have the same underlying value type, stride,
         /// and parent grid base pointer (computed from data, origin, and stride).
@@ -1645,7 +1644,7 @@ namespace Gorgon::Containers {
     template<class O_, class OTraits_,
              std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
                               (!std::is_const_v<O_> || std::is_const_v<T_>), int>>
-    GridSelection<T_, Traits_> &GridSelection<T_, Traits_>::Rebind(GridView<O_, OTraits_> target) {
+    void GridSelection<T_, Traits_>::Rebind(GridView<O_, OTraits_> target) {
         if(!points.IsEmpty()) {
             ASSERT(size == target.GetSize() || size == Geometry::Size(0, 0),
                    "Target grid dimensions must match selection grid dimensions");
@@ -1657,14 +1656,13 @@ namespace Gorgon::Containers {
         data = target.GetData();
         size = target.GetSize();
         stride = target.GetStride();
-        return *this;
     }
 
     template<class T_, class Traits_>
     template<class O_, class OTraits_,
              std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
                               (!std::is_const_v<O_> || std::is_const_v<T_>), int>>
-    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::Rebind(GridView<O_, OTraits_> target) {
+    void RowSelection<T_, Traits_>::Rebind(GridView<O_, OTraits_> target) {
         if(!indices.empty()) {
             ASSERT(size.Height == target.GetHeight(), "Target grid height must match row selection height");
             for(int r : indices) {
@@ -1676,14 +1674,13 @@ namespace Gorgon::Containers {
         size = target.GetSize();
         stride = target.GetStride();
         origin = target.GetOrigin();
-        return *this;
     }
 
     template<class T_, class Traits_>
     template<class O_, class OTraits_,
              std::enable_if_t<std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
                               (!std::is_const_v<O_> || std::is_const_v<T_>), int>>
-    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::Rebind(GridView<O_, OTraits_> target) {
+    void ColumnSelection<T_, Traits_>::Rebind(GridView<O_, OTraits_> target) {
         if(!indices.empty()) {
             ASSERT(size.Width == target.GetWidth(), "Target grid width must match column selection width");
             for(int c : indices) {
@@ -1695,7 +1692,6 @@ namespace Gorgon::Containers {
         size = target.GetSize();
         stride = target.GetStride();
         origin = target.GetOrigin();
-        return *this;
     }
 
     /// Returns a GridView translated by (x, y) cells using its stride and updating its origin.

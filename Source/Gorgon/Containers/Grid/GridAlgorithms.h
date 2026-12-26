@@ -2068,74 +2068,76 @@ namespace Gorgon::Containers {
 
     template<class T_, class Traits_>
     template<class... Args_>
-    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::Filter(Args_ &&...args) & {
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Filter(Args_ &&...args) const & {
+        RowSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Filter(Args_ &&...args) && {
         indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int r) {
             GridView<const RawType, Traits_> line(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
             return !internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
         }), indices.end());
-        return *this;
+        return std::move(*this);
     }
 
     template<class T_, class Traits_>
     template<class... Args_>
-    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::Filter(Args_ &&...args) && {
-        return std::move(Filter(std::forward<Args_>(args)...));
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Remove(Args_ &&...args) const & {
+        RowSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Remove(std::forward<Args_>(args)...);
     }
 
     template<class T_, class Traits_>
     template<class... Args_>
-    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::Remove(Args_ &&...args) & {
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Remove(Args_ &&...args) && {
         indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int r) {
             GridView<const RawType, Traits_> line(data + std::ptrdiff_t(r) * stride.Height, {size.Width, 1}, stride, {origin.X, origin.Y + r});
             return internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
         }), indices.end());
-        return *this;
+        return std::move(*this);
     }
 
     template<class T_, class Traits_>
-    template<class... Args_>
-    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::Remove(Args_ &&...args) && {
-        return std::move(Remove(std::forward<Args_>(args)...));
-    }
-
-    template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::KeepEmpty(MatchMode mode) & {
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::KeepEmpty(MatchMode mode) const & {
         return Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::KeepEmpty(MatchMode mode) && {
-        return std::move(KeepEmpty(mode));
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::KeepEmpty(MatchMode mode) && {
+        return std::move(*this).Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) & {
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) const & {
         return Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) && {
-        return std::move(KeepNotEmpty(mode));
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) && {
+        return std::move(*this).Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) & {
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) const & {
         return Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) && {
-        return std::move(RemoveEmpty(mode));
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) && {
+        return std::move(*this).Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &RowSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) & {
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) const & {
         return Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    RowSelection<T_, Traits_> &&RowSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
-        return std::move(RemoveNotEmpty(mode));
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
+        return std::move(*this).Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
@@ -2147,74 +2149,76 @@ namespace Gorgon::Containers {
 
     template<class T_, class Traits_>
     template<class... Args_>
-    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::Filter(Args_ &&...args) & {
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Filter(Args_ &&...args) const & {
+        ColumnSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Filter(Args_ &&...args) && {
         indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int c) {
             GridView<const RawType, Traits_> line(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
             return !internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
         }), indices.end());
-        return *this;
+        return std::move(*this);
     }
 
     template<class T_, class Traits_>
     template<class... Args_>
-    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::Filter(Args_ &&...args) && {
-        return std::move(Filter(std::forward<Args_>(args)...));
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Remove(Args_ &&...args) const & {
+        ColumnSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Remove(std::forward<Args_>(args)...);
     }
 
     template<class T_, class Traits_>
     template<class... Args_>
-    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::Remove(Args_ &&...args) & {
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Remove(Args_ &&...args) && {
         indices.erase(std::remove_if(indices.begin(), indices.end(), [&](int c) {
             GridView<const RawType, Traits_> line(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
             return internal::LineMatchesArgs<T_, Traits_>(line, std::forward<Args_>(args)...);
         }), indices.end());
-        return *this;
+        return std::move(*this);
     }
 
     template<class T_, class Traits_>
-    template<class... Args_>
-    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::Remove(Args_ &&...args) && {
-        return std::move(Remove(std::forward<Args_>(args)...));
-    }
-
-    template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::KeepEmpty(MatchMode mode) & {
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::KeepEmpty(MatchMode mode) const & {
         return Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::KeepEmpty(MatchMode mode) && {
-        return std::move(KeepEmpty(mode));
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::KeepEmpty(MatchMode mode) && {
+        return std::move(*this).Filter([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) & {
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) const & {
         return Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) && {
-        return std::move(KeepNotEmpty(mode));
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::KeepNotEmpty(MatchMode mode) && {
+        return std::move(*this).Filter([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) & {
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) const & {
         return Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) && {
-        return std::move(RemoveEmpty(mode));
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::RemoveEmpty(MatchMode mode) && {
+        return std::move(*this).Remove([](const RawType &cell) { return Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) & {
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) const & {
         return Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
-    ColumnSelection<T_, Traits_> &&ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
-        return std::move(RemoveNotEmpty(mode));
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
+        return std::move(*this).Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
     }
 
     template<class T_, class Traits_>
