@@ -2991,12 +2991,13 @@ namespace Gorgon::Containers {
         void CastShadowOctant(GridView<T_, Traits_> view, Geometry::Point start, float maxDistance,
                               OpaquePred_ &isOpaque, DistFn_ &distFn, bool includeWalls,
                               bool useCone, float dirAngle, float coneAngle,
+                              bool allowCornerCutting,
                               int minX, int minY, int bw, std::vector<uint8_t> &seen,
                               std::vector<Geometry::Point> &out,
                               int row, float startSlope, float endSlope,
                               int xx, int xy, int yx, int yy, int scanLimit) {
             using RawT = std::remove_const_t<T_>;
-            if(startSlope < endSlope) {
+            if(allowCornerCutting ? (startSlope < endSlope) : (startSlope <= endSlope + 1e-6f)) {
                 return;
             }
             const int w = view.GetWidth();
@@ -3026,7 +3027,23 @@ namespace Gorgon::Containers {
                     const float dist = distFn(p);
                     const bool opaque = InvokeCellPred(isOpaque, p, static_cast<const RawT &>(view(p)));
 
-                    if(dist <= limit && (!useCone || IsInCone(float(ax - start.X), float(ay - start.Y), dirAngle, coneAngle))) {
+                    bool cornerBlocked = false;
+                    if(!allowCornerCutting) {
+                        const int offX = ax - start.X;
+                        const int offY = ay - start.Y;
+                        if(offX != 0 && offY != 0) {
+                            const Geometry::Point sideX{ax - (offX > 0 ? 1 : -1), ay};
+                            const Geometry::Point sideY{ax, ay - (offY > 0 ? 1 : -1)};
+                            if(sideX.X >= 0 && sideX.Y >= 0 && sideX.X < w && sideX.Y < h &&
+                               sideY.X >= 0 && sideY.Y >= 0 && sideY.X < w && sideY.Y < h &&
+                               InvokeCellPred(isOpaque, sideX, static_cast<const RawT &>(view(sideX))) &&
+                               InvokeCellPred(isOpaque, sideY, static_cast<const RawT &>(view(sideY)))) {
+                                cornerBlocked = true;
+                            }
+                        }
+                    }
+
+                    if(!cornerBlocked && dist <= limit && (!useCone || IsInCone(float(ax - start.X), float(ay - start.Y), dirAngle, coneAngle))) {
                         if(!opaque || includeWalls) {
                             const size_t idx = size_t(ay - minY) * size_t(bw) + size_t(ax - minX);
                             if(!seen[idx]) {
@@ -3036,8 +3053,9 @@ namespace Gorgon::Containers {
                         }
                     }
 
+                    const bool blocksLight = opaque || cornerBlocked;
                     if(blocked) {
-                        if(opaque) {
+                        if(blocksLight) {
                             nextStartSlope = rSlope;
                         }
                         else {
@@ -3045,10 +3063,10 @@ namespace Gorgon::Containers {
                             startSlope = nextStartSlope;
                         }
                     }
-                    else if(opaque && i < scanLimit) {
+                    else if(blocksLight && i < scanLimit) {
                         blocked = true;
                         CastShadowOctant(view, start, maxDistance, isOpaque, distFn, includeWalls,
-                                         useCone, dirAngle, coneAngle,
+                                         useCone, dirAngle, coneAngle, allowCornerCutting,
                                          minX, minY, bw, seen, out,
                                          i + 1, startSlope, lSlope,
                                          xx, xy, yx, yy, scanLimit);
@@ -3066,7 +3084,8 @@ namespace Gorgon::Containers {
                                                     bool useCone, float dirAngle, float coneAngle,
                                                     float maxDistance, OpaquePred_ &&isOpaque,
                                                     DistanceMetric metric, bool includeWalls,
-                                                    bool includeOrigin, Connectivity connectivity) {
+                                                    bool includeOrigin, Connectivity connectivity,
+                                                    bool allowCornerCutting) {
             using RawT = std::remove_const_t<T_>;
             std::vector<Geometry::Point> pts;
             const int w = view.GetWidth();
@@ -3174,7 +3193,7 @@ namespace Gorgon::Containers {
             DispatchDistanceFunc(start, viewOrigin, metric, connectivity, [&](auto distFn) {
                 for(int oct = 0; oct < 8; ++oct) {
                     CastShadowOctant(view, start, maxDistance, isOpaque, distFn, includeWalls,
-                                     useCone, dirAngle, coneAngle,
+                                     useCone, dirAngle, coneAngle, allowCornerCutting,
                                      minX, minY, bw, seen, pts,
                                      1, 1.0f, 0.0f,
                                      octants[oct][0], octants[oct][1], octants[oct][2], octants[oct][3], span);
@@ -3192,11 +3211,12 @@ namespace Gorgon::Containers {
     GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, Geometry::Point origin, float maxDistance,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeWalls = true, bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+                                            Connectivity connectivity = Traits_::DefaultConnectivity,
+                                            bool allowCornerCutting = false) {
         using RawT = std::remove_const_t<T_>;
         return internal::VisibleCellsImpl(view, origin, false, 0.0f, 0.0f, maxDistance,
                                           [](const RawT &cell) { return Traits_::IsOpaque(cell); },
-                                          metric, includeWalls, includeOrigin, connectivity);
+                                          metric, includeWalls, includeOrigin, connectivity, allowCornerCutting);
     }
 
     /// Returns a GridSelection containing all cells visible in 360 degrees from (x, y) using Traits::IsOpaque.
@@ -3204,8 +3224,10 @@ namespace Gorgon::Containers {
     GridSelection<T_, Traits_> VisibleCells(GridView<T_, Traits_> view, int x, int y, float maxDistance,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeWalls = true, bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
-        return VisibleCells(view, Geometry::Point{x, y}, maxDistance, metric, includeWalls, includeOrigin, connectivity);
+                                            Connectivity connectivity = Traits_::DefaultConnectivity,
+                                            bool allowCornerCutting = false) {
+        return VisibleCells(view, Geometry::Point{x, y}, maxDistance, metric, includeWalls, includeOrigin,
+                            connectivity, allowCornerCutting);
     }
 
     /// Returns a GridSelection containing all cells visible in 360 degrees from origin using a custom opacity predicate.
@@ -3216,10 +3238,11 @@ namespace Gorgon::Containers {
                                             OpaquePred_ &&isOpaque,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeWalls = true, bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+                                            Connectivity connectivity = Traits_::DefaultConnectivity,
+                                            bool allowCornerCutting = false) {
         return internal::VisibleCellsImpl(view, origin, false, 0.0f, 0.0f, maxDistance,
                                           std::forward<OpaquePred_>(isOpaque),
-                                          metric, includeWalls, includeOrigin, connectivity);
+                                          metric, includeWalls, includeOrigin, connectivity, allowCornerCutting);
     }
 
     /// Returns a GridSelection containing all cells visible within a cone from origin (angles in radians).
@@ -3228,11 +3251,12 @@ namespace Gorgon::Containers {
                                             float directionAngle, float coneAngle, float maxDistance,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeWalls = true, bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+                                            Connectivity connectivity = Traits_::DefaultConnectivity,
+                                            bool allowCornerCutting = false) {
         using RawT = std::remove_const_t<T_>;
         return internal::VisibleCellsImpl(view, origin, true, directionAngle, coneAngle, maxDistance,
                                           [](const RawT &cell) { return Traits_::IsOpaque(cell); },
-                                          metric, includeWalls, includeOrigin, connectivity);
+                                          metric, includeWalls, includeOrigin, connectivity, allowCornerCutting);
     }
 
     /// Returns a GridSelection containing all cells visible within a cone from origin along direction vector.
@@ -3241,9 +3265,11 @@ namespace Gorgon::Containers {
                                             Geometry::Pointf direction, float coneAngle, float maxDistance,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeWalls = true, bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+                                            Connectivity connectivity = Traits_::DefaultConnectivity,
+                                            bool allowCornerCutting = false) {
         const float dirAngle = std::atan2(direction.Y, direction.X);
-        return VisibleCells(view, origin, dirAngle, coneAngle, maxDistance, metric, includeWalls, includeOrigin, connectivity);
+        return VisibleCells(view, origin, dirAngle, coneAngle, maxDistance, metric, includeWalls, includeOrigin,
+                            connectivity, allowCornerCutting);
     }
 
     /// Returns a GridSelection containing all cells visible within a cone from origin using a custom opacity predicate.
@@ -3255,10 +3281,11 @@ namespace Gorgon::Containers {
                                             OpaquePred_ &&isOpaque,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeWalls = true, bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+                                            Connectivity connectivity = Traits_::DefaultConnectivity,
+                                            bool allowCornerCutting = false) {
         return internal::VisibleCellsImpl(view, origin, true, directionAngle, coneAngle, maxDistance,
                                           std::forward<OpaquePred_>(isOpaque),
-                                          metric, includeWalls, includeOrigin, connectivity);
+                                          metric, includeWalls, includeOrigin, connectivity, allowCornerCutting);
     }
 
     /// Returns a GridSelection containing all cells visible within a cone from origin along direction with custom opacity.
@@ -3270,10 +3297,11 @@ namespace Gorgon::Containers {
                                             OpaquePred_ &&isOpaque,
                                             DistanceMetric metric = DistanceMetric::Euclidean,
                                             bool includeWalls = true, bool includeOrigin = true,
-                                            Connectivity connectivity = Traits_::DefaultConnectivity) {
+                                            Connectivity connectivity = Traits_::DefaultConnectivity,
+                                            bool allowCornerCutting = false) {
         const float dirAngle = std::atan2(direction.Y, direction.X);
         return VisibleCells(view, origin, dirAngle, coneAngle, maxDistance, std::forward<OpaquePred_>(isOpaque),
-                            metric, includeWalls, includeOrigin, connectivity);
+                            metric, includeWalls, includeOrigin, connectivity, allowCornerCutting);
     }
 
     template<class T_, class Traits_>

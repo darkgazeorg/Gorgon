@@ -644,7 +644,18 @@ namespace Gorgon::Containers {
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle();
 
-        /// Fills the selected cells randomly using a generator, range, or choice vector.
+        /**
+         * Fills the selected cells randomly using a generator, range, or choice vector.
+         *
+         * Overloads:
+         * - `(Gen &&gen)`
+         * - `(const RawType &minVal, const RawType &maxVal, URBG &&rng)`
+         * - `(const RawType &minVal, const RawType &maxVal)`
+         * - `(const std::vector<RawType> &choices, URBG &&rng)`
+         * - `(const std::vector<RawType> &choices)`
+         * - `(std::initializer_list<RawType> choices, URBG &&rng)`
+         * - `(std::initializer_list<RawType> choices)`
+         */
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RandomFill(Args_ &&...args);
 
@@ -1241,19 +1252,33 @@ namespace Gorgon::Containers {
                  std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, RawType>::value, int> = 0>
         void Generate(Gen_ &&gen);
 
-        /// Returns a filtered copy retaining only selected rows matching the given view predicate, cell predicate, or value.
+        /**
+         * Returns a filtered copy retaining only selected rows matching the given view predicate, cell predicate, or value.
+         *
+         * Overloads:
+         * - `(ViewPred &&pred)` — pred takes `GridView<const T_, Traits_>`
+         * - `(CellPred &&pred, MatchMode mode = MatchMode::All)` — pred takes `(const T_ &)` or `(Point, const T_ &)`
+         * - `(const Val &value, MatchMode mode = MatchMode::All)`
+         */
         template<class... Args_>
         RowSelection Filter(Args_ &&...args) const &;
 
-        /// Retains only selected rows matching the given criteria (moves in place).
+        /// Retains only selected rows matching the given criteria (moves in place). See const & overload for overload list.
         template<class... Args_>
         RowSelection Filter(Args_ &&...args) &&;
 
-        /// Returns a filtered copy removing selected rows matching the given view predicate, cell predicate, or value.
+        /**
+         * Returns a filtered copy removing selected rows matching the given view predicate, cell predicate, or value.
+         *
+         * Overloads:
+         * - `(ViewPred &&pred)` — pred takes `GridView<const T_, Traits_>`
+         * - `(CellPred &&pred, MatchMode mode = MatchMode::All)` — pred takes `(const T_ &)` or `(Point, const T_ &)`
+         * - `(const Val &value, MatchMode mode = MatchMode::All)`
+         */
         template<class... Args_>
         RowSelection Remove(Args_ &&...args) const &;
 
-        /// Removes selected rows matching the given criteria (moves in place).
+        /// Removes selected rows matching the given criteria (moves in place). See const & overload for overload list.
         template<class... Args_>
         RowSelection Remove(Args_ &&...args) &&;
 
@@ -1337,7 +1362,18 @@ namespace Gorgon::Containers {
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle();
 
-        /// Fills cells in all selected rows randomly using a generator, range, or choice vector.
+        /**
+         * Fills cells in all selected rows randomly using a generator, range, or choice vector.
+         *
+         * Overloads:
+         * - `(Gen &&gen)`
+         * - `(const RawType &minVal, const RawType &maxVal, URBG &&rng)`
+         * - `(const RawType &minVal, const RawType &maxVal)`
+         * - `(const std::vector<RawType> &choices, URBG &&rng)`
+         * - `(const std::vector<RawType> &choices)`
+         * - `(std::initializer_list<RawType> choices, URBG &&rng)`
+         * - `(std::initializer_list<RawType> choices)`
+         */
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RandomFill(Args_ &&...args);
 
@@ -1578,19 +1614,33 @@ namespace Gorgon::Containers {
                  std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, RawType>::value, int> = 0>
         void Generate(Gen_ &&gen);
 
-        /// Returns a filtered copy retaining only selected columns matching the given view predicate, cell predicate, or value.
+        /**
+         * Returns a filtered copy retaining only selected columns matching the given view predicate, cell predicate, or value.
+         *
+         * Overloads:
+         * - `(ViewPred &&pred)` — pred takes `GridView<const T_, Traits_>`
+         * - `(CellPred &&pred, MatchMode mode = MatchMode::All)` — pred takes `(const T_ &)` or `(Point, const T_ &)`
+         * - `(const Val &value, MatchMode mode = MatchMode::All)`
+         */
         template<class... Args_>
         ColumnSelection Filter(Args_ &&...args) const &;
 
-        /// Retains only selected columns matching the given criteria (moves in place).
+        /// Retains only selected columns matching the given criteria (moves in place). See const & overload for overload list.
         template<class... Args_>
         ColumnSelection Filter(Args_ &&...args) &&;
 
-        /// Returns a filtered copy removing selected columns matching the given view predicate, cell predicate, or value.
+        /**
+         * Returns a filtered copy removing selected columns matching the given view predicate, cell predicate, or value.
+         *
+         * Overloads:
+         * - `(ViewPred &&pred)` — pred takes `GridView<const T_, Traits_>`
+         * - `(CellPred &&pred, MatchMode mode = MatchMode::All)` — pred takes `(const T_ &)` or `(Point, const T_ &)`
+         * - `(const Val &value, MatchMode mode = MatchMode::All)`
+         */
         template<class... Args_>
         ColumnSelection Remove(Args_ &&...args) const &;
 
-        /// Removes selected columns matching the given criteria (moves in place).
+        /// Removes selected columns matching the given criteria (moves in place). See const & overload for overload list.
         template<class... Args_>
         ColumnSelection Remove(Args_ &&...args) &&;
 
@@ -1674,7 +1724,18 @@ namespace Gorgon::Containers {
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle();
 
-        /// Fills cells in all selected columns randomly using a generator, range, or choice vector.
+        /**
+         * Fills cells in all selected columns randomly using a generator, range, or choice vector.
+         *
+         * Overloads:
+         * - `(Gen &&gen)`
+         * - `(const RawType &minVal, const RawType &maxVal, URBG &&rng)`
+         * - `(const RawType &minVal, const RawType &maxVal)`
+         * - `(const std::vector<RawType> &choices, URBG &&rng)`
+         * - `(const std::vector<RawType> &choices)`
+         * - `(std::initializer_list<RawType> choices, URBG &&rng)`
+         * - `(std::initializer_list<RawType> choices)`
+         */
         template<class... Args_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void RandomFill(Args_ &&...args);
 

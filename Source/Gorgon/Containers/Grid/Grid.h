@@ -480,29 +480,56 @@ namespace Gorgon::Containers {
                                                 bool includeOrigin = true,
                                                 Connectivity connectivity = Traits_::DefaultConnectivity) const;
 
-        /// Returns a GridSelection containing cells visible from origin (360-degree or cone FOV).
-        /// Uses 8-octant recursive shadowcasting on square grids and angular-interval shadowcasting on hex grids.
+        /**
+         * Returns a GridSelection containing cells visible from origin (360-degree or cone FOV).
+         * Uses 8-octant recursive shadowcasting on square grids and angular-interval shadowcasting on hex grids.
+         *
+         * Overloads:
+         * - `(Point origin, float maxDistance, DistanceMetric metric = Euclidean, bool includeWalls = true, bool includeOrigin = true, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(int x, int y, float maxDistance, DistanceMetric metric = Euclidean, bool includeWalls = true, bool includeOrigin = true, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point origin, float maxDistance, OpaquePred &&isOpaque, DistanceMetric metric = Euclidean, bool includeWalls = true, bool includeOrigin = true, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point origin, float directionAngle, float coneAngle, float maxDistance, DistanceMetric metric = Euclidean, bool includeWalls = true, bool includeOrigin = true, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point origin, Pointf direction, float coneAngle, float maxDistance, DistanceMetric metric = Euclidean, bool includeWalls = true, bool includeOrigin = true, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point origin, float directionAngle, float coneAngle, float maxDistance, OpaquePred &&isOpaque, DistanceMetric metric = Euclidean, bool includeWalls = true, bool includeOrigin = true, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point origin, Pointf direction, float coneAngle, float maxDistance, OpaquePred &&isOpaque, DistanceMetric metric = Euclidean, bool includeWalls = true, bool includeOrigin = true, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         */
         template<class... Args_>
         GridSelection<T_, Traits_> VisibleCells(Args_ &&...args);
 
-        /// Returns a const GridSelection containing cells visible from origin (360-degree or cone FOV).
+        /// Const overload of VisibleCells. See mutable VisibleCells for the full overload list.
         template<class... Args_>
         GridSelection<const T_, Traits_> VisibleCells(Args_ &&...args) const;
 
-        /// Casts a ray from start toward end or along angle, returning a RayHit with hit info and path.
+        /**
+         * Casts a ray from start toward end or along angle, returning a RayHit with hit info and path.
+         *
+         * Overloads:
+         * - `(Point start, Point end, BlockPred &&isBlocking, RayCastMode mode = Minimal, RayPathMode pathMode = PathIncludeAll, float maxDistance = -1.0f)`
+         * - `(Point start, Point end, RayCastMode mode = Minimal, RayPathMode pathMode = PathIncludeAll, float maxDistance = -1.0f)`
+         * - `(Point start, float angle, BlockPred &&isBlocking, RayCastMode mode = Minimal, RayPathMode pathMode = PathIncludeAll, float maxDistance = inf)`
+         * - `(Point start, float angle, RayCastMode mode = Minimal, RayPathMode pathMode = PathIncludeAll, float maxDistance = inf)`
+         */
         template<class... Args_>
         RayHit<T_, Traits_> RayCast(Args_ &&...args);
 
-        /// Casts a ray on a const grid, returning a const RayHit with hit info and path.
+        /// Const overload of RayCast. See mutable RayCast for the full overload list.
         template<class... Args_>
         RayHit<const T_, Traits_> RayCast(Args_ &&...args) const;
 
-        /// Finds the shortest walkable path from start to goal using A*.
-        /// Returns a GridSelection ordered start -> goal (empty if unreachable).
+        /**
+         * Finds the shortest walkable path from start to goal using A*.
+         * Returns a GridSelection ordered start -> goal (empty if unreachable).
+         *
+         * Overloads:
+         * - `(Point start, Point goal, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(int startX, int startY, int goalX, int goalY, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point start, Point goal, WalkPred &&isWalkable, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point start, Point goal, WalkPred &&isWalkable, CostFn &&moveCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         */
         template<class... Args_>
         GridSelection<T_, Traits_> FindPath(Args_ &&...args);
 
-        /// Finds the shortest walkable path on a const grid using A*.
+        /// Const overload of FindPath. See mutable FindPath for the full overload list.
         template<class... Args_>
         GridSelection<const T_, Traits_> FindPath(Args_ &&...args) const;
 
@@ -521,19 +548,33 @@ namespace Gorgon::Containers {
         /// Randomly shuffles all elements in this grid using the default RNG.
         void Shuffle();
 
-        /// Returns a RowSelection containing all rows matching the given view predicate, cell predicate, or value.
+        /**
+         * Returns a RowSelection containing all rows matching the given view predicate, cell predicate, or value.
+         *
+         * Overloads:
+         * - `(ViewPred &&pred)` — pred takes `GridView<const T_, Traits_>`
+         * - `(CellPred &&pred, MatchMode mode = MatchMode::All)` — pred takes `(const T_ &)` or `(Point, const T_ &)`
+         * - `(const Val &value, MatchMode mode = MatchMode::All)`
+         */
         template<class... Args_>
         RowSelection<T_, Traits_> FindRows(Args_ &&...args);
 
-        /// Returns a const RowSelection containing all rows matching the given view predicate, cell predicate, or value.
+        /// Const overload of FindRows. See mutable FindRows for the full overload list.
         template<class... Args_>
         RowSelection<const T_, Traits_> FindRows(Args_ &&...args) const;
 
-        /// Returns a ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
+        /**
+         * Returns a ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
+         *
+         * Overloads:
+         * - `(ViewPred &&pred)` — pred takes `GridView<const T_, Traits_>`
+         * - `(CellPred &&pred, MatchMode mode = MatchMode::All)` — pred takes `(const T_ &)` or `(Point, const T_ &)`
+         * - `(const Val &value, MatchMode mode = MatchMode::All)`
+         */
         template<class... Args_>
         ColumnSelection<T_, Traits_> FindColumns(Args_ &&...args);
 
-        /// Returns a const ColumnSelection containing all columns matching the given view predicate, cell predicate, or value.
+        /// Const overload of FindColumns. See mutable FindColumns for the full overload list.
         template<class... Args_>
         ColumnSelection<const T_, Traits_> FindColumns(Args_ &&...args) const;
 
@@ -542,11 +583,17 @@ namespace Gorgon::Containers {
                  std::enable_if_t<internal::IsGeneratorTo<Gen_, T_>::value, int> = 0>
         void Generate(Gen_ &&gen);
 
-        /// Returns a GridSelection retaining only cells matching pred or value (discards non-matching cells).
+        /**
+         * Returns a GridSelection retaining only cells matching pred or value (discards non-matching cells).
+         *
+         * Overloads:
+         * - `(Pred &&pred)` — pred takes `(Point, const T_ &)` or `(const T_ &)`
+         * - `(const Val &value)`
+         */
         template<class... Args_>
         GridSelection<T_, Traits_> Filter(Args_ &&...args);
 
-        /// Returns a const GridSelection retaining only cells matching pred or value (discards non-matching cells).
+        /// Const overload of Filter. See mutable Filter for the full overload list.
         template<class... Args_>
         GridSelection<const T_, Traits_> Filter(Args_ &&...args) const;
 
@@ -562,11 +609,17 @@ namespace Gorgon::Containers {
         /// Returns a const GridSelection retaining only cells not considered empty by Traits::IsEmpty.
         GridSelection<const T_, Traits_> KeepNotEmpty() const;
 
-        /// Returns a GridSelection removing cells matching pred or value (retains non-matching cells).
+        /**
+         * Returns a GridSelection removing cells matching pred or value (retains non-matching cells).
+         *
+         * Overloads:
+         * - `(Pred &&pred)` — pred takes `(Point, const T_ &)` or `(const T_ &)`
+         * - `(const Val &value)`
+         */
         template<class... Args_>
         GridSelection<T_, Traits_> Remove(Args_ &&...args);
 
-        /// Returns a const GridSelection removing cells matching pred or value (retains non-matching cells).
+        /// Const overload of Remove. See mutable Remove for the full overload list.
         template<class... Args_>
         GridSelection<const T_, Traits_> Remove(Args_ &&...args) const;
 
@@ -606,7 +659,18 @@ namespace Gorgon::Containers {
                  std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
         GridSelection<const T_, Traits_> FilterRandomly(Int_ count) const;
 
-        /// Fills this grid randomly using a generator, range, or choice vector.
+        /**
+         * Fills this grid randomly using a generator, range, or choice vector.
+         *
+         * Overloads:
+         * - `(Gen &&gen)`
+         * - `(const T_ &minVal, const T_ &maxVal, URBG &&rng)`
+         * - `(const T_ &minVal, const T_ &maxVal)`
+         * - `(const std::vector<T_> &choices, URBG &&rng)`
+         * - `(const std::vector<T_> &choices)`
+         * - `(std::initializer_list<T_> choices, URBG &&rng)`
+         * - `(std::initializer_list<T_> choices)`
+         */
         template<class... Args_>
         void RandomFill(Args_ &&...args);
 
@@ -617,15 +681,31 @@ namespace Gorgon::Containers {
         /// Fills this grid by sampling uniformly from an initializer list using the default RNG.
         void RandomFill(std::initializer_list<T_> choices);
 
-        /// Finds the connected region containing the start cell using iterative BFS.
+        /**
+         * Finds the connected region containing the start cell using iterative BFS.
+         *
+         * Overloads:
+         * - `(Point start, Pred &&pred, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         * - `(int x, int y, Pred &&pred, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         * - `(Point start, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         * - `(int x, int y, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         */
         template<class... Args_>
         GridSelection<T_, Traits_> FloodFind(Args_ &&...args);
 
-        /// Finds the connected region containing the start cell as a const GridSelection.
+        /// Const overload of FloodFind. See mutable FloodFind for the full overload list.
         template<class... Args_>
         GridSelection<const T_, Traits_> FloodFind(Args_ &&...args) const;
 
-        /// Flood-fills the connected region containing the start cell and returns the filled count.
+        /**
+         * Flood-fills the connected region containing the start cell and returns the filled count.
+         *
+         * Overloads:
+         * - `(Point start, const T_ &newValue, Pred &&pred, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         * - `(int x, int y, const T_ &newValue, Pred &&pred, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         * - `(Point start, const T_ &newValue, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         * - `(int x, int y, const T_ &newValue, Connectivity connectivity = Traits_::DefaultConnectivity)`
+         */
         template<class... Args_>
         size_t FloodFill(Args_ &&...args);
 
@@ -673,7 +753,16 @@ namespace Gorgon::Containers {
         template<class O_, class OTraits_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int> = 0>
         void RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = Traits_::EmptyValue());
 
-        /// Removes cells matching a selection, predicate, or value and shifts remaining cells.
+        /**
+         * Removes cells matching a selection, predicate, or value and shifts remaining cells.
+         *
+         * Overloads:
+         * - `(const GridSelection<O_, OTraits_> &selection, ShiftDirection shift = Down, const T_ &fillValue = Traits_::EmptyValue())`
+         * - `(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift = Down, const T_ &fillValue = Traits_::EmptyValue())`
+         * - `(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift = Left, const T_ &fillValue = Traits_::EmptyValue())`
+         * - `(Pred &&pred, ShiftDirection shift = Down, const T_ &fillValue = Traits_::EmptyValue())`
+         * - `(const Val &valueToRemove, ShiftDirection shift = Down, const T_ &fillValue = Traits_::EmptyValue())`
+         */
         template<class... Args_>
         size_t RemoveWithShift(Args_ &&...args);
 

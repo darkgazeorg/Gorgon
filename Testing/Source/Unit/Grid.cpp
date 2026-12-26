@@ -3756,6 +3756,41 @@ TEST_CASE("VisibleCells 360-degree and cone field-of-view (square & hex)", "[Gri
         REQUIRE_FALSE(vis.Contains(8, 2));
     }
 
+    SECTION("Diagonal corner cutting is blocked by default and allowed when toggled") {
+        Grid<int> room(9, 9, 0);
+        // Diagonal wall corner directly NW of viewer (4,4): walls at (3,4) and (4,3)
+        room(3, 4) = 1;
+        room(4, 3) = 1;
+        const Point player{4, 4};
+
+        // Default allowCornerCutting = false blocks cells behind the closed corner and diagonal beam
+        auto blocked = room.VisibleCells(player, 5.0f, DistanceMetric::Euclidean, true, true, Connectivity::Eight, false);
+        REQUIRE(blocked.Contains(3, 4));
+        REQUIRE(blocked.Contains(4, 3));
+        REQUIRE_FALSE(blocked.Contains(3, 3));
+        REQUIRE_FALSE(blocked.Contains(2, 2));
+        REQUIRE_FALSE(blocked.Contains(1, 1));
+
+        // Open corner (only one wall) remains visible even with allowCornerCutting = false
+        Grid<int> openCorner(9, 9, 0);
+        openCorner(3, 4) = 1;
+        auto openVis = openCorner.VisibleCells(player, 5.0f, DistanceMetric::Euclidean, true, true, Connectivity::Eight, false);
+        REQUIRE(openVis.Contains(3, 3));
+
+        // allowCornerCutting = true lets sight slip diagonally past the touching walls
+        auto allowed = room.VisibleCells(player, 5.0f, DistanceMetric::Euclidean, true, true, Connectivity::Eight, true);
+        REQUIRE(allowed.Contains(3, 3));
+        REQUIRE(allowed.Contains(2, 2));
+
+        // Diagonal corner at distance 2 (walls at (2,3) and (3,2)) is also sealed when allowCornerCutting = false
+        Grid<int> farCorner(9, 9, 0);
+        farCorner(2, 3) = 1;
+        farCorner(3, 2) = 1;
+        auto farBlocked = farCorner.VisibleCells(player, 5.0f, DistanceMetric::Euclidean, true, true, Connectivity::Eight, false);
+        REQUIRE_FALSE(farBlocked.Contains(2, 2));
+        REQUIRE_FALSE(farBlocked.Contains(1, 1));
+    }
+
     SECTION("Hex VisibleCells behind an opaque hex wall") {
         Grid<int, HexFovTraits> hex(9, 7, 0);
         hex(5, 3) = 1; // blocks East behind it
