@@ -3848,6 +3848,12 @@ namespace {
     struct HexPathTraits : GridTraits<int, HexPathTraits> {
         static constexpr Connectivity DefaultConnectivity = Connectivity::HexPointyOdd;
     };
+
+    struct CliffPathTraits : GridTraits<int, CliffPathTraits> {
+        static bool IsWalkable(int) { return true; }
+        // Elevation-aware: climbing > 1 is impassable (-1), descending or flat costs 1
+        static float MoveCost(int from, int to) { return (to - from > 1) ? -1.0f : 1.0f; }
+    };
 }
 
 TEST_CASE("A* FindPath with 4/6/8-way connectivity, corner cutting, MoveCost, and Rebind",
@@ -3933,5 +3939,37 @@ TEST_CASE("A* FindPath with 4/6/8-way connectivity, corner cutting, MoveCost, an
         auto sub = g.Slice(1, 1, 4, 4);
         REQUIRE(sub.FindPath(Point(1, 0), Point(2, 2), Connectivity::HexPointyOdd).IsEmpty());
         REQUIRE(sub.FindPath(Point(1, 0), Point(2, 2), Connectivity::HexPointyEven).GetCount() == 3);
+    }
+
+    SECTION("(from, to) MoveCost traits and negative-cost impassable edges") {
+        // Elevation cliff: direct climb 0 -> 3 is blocked by MoveCost(from, to) == -1
+        Grid<int, CliffPathTraits> hills = {
+            {0, 3, 3},
+            {0, 1, 2}
+        };
+        auto uphill = hills.FindPath(Point(0, 0), Point(2, 0));
+        REQUIRE_FALSE(uphill.IsEmpty());
+        REQUIRE_FALSE(uphill.Contains(1, 0));
+        REQUIRE(uphill.GetPoints() == Points{{0, 0}, {0, 1}, {1, 1}, {2, 1}, {2, 0}});
+
+        // Descending straight across the cliff from (2,0) -> (0,0) is allowed
+        auto downhill = hills.FindPath(Point(2, 0), Point(0, 0));
+        REQUIRE(downhill.GetPoints() == Points{{2, 0}, {1, 0}, {0, 0}});
+
+        // Custom (fromVal, toVal) callable blocking steep climbs with -1.0f
+        auto customClimb = hills.FindPath(
+            Point(0, 0), Point(2, 0),
+            [](int) { return true; },
+            [](const int &from, const int &to) { return (to - from > 1) ? -1.0f : 1.0f; }
+        );
+        REQUIRE(customClimb.GetPoints() == uphill.GetPoints());
+
+        // Custom (fromPos, fromVal, toPos, toVal) creating a one-way barrier at (0,0)->(1,0)
+        Grid<int> flat(3, 1, 0);
+        auto oneWay = [](Point fromPos, int, Point toPos, int) {
+            return (fromPos == Point(0, 0) && toPos == Point(1, 0)) ? -1.0f : 1.0f;
+        };
+        REQUIRE(flat.FindPath(Point(0, 0), Point(2, 0), [](int) { return true; }, oneWay).IsEmpty());
+        REQUIRE(flat.FindPath(Point(2, 0), Point(0, 0), [](int) { return true; }, oneWay).GetCount() == 3);
     }
 }

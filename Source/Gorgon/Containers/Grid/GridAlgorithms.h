@@ -3408,13 +3408,20 @@ namespace Gorgon::Containers {
     /// @cond INTERNAL
     namespace internal {
 
+        /// Dispatches a MoveCost callable in (from, to) form.
+        /// Supports `(fromPos, fromVal, toPos, toVal)`, `(fromVal, toVal)`, and `(fromPos, toPos)`.
         template<class CostFn_, class RawT_>
-        float InvokeMoveCost(CostFn_ &moveCost, Geometry::Point p, const RawT_ &value) {
-            if constexpr (std::is_invocable_v<CostFn_ &, Geometry::Point, const RawT_ &>) {
-                return float(moveCost(p, value));
+        float InvokeMoveCost(CostFn_ &moveCost,
+                             Geometry::Point fromPos, const RawT_ &fromVal,
+                             Geometry::Point toPos, const RawT_ &toVal) {
+            if constexpr (std::is_invocable_v<CostFn_ &, Geometry::Point, const RawT_ &, Geometry::Point, const RawT_ &>) {
+                return float(moveCost(fromPos, fromVal, toPos, toVal));
+            }
+            else if constexpr (std::is_invocable_v<CostFn_ &, const RawT_ &, const RawT_ &>) {
+                return float(moveCost(fromVal, toVal));
             }
             else {
-                return float(moveCost(value));
+                return float(moveCost(fromPos, toPos));
             }
         }
 
@@ -3475,6 +3482,7 @@ namespace Gorgon::Containers {
                     }
                     closed[currIdx] = 1;
 
+                    const RawT &currVal = static_cast<const RawT &>(view(curr));
                     int dirCount = 0;
                     const auto *dirs = GetNeighborOffsets(connectivity, curr, viewOrigin, dirCount);
                     for(int i = 0; i < dirCount; ++i) {
@@ -3488,7 +3496,8 @@ namespace Gorgon::Containers {
                         if(closed[nextIdx]) {
                             continue;
                         }
-                        if(!InvokeCellPred(isWalkable, next, static_cast<const RawT &>(view(next)))) {
+                        const RawT &nextVal = static_cast<const RawT &>(view(next));
+                        if(!InvokeCellPred(isWalkable, next, nextVal)) {
                             continue;
                         }
                         if(connectivity == Connectivity::Eight && !allowCornerCutting && dx != 0 && dy != 0) {
@@ -3501,8 +3510,10 @@ namespace Gorgon::Containers {
                             }
                         }
 
-                        const float tileCost = InvokeMoveCost(moveCost, next, static_cast<const RawT &>(view(next)));
-                        ASSERT(tileCost >= 0.0f, "MoveCost cannot be negative");
+                        const float tileCost = InvokeMoveCost(moveCost, curr, currVal, next, nextVal);
+                        if(tileCost < 0.0f || !std::isfinite(tileCost)) {
+                            continue; // Negative or non-finite move cost blocks movement completely
+                        }
                         const float stepScale = (connectivity == Connectivity::Eight && dx != 0 && dy != 0) ? Sqrt2 : 1.0f;
                         const float tentativeG = gScore[currIdx] + tileCost * stepScale;
                         if(tentativeG < gScore[nextIdx]) {
@@ -3529,7 +3540,8 @@ namespace Gorgon::Containers {
     }
     /// @endcond
 
-    /// Finds the shortest walkable path from start to goal using A* with Traits::IsWalkable and Traits::MoveCost.
+    /// Finds the shortest walkable path from start to goal using A* with Traits::IsWalkable and Traits::MoveCost(from, to).
+    /// A negative or non-finite move cost blocks movement along that edge.
     /// Returns a GridSelection ordered start -> goal (empty if unreachable).
     template<class T_, class Traits_>
     GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
@@ -3538,7 +3550,7 @@ namespace Gorgon::Containers {
         using RawT = std::remove_const_t<T_>;
         return internal::FindPathImpl(view, start, goal,
                                       [](const RawT &cell) { return Traits_::IsWalkable(cell); },
-                                      [](const RawT &cell) { return Traits_::MoveCost(cell); },
+                                      [](const RawT &from, const RawT &to) { return internal::DefaultTraitsMoveCost<Traits_>(from, to); },
                                       connectivity, allowCornerCutting);
     }
 
@@ -3563,11 +3575,13 @@ namespace Gorgon::Containers {
         using RawT = std::remove_const_t<T_>;
         return internal::FindPathImpl(view, start, goal,
                                       std::forward<WalkPred_>(isWalkable),
-                                      [](const RawT &cell) { return Traits_::MoveCost(cell); },
+                                      [](const RawT &from, const RawT &to) { return internal::DefaultTraitsMoveCost<Traits_>(from, to); },
                                       connectivity, allowCornerCutting);
     }
 
-    /// Finds the shortest walkable path from start to goal using A* with custom walkability and move cost callables.
+    /// Finds the shortest walkable path from start to goal using A* with custom walkability and (from, to) move cost callables.
+    /// moveCost may accept `(fromPos, fromVal, toPos, toVal)`, `(fromVal, toVal)`, or `(fromPos, toPos)`.
+    /// Returning a negative or non-finite value blocks traversal along that edge.
     template<class T_, class Traits_, class WalkPred_, class CostFn_,
              std::enable_if_t<(std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
                                std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>) &&

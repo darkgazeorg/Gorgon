@@ -585,6 +585,28 @@ namespace Gorgon::Containers {
             }
         }
 
+        /// Detects whether Traits_ exposes a binary `MoveCost(from, to)` static member function.
+        template<class Traits_, class RawT_, class = void>
+        struct HasBinaryTraitsMoveCost : std::false_type {};
+
+        template<class Traits_, class RawT_>
+        struct HasBinaryTraitsMoveCost<
+            Traits_, RawT_,
+            std::void_t<decltype(Traits_::MoveCost(std::declval<const RawT_ &>(), std::declval<const RawT_ &>()))>
+        > : std::true_type {};
+
+        /// Calls Traits_::MoveCost(from, to) when available, otherwise falls back to Traits_::MoveCost(to).
+        /// Handles derived traits that override only the 1-arg MoveCost (which hides the base 2-arg overload).
+        template<class Traits_, class RawT_>
+        float DefaultTraitsMoveCost(const RawT_ &from, const RawT_ &to) {
+            if constexpr (HasBinaryTraitsMoveCost<Traits_, RawT_>::value) {
+                return float(Traits_::MoveCost(from, to));
+            }
+            else {
+                return float(Traits_::MoveCost(to));
+            }
+        }
+
         /// Fills a range of elements with uniform random values in [min, max].
         template<class Iter_, class RawT_, class URBG_>
         void RandomFillRangeImpl(Iter_ begin, Iter_ end, const RawT_ &minVal, const RawT_ &maxVal, URBG_ &&rng) {

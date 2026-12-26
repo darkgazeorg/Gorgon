@@ -150,8 +150,15 @@ namespace Gorgon::Containers {
         }
 
         /// Returns the traversal cost of entering the given cell (used by pathfinding).
+        /// Return a negative value to mark movement as blocked.
         static float MoveCost(const T_ &) {
             return 1.0f;
+        }
+
+        /// Returns the traversal cost of moving from `from` to `to` (used by pathfinding).
+        /// Defaults to returning `Self::MoveCost(to)`. Return a negative value to block movement.
+        static float MoveCost(const T_ &, const T_ &to) {
+            return Self::MoveCost(to);
         }
 
         /// Returns true if the given cell blocks line of sight (used by visibility/raycasting).
