@@ -278,6 +278,45 @@ namespace Gorgon::Containers {
             return GridSelection(data, size, stride, points.Duplicate());
         }
 
+        /// Rebinds this selection's coordinates onto another GridView (copies coordinate list).
+        /// Supports different element types and traits. Debug ASSERTs verify matching grid bounds.
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> On(GridView<O_, OTraits_> target) const &;
+
+        /// Rebinds this selection's coordinates onto another GridView (moves coordinate list).
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> On(GridView<O_, OTraits_> target) &&;
+
+        /// Rebinds this selection's coordinates onto another Grid (copies coordinate list).
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> On(Grid<O_, OTraits_> &target) const &;
+
+        /// Rebinds this selection's coordinates onto another Grid (moves coordinate list).
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> On(Grid<O_, OTraits_> &target) &&;
+
+        /// Rebinds this selection's coordinates onto a const Grid (copies coordinate list).
+        template<class O_, class OTraits_>
+        GridSelection<const O_, OTraits_> On(const Grid<O_, OTraits_> &target) const &;
+
+        /// Rebinds this selection's coordinates onto a const Grid (moves coordinate list).
+        template<class O_, class OTraits_>
+        GridSelection<const O_, OTraits_> On(const Grid<O_, OTraits_> &target) &&;
+
+        /// Alias for On(target).
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> Rebind(GridView<O_, OTraits_> target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> Rebind(GridView<O_, OTraits_> target) && { return std::move(*this).On(target); }
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> Rebind(Grid<O_, OTraits_> &target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        GridSelection<O_, OTraits_> Rebind(Grid<O_, OTraits_> &target) && { return std::move(*this).On(target); }
+        template<class O_, class OTraits_>
+        GridSelection<const O_, OTraits_> Rebind(const Grid<O_, OTraits_> &target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        GridSelection<const O_, OTraits_> Rebind(const Grid<O_, OTraits_> &target) && { return std::move(*this).On(target); }
+
         /// Allows converting a mutable GridSelection to a const GridSelection.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         operator GridSelection<const U_, Traits_>() const {
@@ -1044,6 +1083,44 @@ namespace Gorgon::Containers {
             return *this;
         }
 
+        /// Rebinds this row selection onto another GridView (copies row indices).
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> On(GridView<O_, OTraits_> target) const &;
+
+        /// Rebinds this row selection onto another GridView (moves row indices).
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> On(GridView<O_, OTraits_> target) &&;
+
+        /// Rebinds this row selection onto another Grid (copies row indices).
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> On(Grid<O_, OTraits_> &target) const &;
+
+        /// Rebinds this row selection onto another Grid (moves row indices).
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> On(Grid<O_, OTraits_> &target) &&;
+
+        /// Rebinds this row selection onto a const Grid (copies row indices).
+        template<class O_, class OTraits_>
+        RowSelection<const O_, OTraits_> On(const Grid<O_, OTraits_> &target) const &;
+
+        /// Rebinds this row selection onto a const Grid (moves row indices).
+        template<class O_, class OTraits_>
+        RowSelection<const O_, OTraits_> On(const Grid<O_, OTraits_> &target) &&;
+
+        /// Alias for On(target).
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> Rebind(GridView<O_, OTraits_> target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> Rebind(GridView<O_, OTraits_> target) && { return std::move(*this).On(target); }
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> Rebind(Grid<O_, OTraits_> &target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        RowSelection<O_, OTraits_> Rebind(Grid<O_, OTraits_> &target) && { return std::move(*this).On(target); }
+        template<class O_, class OTraits_>
+        RowSelection<const O_, OTraits_> Rebind(const Grid<O_, OTraits_> &target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        RowSelection<const O_, OTraits_> Rebind(const Grid<O_, OTraits_> &target) && { return std::move(*this).On(target); }
+
         /// Allows converting a mutable RowSelection to a const RowSelection.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         operator RowSelection<const U_, Traits_>() const {
@@ -1337,6 +1414,44 @@ namespace Gorgon::Containers {
         ColumnSelection Duplicate() const {
             return *this;
         }
+
+        /// Rebinds this column selection onto another GridView (copies column indices).
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> On(GridView<O_, OTraits_> target) const &;
+
+        /// Rebinds this column selection onto another GridView (moves column indices).
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> On(GridView<O_, OTraits_> target) &&;
+
+        /// Rebinds this column selection onto another Grid (copies column indices).
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> On(Grid<O_, OTraits_> &target) const &;
+
+        /// Rebinds this column selection onto another Grid (moves column indices).
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> On(Grid<O_, OTraits_> &target) &&;
+
+        /// Rebinds this column selection onto a const Grid (copies column indices).
+        template<class O_, class OTraits_>
+        ColumnSelection<const O_, OTraits_> On(const Grid<O_, OTraits_> &target) const &;
+
+        /// Rebinds this column selection onto a const Grid (moves column indices).
+        template<class O_, class OTraits_>
+        ColumnSelection<const O_, OTraits_> On(const Grid<O_, OTraits_> &target) &&;
+
+        /// Alias for On(target).
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> Rebind(GridView<O_, OTraits_> target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> Rebind(GridView<O_, OTraits_> target) && { return std::move(*this).On(target); }
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> Rebind(Grid<O_, OTraits_> &target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        ColumnSelection<O_, OTraits_> Rebind(Grid<O_, OTraits_> &target) && { return std::move(*this).On(target); }
+        template<class O_, class OTraits_>
+        ColumnSelection<const O_, OTraits_> Rebind(const Grid<O_, OTraits_> &target) const & { return On(target); }
+        template<class O_, class OTraits_>
+        ColumnSelection<const O_, OTraits_> Rebind(const Grid<O_, OTraits_> &target) && { return std::move(*this).On(target); }
 
         /// Allows converting a mutable ColumnSelection to a const ColumnSelection.
         template<class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>

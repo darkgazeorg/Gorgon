@@ -596,6 +596,33 @@ namespace Gorgon::Containers {
             return Geometry::Bounds(origin, size);
         }
 
+        /// Rebinds this view's region ({origin, size}) onto target, supporting different element types and traits.
+        /// Debug ASSERTs verify the region fits within target.
+        template<class O_, class OTraits_>
+        GridView<O_, OTraits_> On(GridView<O_, OTraits_> target) const {
+            ASSERT(origin.X >= 0 && origin.Y >= 0 &&
+                   origin.X + size.Width <= target.GetWidth() &&
+                   origin.Y + size.Height <= target.GetHeight(),
+                   "Target GridView bounds do not contain this view's region");
+            return target.Slice(origin.X, origin.Y, size.Width, size.Height);
+        }
+
+        /// Rebinds this view's region ({origin, size}) onto target Grid.
+        template<class O_, class OTraits_>
+        GridView<O_, OTraits_> On(Grid<O_, OTraits_> &target) const;
+
+        /// Rebinds this view's region ({origin, size}) onto a const target Grid.
+        template<class O_, class OTraits_>
+        GridView<const O_, OTraits_> On(const Grid<O_, OTraits_> &target) const;
+
+        /// Alias for On(target).
+        template<class O_, class OTraits_>
+        GridView<O_, OTraits_> Rebind(GridView<O_, OTraits_> target) const { return On(target); }
+        template<class O_, class OTraits_>
+        GridView<O_, OTraits_> Rebind(Grid<O_, OTraits_> &target) const { return On(target); }
+        template<class O_, class OTraits_>
+        GridView<const O_, OTraits_> Rebind(const Grid<O_, OTraits_> &target) const { return On(target); }
+
         /// Returns true if this view and other have the same underlying value type, stride,
         /// and parent grid base pointer (computed from data, origin, and stride).
         template<class O_, class OTraits_>
@@ -1437,6 +1464,86 @@ namespace Gorgon::Containers {
         const int c = indices[pos];
         ASSERT(c >= 0 && c < size.Width, "Selected column out of grid bounds");
         return GridView<const T_, Traits_>(data + std::ptrdiff_t(c) * stride.Width, {1, size.Height}, stride, {origin.X + c, origin.Y});
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridSelection<O_, OTraits_> GridSelection<T_, Traits_>::On(GridView<O_, OTraits_> target) const & {
+        if(!points.IsEmpty()) {
+            ASSERT(size == target.GetSize() || size == Geometry::Size(0, 0),
+                   "Target grid dimensions must match selection grid dimensions");
+            for(const auto &pt : points) {
+                ASSERT(target.IsInside(pt), "Selected point out of target grid bounds");
+                (void)pt;
+            }
+        }
+        return GridSelection<O_, OTraits_>(target.GetData(), target.GetSize(), target.GetStride(), points.Duplicate());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridSelection<O_, OTraits_> GridSelection<T_, Traits_>::On(GridView<O_, OTraits_> target) && {
+        if(!points.IsEmpty()) {
+            ASSERT(size == target.GetSize() || size == Geometry::Size(0, 0),
+                   "Target grid dimensions must match selection grid dimensions");
+            for(const auto &pt : points) {
+                ASSERT(target.IsInside(pt), "Selected point out of target grid bounds");
+                (void)pt;
+            }
+        }
+        return GridSelection<O_, OTraits_>(target.GetData(), target.GetSize(), target.GetStride(), std::move(points));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    RowSelection<O_, OTraits_> RowSelection<T_, Traits_>::On(GridView<O_, OTraits_> target) const & {
+        if(!indices.empty()) {
+            ASSERT(size.Height == target.GetHeight(), "Target grid height must match row selection height");
+            for(int r : indices) {
+                ASSERT(r >= 0 && r < target.GetHeight(), "Selected row out of target grid bounds");
+                (void)r;
+            }
+        }
+        return RowSelection<O_, OTraits_>(target.GetData(), target.GetSize(), target.GetStride(), target.GetOrigin(), indices);
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    RowSelection<O_, OTraits_> RowSelection<T_, Traits_>::On(GridView<O_, OTraits_> target) && {
+        if(!indices.empty()) {
+            ASSERT(size.Height == target.GetHeight(), "Target grid height must match row selection height");
+            for(int r : indices) {
+                ASSERT(r >= 0 && r < target.GetHeight(), "Selected row out of target grid bounds");
+                (void)r;
+            }
+        }
+        return RowSelection<O_, OTraits_>(target.GetData(), target.GetSize(), target.GetStride(), target.GetOrigin(), std::move(indices));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    ColumnSelection<O_, OTraits_> ColumnSelection<T_, Traits_>::On(GridView<O_, OTraits_> target) const & {
+        if(!indices.empty()) {
+            ASSERT(size.Width == target.GetWidth(), "Target grid width must match column selection width");
+            for(int c : indices) {
+                ASSERT(c >= 0 && c < target.GetWidth(), "Selected column out of target grid bounds");
+                (void)c;
+            }
+        }
+        return ColumnSelection<O_, OTraits_>(target.GetData(), target.GetSize(), target.GetStride(), target.GetOrigin(), indices);
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    ColumnSelection<O_, OTraits_> ColumnSelection<T_, Traits_>::On(GridView<O_, OTraits_> target) && {
+        if(!indices.empty()) {
+            ASSERT(size.Width == target.GetWidth(), "Target grid width must match column selection width");
+            for(int c : indices) {
+                ASSERT(c >= 0 && c < target.GetWidth(), "Selected column out of target grid bounds");
+                (void)c;
+            }
+        }
+        return ColumnSelection<O_, OTraits_>(target.GetData(), target.GetSize(), target.GetStride(), target.GetOrigin(), std::move(indices));
     }
 
     /// Returns a GridView translated by (x, y) cells using its stride and updating its origin.

@@ -1023,6 +1023,90 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridView<O_, OTraits_> GridView<T_, Traits_>::On(Grid<O_, OTraits_> &target) const {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridView<const O_, OTraits_> GridView<T_, Traits_>::On(const Grid<O_, OTraits_> &target) const {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridSelection<O_, OTraits_> GridSelection<T_, Traits_>::On(Grid<O_, OTraits_> &target) const & {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridSelection<O_, OTraits_> GridSelection<T_, Traits_>::On(Grid<O_, OTraits_> &target) && {
+        return std::move(*this).On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridSelection<const O_, OTraits_> GridSelection<T_, Traits_>::On(const Grid<O_, OTraits_> &target) const & {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    GridSelection<const O_, OTraits_> GridSelection<T_, Traits_>::On(const Grid<O_, OTraits_> &target) && {
+        return std::move(*this).On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    RowSelection<O_, OTraits_> RowSelection<T_, Traits_>::On(Grid<O_, OTraits_> &target) const & {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    RowSelection<O_, OTraits_> RowSelection<T_, Traits_>::On(Grid<O_, OTraits_> &target) && {
+        return std::move(*this).On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    RowSelection<const O_, OTraits_> RowSelection<T_, Traits_>::On(const Grid<O_, OTraits_> &target) const & {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    RowSelection<const O_, OTraits_> RowSelection<T_, Traits_>::On(const Grid<O_, OTraits_> &target) && {
+        return std::move(*this).On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    ColumnSelection<O_, OTraits_> ColumnSelection<T_, Traits_>::On(Grid<O_, OTraits_> &target) const & {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    ColumnSelection<O_, OTraits_> ColumnSelection<T_, Traits_>::On(Grid<O_, OTraits_> &target) && {
+        return std::move(*this).On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    ColumnSelection<const O_, OTraits_> ColumnSelection<T_, Traits_>::On(const Grid<O_, OTraits_> &target) const & {
+        return On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_>
+    ColumnSelection<const O_, OTraits_> ColumnSelection<T_, Traits_>::On(const Grid<O_, OTraits_> &target) && {
+        return std::move(*this).On(target.GetView());
+    }
+
+    template<class T_, class Traits_>
     template<class O_, class OTraits_, class U_,
              std::enable_if_t<!std::is_const_v<U_> &&
                               std::is_assignable_v<std::remove_const_t<U_> &, const O_ &>, int>>

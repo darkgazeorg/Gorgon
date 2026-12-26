@@ -3399,3 +3399,100 @@ TEST_CASE("Grid filtering, KeepEmpty/KeepNotEmpty, Remove*, FilterRandomly, and 
         REQUIRE(monsterCount == static_cast<int>(spawned.GetCount()));
     }
 }
+
+TEST_CASE("GridView and Selection rebinding (On / Rebind)", "[Grid][GridView][GridSelection][Rebind]") {
+    SECTION("GridView::On preserves slice origin across types and constness") {
+        Grid<int> map = {
+            { 1,  2,  3,  4},
+            { 5,  6,  7,  8},
+            { 9, 10, 11, 12}
+        };
+        Grid<float> overlay(4, 3, 0.0f);
+        const Grid<uint8_t> mask = {
+            {0, 1, 1, 0},
+            {0, 1, 1, 0},
+            {0, 0, 0, 0}
+        };
+
+        auto sub = map.Slice(1, 0, 2, 2);
+        auto ovSub = sub.On(overlay);
+        REQUIRE(ovSub.GetOrigin() == Point(1, 0));
+        REQUIRE(ovSub.GetSize() == Size(2, 2));
+        ovSub.Fill(2.5f);
+        REQUIRE(overlay(1, 0) == 2.5f);
+        REQUIRE(overlay(2, 1) == 2.5f);
+        REQUIRE(overlay(0, 0) == 0.0f);
+        REQUIRE(overlay(3, 2) == 0.0f);
+
+        auto mSub = sub.Rebind(mask);
+        REQUIRE(mSub.GetOrigin() == Point(1, 0));
+        for(uint8_t v : mSub) { REQUIRE(v == 1); }
+
+        // Rebind onto GridView directly
+        auto ovSub2 = sub.On(overlay.GetView());
+        REQUIRE(ovSub2(0, 0) == 2.5f);
+    }
+
+    SECTION("GridSelection::On cross-type lvalue copy, rvalue move, and chaining") {
+        constexpr int PREVIEW_TILE = 99;
+        Grid<int> map = {
+            {1, 0, 0, 1},
+            {0, 0, 1, 0},
+            {0, 1, 0, 0}
+        };
+        Grid<int> blueprint(4, 3, 0);
+        Grid<uint8_t> fogOfWar(4, 3, 0);
+        std::mt19937 rng(7);
+
+        // Rvalue chain into another Grid of same type
+        map.KeepEmpty().FilterRandomly(3, rng).On(blueprint).Fill(PREVIEW_TILE);
+        REQUIRE(blueprint.Filter(PREVIEW_TILE).GetCount() == 3);
+        REQUIRE(map.Filter(PREVIEW_TILE).GetCount() == 0);
+
+        // Lvalue copy into a different element type (int -> uint8_t)
+        auto sel = map.Filter(1);
+        auto fogSel = sel.On(fogOfWar);
+        fogSel.Fill(1);
+        REQUIRE(sel.GetCount() == 4); // original preserved
+        REQUIRE(fogOfWar.Filter(uint8_t(1)).GetCount() == 4);
+        REQUIRE(fogOfWar(0, 0) == 1);
+        REQUIRE(fogOfWar(2, 1) == 1);
+
+        // Rebind alias onto const Grid
+        const Grid<uint8_t> &cFog = fogOfWar;
+        auto constSel = sel.Rebind(cFog);
+        for(uint8_t v : constSel) { REQUIRE(v == 1); }
+    }
+
+    SECTION("RowSelection and ColumnSelection On / Rebind") {
+        Grid<int> map = {
+            {0, 0, 0, 0},
+            {1, 2, 3, 4},
+            {0, 0, 0, 0}
+        };
+        Grid<float> target(6, 3, 0.0f); // different width, same height allowed for RowSelection
+        auto emptyRows = map.Rows().KeepEmpty();
+        emptyRows.On(target).Fill(1.5f);
+        REQUIRE(target(5, 0) == 1.5f);
+        REQUIRE(target(0, 1) == 0.0f);
+        REQUIRE(target(5, 2) == 1.5f);
+
+        Grid<float> colTarget(4, 5, 0.0f); // same width, different height allowed for ColumnSelection
+        map.Columns().Filter(2, MatchMode::Any).Rebind(colTarget).Fill(3.0f);
+        REQUIRE(colTarget(1, 0) == 3.0f);
+        REQUIRE(colTarget(1, 4) == 3.0f);
+        REQUIRE(colTarget(0, 0) == 0.0f);
+    }
+
+#if !defined(NDEBUG) && defined(TEST)
+    SECTION("Debug ASSERT triggers on incompatible target dimensions") {
+        Grid<int> a(4, 3, 1);
+        Grid<int> small(2, 2, 0);
+        auto sel = a.Filter(1);
+        REQUIRE_THROWS_AS(sel.On(small), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(a.GetView().On(small), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(a.Rows().KeepNotEmpty().On(small), Gorgon::Utils::AssertationException);
+        REQUIRE_THROWS_AS(a.Columns().KeepNotEmpty().On(small), Gorgon::Utils::AssertationException);
+    }
+#endif
+}
