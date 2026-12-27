@@ -5594,4 +5594,122 @@ TEST_CASE("Resource::Grid binary serialization, auto-narrowing, LZMA, and JSON b
         std::filesystem::remove(tmpGor);
         std::filesystem::remove(tmpJsonOut);
     }
+
+    SECTION("Zero-copy projection FromGrid/ToGrid preserves auto-packing") {
+        using T = GridJSONTest::Terrain;
+        Res::Grid res;
+
+        struct RichTile {
+            T terrain = T::Empty;
+            int elevation = 0;
+            bool visible = false;
+            float temp = 0.0f;
+            std::string tag;
+            std::vector<T> layers;
+        };
+
+        Grid<RichTile> map(3, 2);
+        map(0, 0) = {T::Grass, -10, true,  1.5f,  "a", {T::Empty, T::Grass}};
+        map(1, 0) = {T::Wall,   50, false, -2.0f, "b", {T::Wall}};
+        map(2, 0) = {T::Water,   0, true,  0.25f, "",  {}};
+        map(0, 1) = {T::Empty, -50, false, 3.0f,  "c", {T::Water, T::Grass, T::Wall}};
+        map(1, 1) = {T::Grass, 120, true,  4.5f,  "d", {T::Grass}};
+        map(2, 1) = {T::Wall,   12, false, 0.0f,  "e", {T::Empty}};
+
+        // Struct -> enum (auto-packed to UInt8, 1 byte/cell)
+        res.FromGrid(map, [](const RichTile &t) { return t.terrain; });
+        REQUIRE(res.GetStorageFormat() == StorageFormat::UInt8);
+        REQUIRE(res.GetRawData().size() == 6);
+        auto outTerrain = res.ToGrid<RichTile>([](T t) {
+            RichTile r;
+            r.terrain = t;
+            return r;
+        });
+        REQUIRE(outTerrain(0, 0).terrain == T::Grass);
+        REQUIRE(outTerrain(1, 0).terrain == T::Wall);
+        REQUIRE(outTerrain(2, 0).terrain == T::Water);
+        REQUIRE(outTerrain(0, 1).terrain == T::Empty);
+
+        // Struct -> vector<enum> by const reference (auto-packed to VectorInt)
+        res.FromGrid(map, [](const RichTile &t) -> const std::vector<T> & { return t.layers; });
+        REQUIRE(res.GetStorageFormat() == StorageFormat::VectorInt);
+        auto outLayers = res.ToGrid<RichTile>([](std::vector<T> v) {
+            RichTile r;
+            r.layers = std::move(v);
+            return r;
+        });
+        REQUIRE((outLayers(0, 0).layers == map(0, 0).layers));
+        REQUIRE((outLayers(2, 0).layers == map(2, 0).layers));
+        REQUIRE((outLayers(0, 1).layers == map(0, 1).layers));
+
+        // Struct -> int (auto-packed to Int8)
+        res.FromGrid(map, [](const RichTile &t) { return t.elevation; });
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Int8);
+        REQUIRE(res.GetRawData().size() == 6);
+        auto outElev = res.ToGrid<RichTile>([](int e) {
+            RichTile r;
+            r.elevation = e;
+            return r;
+        });
+        REQUIRE(outElev(0, 1).elevation == -50);
+        REQUIRE(outElev(1, 1).elevation == 120);
+
+        // Struct -> bool (Bool)
+        res.FromGrid(map, [](const RichTile &t) { return t.visible; });
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Bool);
+        REQUIRE(res.GetRawData().size() == 6);
+        auto outVis = res.ToGrid<RichTile>([](bool v) {
+            RichTile r;
+            r.visible = v;
+            return r;
+        });
+        REQUIRE(outVis(0, 0).visible == true);
+        REQUIRE(outVis(1, 0).visible == false);
+
+        // Struct -> float (Float32)
+        res.FromGrid(map, [](const RichTile &t) { return t.temp; });
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Float32);
+        auto outTemp = res.ToGrid<RichTile>([](float f) {
+            RichTile r;
+            r.temp = f;
+            return r;
+        });
+        REQUIRE(outTemp(2, 0).temp == 0.25f);
+        REQUIRE(outTemp(1, 1).temp == 4.5f);
+
+        // Struct -> string (Custom)
+        res.FromGrid(map, [](const RichTile &t) -> const std::string & { return t.tag; });
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Custom);
+        auto outTag = res.ToGrid<RichTile>([](std::string s) {
+            RichTile r;
+            r.tag = std::move(s);
+            return r;
+        });
+        REQUIRE(outTag(0, 0).tag == "a");
+        REQUIRE(outTag(2, 0).tag == "");
+        REQUIRE(outTag(2, 1).tag == "e");
+
+        // .gor save/load roundtrip with projected enum
+        const auto tmpGor = (std::filesystem::temp_directory_path() / "gorgon_grid_proj_test.gor").string();
+        {
+            Res::File f;
+            auto &r = f.Root().CreateNew<Res::Grid>();
+            r.FromGrid(map, [](const RichTile &t) { return t.terrain; });
+            f.Save(tmpGor);
+        }
+        {
+            Res::File f2;
+            f2.LoadFile(tmpGor);
+            auto &r = f2.Root().Get<Res::Grid>(0);
+            REQUIRE(r.GetStorageFormat() == StorageFormat::UInt8);
+            auto loaded = r.ToGrid<RichTile>([](T t) {
+                RichTile rt;
+                rt.terrain = t;
+                return rt;
+            });
+            REQUIRE(loaded(1, 1).terrain == T::Grass);
+            REQUIRE(loaded(2, 1).terrain == T::Wall);
+        }
+        std::filesystem::remove(tmpGor);
+    }
 }

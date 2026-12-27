@@ -339,17 +339,20 @@ namespace Gorgon::Resource {
             FromGrid(grid.GetView());
         }
 
-        /// Encodes a `GridView<const T_, Traits_>` using a custom writer callable `fn(GridBinaryWriter &, const T_ &)`.
+        /// Encodes a `GridView<const T_, Traits_>` using either:
+        /// - a custom binary writer callable `fn(GridBinaryWriter &, const T_ &)` (stored as `StorageFormat::Custom`), or
+        /// - a zero-copy cell projection callable `fn(const T_ &)` returning an element type to encode
+        ///   with full auto-narrowing packing (no temporary `Grid` allocation).
         template<class T_, class Traits_, class WriteFn_>
         void FromGrid(Containers::GridView<const T_, Traits_> view, WriteFn_ &&writerFn);
 
-        /// Encodes a mutable `GridView<T_, Traits_>` using a custom writer callable.
+        /// Encodes a mutable `GridView<T_, Traits_>` using a custom writer or zero-copy projection callable.
         template<class T_, class Traits_, class WriteFn_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
         void FromGrid(Containers::GridView<T_, Traits_> view, WriteFn_ &&writerFn) {
             FromGrid(Containers::GridView<const T_, Traits_>(view), std::forward<WriteFn_>(writerFn));
         }
 
-        /// Encodes a `Containers::Grid<T_, Traits_>` using a custom writer callable.
+        /// Encodes a `Containers::Grid<T_, Traits_>` using a custom writer or zero-copy projection callable.
         template<class T_, class Traits_, class WriteFn_>
         void FromGrid(const Containers::Grid<T_, Traits_> &grid, WriteFn_ &&writerFn) {
             FromGrid(grid.GetView(), std::forward<WriteFn_>(writerFn));
@@ -360,7 +363,10 @@ namespace Gorgon::Resource {
         template<class T_, class Traits_ = Containers::GridTraits<T_>>
         Containers::Grid<T_, Traits_> ToGrid();
 
-        /// Decodes the stored payload using a custom reader callable `fn(GridBinaryReader &)` returning `T_`.
+        /// Decodes the stored payload using either:
+        /// - a custom binary reader callable `fn(GridBinaryReader &)` returning `T_`, or
+        /// - a zero-copy cell projection callable `fn(EncodedT)` returning `T_` (decodes each cell as
+        ///   `EncodedT` using the stored format and constructs `T_` directly with no temporary `Grid`).
         template<class T_, class Traits_ = Containers::GridTraits<T_>, class ReadFn_>
         Containers::Grid<T_, Traits_> ToGrid(ReadFn_ &&readerFn);
 
@@ -479,6 +485,31 @@ namespace Gorgon::Resource {
         template<class T_>
         struct HasBinaryReflection<T_, std::enable_if_t<T_::ReflectionType::IsGorgonReflection>>
             : std::true_type {};
+
+        template<class Fn_>
+        struct CallableArgHelper;
+        template<class R_, class C_, class Arg_>
+        struct CallableArgHelper<R_ (C_::*)(Arg_) const> { using Arg = std::decay_t<Arg_>; };
+        template<class R_, class C_, class Arg_>
+        struct CallableArgHelper<R_ (C_::*)(Arg_)> { using Arg = std::decay_t<Arg_>; };
+        template<class R_, class C_, class Arg_>
+        struct CallableArgHelper<R_ (C_::*)(Arg_) const noexcept> { using Arg = std::decay_t<Arg_>; };
+        template<class R_, class C_, class Arg_>
+        struct CallableArgHelper<R_ (C_::*)(Arg_) noexcept> { using Arg = std::decay_t<Arg_>; };
+        template<class R_, class Arg_>
+        struct CallableArgHelper<R_ (*)(Arg_)> { using Arg = std::decay_t<Arg_>; };
+        template<class R_, class Arg_>
+        struct CallableArgHelper<R_ (*)(Arg_) noexcept> { using Arg = std::decay_t<Arg_>; };
+
+        template<class Fn_, class = void>
+        struct CallableFirstArg {};
+        template<class Fn_>
+        struct CallableFirstArg<Fn_, std::void_t<decltype(&std::decay_t<Fn_>::operator())>>
+            : CallableArgHelper<decltype(&std::decay_t<Fn_>::operator())> {};
+        template<class R_, class Arg_>
+        struct CallableFirstArg<R_ (*)(Arg_), void> { using Arg = std::decay_t<Arg_>; };
+        template<class R_, class Arg_>
+        struct CallableFirstArg<R_ (*)(Arg_) noexcept, void> { using Arg = std::decay_t<Arg_>; };
 
         // --- Compact integer format helpers ---
 
@@ -771,6 +802,285 @@ namespace Gorgon::Resource {
             }
         }
 
+        template<class ValT_, class ValTraits_, class Getter_>
+        void EncodeGridValues(Geometry::Size size, std::vector<Byte> &data,
+                              Grid::StorageFormat &storageFormat, Getter_ &&getter) {
+            const int w = size.Width;
+            const int h = size.Height;
+            const bool hasCustomHook = HasTraitsWriteBinary<ValTraits_, ValT_>::value ||
+                                       HasMemberWriteBinary<ValT_>::value;
+
+            GridBinaryWriter writer(data);
+
+            if constexpr (std::is_same_v<ValT_, bool>) {
+                if(!hasCustomHook) {
+                    storageFormat = Grid::StorageFormat::Bool;
+                    data.reserve(size_t(w) * size_t(h));
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            writer.WriteBool(getter(x, y));
+                        }
+                    }
+                    return;
+                }
+            }
+            else if constexpr (std::is_same_v<ValT_, float>) {
+                if(!hasCustomHook) {
+                    storageFormat = Grid::StorageFormat::Float32;
+                    data.reserve(size_t(w) * size_t(h) * 4);
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            writer.WriteFloat(getter(x, y));
+                        }
+                    }
+                    return;
+                }
+            }
+            else if constexpr (std::is_same_v<ValT_, double>) {
+                if(!hasCustomHook) {
+                    storageFormat = Grid::StorageFormat::Float64;
+                    data.reserve(size_t(w) * size_t(h) * 8);
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            writer.WriteDouble(getter(x, y));
+                        }
+                    }
+                    return;
+                }
+            }
+            else if constexpr (IntOrEnumBase<ValT_>::value) {
+                if(!hasCustomHook) {
+                    using BaseInt = typename IntOrEnumBase<ValT_>::type;
+                    if(w == 0 || h == 0) {
+                        storageFormat = Grid::StorageFormat::UInt8;
+                        return;
+                    }
+                    if constexpr (std::is_signed_v<BaseInt>) {
+                        int64_t mn = static_cast<int64_t>(static_cast<BaseInt>(getter(0, 0)));
+                        int64_t mx = mn;
+                        for(int y = 0; y < h; ++y) {
+                            for(int x = 0; x < w; ++x) {
+                                const int64_t v = static_cast<int64_t>(static_cast<BaseInt>(getter(x, y)));
+                                if(v < mn) mn = v;
+                                if(v > mx) mx = v;
+                            }
+                        }
+                        storageFormat = PickSignedFormat(mn, mx);
+                        for(int y = 0; y < h; ++y) {
+                            for(int x = 0; x < w; ++x) {
+                                const int64_t v = static_cast<int64_t>(static_cast<BaseInt>(getter(x, y)));
+                                WriteCompactInt(writer, storageFormat, v < 0, static_cast<uint64_t>(v), v);
+                            }
+                        }
+                    }
+                    else {
+                        uint64_t mx = static_cast<uint64_t>(static_cast<BaseInt>(getter(0, 0)));
+                        for(int y = 0; y < h; ++y) {
+                            for(int x = 0; x < w; ++x) {
+                                const uint64_t v = static_cast<uint64_t>(static_cast<BaseInt>(getter(x, y)));
+                                if(v > mx) mx = v;
+                            }
+                        }
+                        storageFormat = PickUnsignedFormat(mx);
+                        for(int y = 0; y < h; ++y) {
+                            for(int x = 0; x < w; ++x) {
+                                const uint64_t v = static_cast<uint64_t>(static_cast<BaseInt>(getter(x, y)));
+                                WriteCompactInt(writer, storageFormat, false, v, static_cast<int64_t>(v));
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+            else if constexpr (IsVectorOfIntOrEnum<ValT_>::value) {
+                if(!hasCustomHook) {
+                    using ElemT = typename IsStdVector<ValT_>::ElementType;
+                    using BaseInt = typename IntOrEnumBase<ElemT>::type;
+                    storageFormat = Grid::StorageFormat::VectorInt;
+                    if(w == 0 || h == 0) {
+                        return;
+                    }
+
+                    uint64_t maxLen = 0;
+                    bool hasAny = false;
+                    int64_t minSigned = 0;
+                    int64_t maxSigned = 0;
+                    uint64_t maxUnsigned = 0;
+
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            const auto &vec = getter(x, y);
+                            if(vec.size() > maxLen) {
+                                maxLen = static_cast<uint64_t>(vec.size());
+                            }
+                            for(const auto &elem : vec) {
+                                if constexpr (std::is_signed_v<BaseInt>) {
+                                    const int64_t v = static_cast<int64_t>(static_cast<BaseInt>(elem));
+                                    if(!hasAny) {
+                                        minSigned = maxSigned = v;
+                                        hasAny = true;
+                                    }
+                                    else {
+                                        if(v < minSigned) minSigned = v;
+                                        if(v > maxSigned) maxSigned = v;
+                                    }
+                                }
+                                else {
+                                    const uint64_t v = static_cast<uint64_t>(static_cast<BaseInt>(elem));
+                                    if(!hasAny || v > maxUnsigned) {
+                                        maxUnsigned = v;
+                                        hasAny = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    const Grid::StorageFormat lenFmt = PickUnsignedFormat(maxLen);
+                    const Grid::StorageFormat valFmt = !hasAny
+                        ? Grid::StorageFormat::UInt8
+                        : (std::is_signed_v<BaseInt>
+                            ? PickSignedFormat(minSigned, maxSigned)
+                            : PickUnsignedFormat(maxUnsigned));
+
+                    writer.WriteUInt8(static_cast<uint8_t>(lenFmt));
+                    writer.WriteUInt8(static_cast<uint8_t>(valFmt));
+
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            const auto &vec = getter(x, y);
+                            const uint64_t len = static_cast<uint64_t>(vec.size());
+                            WriteCompactInt(writer, lenFmt, false, len, static_cast<int64_t>(len));
+                            for(const auto &elem : vec) {
+                                if constexpr (std::is_signed_v<BaseInt>) {
+                                    const int64_t v = static_cast<int64_t>(static_cast<BaseInt>(elem));
+                                    WriteCompactInt(writer, valFmt, v < 0, static_cast<uint64_t>(v), v);
+                                }
+                                else {
+                                    const uint64_t v = static_cast<uint64_t>(static_cast<BaseInt>(elem));
+                                    WriteCompactInt(writer, valFmt, false, v, static_cast<int64_t>(v));
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+
+            storageFormat = Grid::StorageFormat::Custom;
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    const auto &v = getter(x, y);
+                    WriteBinaryValue<ValT_, ValTraits_>(writer, v);
+                }
+            }
+        }
+
+        template<class ValT_, class ValTraits_, class Setter_>
+        void DecodeGridValues(Geometry::Size size, const std::vector<Byte> &data,
+                              Grid::StorageFormat storageFormat, Setter_ &&setter) {
+            const int w = size.Width;
+            const int h = size.Height;
+            if(w == 0 || h == 0) {
+                return;
+            }
+
+            GridBinaryReader r(data);
+            const bool hasCustomHook = HasTraitsReadBinary<ValTraits_, ValT_>::value ||
+                                       HasStaticReadBinary<ValT_>::value;
+
+            if constexpr (std::is_same_v<ValT_, bool>) {
+                if(!hasCustomHook && IsIntegralStorageFormat(storageFormat)) {
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            setter(x, y, CheckedCastInt<bool>(ReadCompactInt(r, storageFormat)));
+                        }
+                    }
+                    if(!r.IsAtEnd()) {
+                        throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
+                    }
+                    return;
+                }
+            }
+            else if constexpr (std::is_same_v<ValT_, float>) {
+                if(!hasCustomHook && storageFormat == Grid::StorageFormat::Float32) {
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            setter(x, y, r.ReadFloat());
+                        }
+                    }
+                    if(!r.IsAtEnd()) {
+                        throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
+                    }
+                    return;
+                }
+            }
+            else if constexpr (std::is_same_v<ValT_, double>) {
+                if(!hasCustomHook && storageFormat == Grid::StorageFormat::Float64) {
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            setter(x, y, r.ReadDouble());
+                        }
+                    }
+                    if(!r.IsAtEnd()) {
+                        throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
+                    }
+                    return;
+                }
+            }
+            else if constexpr (IntOrEnumBase<ValT_>::value) {
+                if(!hasCustomHook && IsIntegralStorageFormat(storageFormat)) {
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            setter(x, y, CheckedCastInt<ValT_>(ReadCompactInt(r, storageFormat)));
+                        }
+                    }
+                    if(!r.IsAtEnd()) {
+                        throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
+                    }
+                    return;
+                }
+            }
+            else if constexpr (IsVectorOfIntOrEnum<ValT_>::value) {
+                if(!hasCustomHook && storageFormat == Grid::StorageFormat::VectorInt) {
+                    using ElemT = typename IsStdVector<ValT_>::ElementType;
+                    const auto lenFmt = static_cast<Grid::StorageFormat>(r.ReadUInt8());
+                    const auto valFmt = static_cast<Grid::StorageFormat>(r.ReadUInt8());
+                    if(!IsIntegralStorageFormat(lenFmt) || !IsIntegralStorageFormat(valFmt)) {
+                        throw std::runtime_error("Corrupt Grid resource: invalid VectorInt sub-format");
+                    }
+                    for(int y = 0; y < h; ++y) {
+                        for(int x = 0; x < w; ++x) {
+                            const uint64_t len = CheckedCastInt<uint64_t>(ReadCompactInt(r, lenFmt));
+                            ValT_ vec;
+                            vec.reserve(static_cast<size_t>(len));
+                            for(uint64_t i = 0; i < len; ++i) {
+                                vec.push_back(CheckedCastInt<ElemT>(ReadCompactInt(r, valFmt)));
+                            }
+                            setter(x, y, std::move(vec));
+                        }
+                    }
+                    if(!r.IsAtEnd()) {
+                        throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
+                    }
+                    return;
+                }
+            }
+
+            if(storageFormat != Grid::StorageFormat::Custom) {
+                throw std::runtime_error("Grid resource storage format does not match requested element type");
+            }
+
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    setter(x, y, ReadBinaryValue<ValT_, ValTraits_>(r));
+                }
+            }
+            if(!r.IsAtEnd()) {
+                throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
+            }
+        }
+
     }
     /// @endcond
 
@@ -785,306 +1095,70 @@ namespace Gorgon::Resource {
         size = view.GetSize();
         data.clear();
         isloaded = true;
-
-        const int w = size.Width;
-        const int h = size.Height;
-        const bool hasCustomHook = internal::HasTraitsWriteBinary<Traits_, RawT>::value ||
-                                   internal::HasMemberWriteBinary<RawT>::value;
-
-        GridBinaryWriter writer(data);
-
-        if constexpr (std::is_same_v<RawT, bool>) {
-            if(!hasCustomHook) {
-                storageFormat = StorageFormat::Bool;
-                data.reserve(size_t(w) * size_t(h));
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        writer.WriteBool(view(x, y));
-                    }
-                }
-                return;
-            }
-        }
-        else if constexpr (std::is_same_v<RawT, float>) {
-            if(!hasCustomHook) {
-                storageFormat = StorageFormat::Float32;
-                data.reserve(size_t(w) * size_t(h) * 4);
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        writer.WriteFloat(view(x, y));
-                    }
-                }
-                return;
-            }
-        }
-        else if constexpr (std::is_same_v<RawT, double>) {
-            if(!hasCustomHook) {
-                storageFormat = StorageFormat::Float64;
-                data.reserve(size_t(w) * size_t(h) * 8);
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        writer.WriteDouble(view(x, y));
-                    }
-                }
-                return;
-            }
-        }
-        else if constexpr (internal::IntOrEnumBase<RawT>::value) {
-            if(!hasCustomHook) {
-                using BaseInt = typename internal::IntOrEnumBase<RawT>::type;
-                if(w == 0 || h == 0) {
-                    storageFormat = StorageFormat::UInt8;
-                    return;
-                }
-                auto [minElm, maxElm] = view.MinMax();
-                if constexpr (std::is_signed_v<BaseInt>) {
-                    const int64_t mn = static_cast<int64_t>(static_cast<BaseInt>(minElm));
-                    const int64_t mx = static_cast<int64_t>(static_cast<BaseInt>(maxElm));
-                    storageFormat = internal::PickSignedFormat(mn, mx);
-                    for(int y = 0; y < h; ++y) {
-                        for(int x = 0; x < w; ++x) {
-                            const int64_t v = static_cast<int64_t>(static_cast<BaseInt>(view(x, y)));
-                            internal::WriteCompactInt(writer, storageFormat, v < 0, static_cast<uint64_t>(v), v);
-                        }
-                    }
-                }
-                else {
-                    const uint64_t mx = static_cast<uint64_t>(static_cast<BaseInt>(maxElm));
-                    storageFormat = internal::PickUnsignedFormat(mx);
-                    for(int y = 0; y < h; ++y) {
-                        for(int x = 0; x < w; ++x) {
-                            const uint64_t v = static_cast<uint64_t>(static_cast<BaseInt>(view(x, y)));
-                            internal::WriteCompactInt(writer, storageFormat, false, v, static_cast<int64_t>(v));
-                        }
-                    }
-                }
-                return;
-            }
-        }
-        else if constexpr (internal::IsVectorOfIntOrEnum<RawT>::value) {
-            if(!hasCustomHook) {
-                using ElemT = typename internal::IsStdVector<RawT>::ElementType;
-                using BaseInt = typename internal::IntOrEnumBase<ElemT>::type;
-                storageFormat = StorageFormat::VectorInt;
-                if(w == 0 || h == 0) {
-                    return;
-                }
-
-                uint64_t maxLen = 0;
-                bool hasAny = false;
-                int64_t minSigned = 0;
-                int64_t maxSigned = 0;
-                uint64_t maxUnsigned = 0;
-
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        const auto &vec = view(x, y);
-                        if(vec.size() > maxLen) {
-                            maxLen = static_cast<uint64_t>(vec.size());
-                        }
-                        for(const auto &elem : vec) {
-                            if constexpr (std::is_signed_v<BaseInt>) {
-                                const int64_t v = static_cast<int64_t>(static_cast<BaseInt>(elem));
-                                if(!hasAny) {
-                                    minSigned = maxSigned = v;
-                                    hasAny = true;
-                                }
-                                else {
-                                    if(v < minSigned) minSigned = v;
-                                    if(v > maxSigned) maxSigned = v;
-                                }
-                            }
-                            else {
-                                const uint64_t v = static_cast<uint64_t>(static_cast<BaseInt>(elem));
-                                if(!hasAny || v > maxUnsigned) {
-                                    maxUnsigned = v;
-                                    hasAny = true;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                const StorageFormat lenFmt = internal::PickUnsignedFormat(maxLen);
-                const StorageFormat valFmt = !hasAny
-                    ? StorageFormat::UInt8
-                    : (std::is_signed_v<BaseInt>
-                        ? internal::PickSignedFormat(minSigned, maxSigned)
-                        : internal::PickUnsignedFormat(maxUnsigned));
-
-                writer.WriteUInt8(static_cast<uint8_t>(lenFmt));
-                writer.WriteUInt8(static_cast<uint8_t>(valFmt));
-
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        const auto &vec = view(x, y);
-                        const uint64_t len = static_cast<uint64_t>(vec.size());
-                        internal::WriteCompactInt(writer, lenFmt, false, len, static_cast<int64_t>(len));
-                        for(const auto &elem : vec) {
-                            if constexpr (std::is_signed_v<BaseInt>) {
-                                const int64_t v = static_cast<int64_t>(static_cast<BaseInt>(elem));
-                                internal::WriteCompactInt(writer, valFmt, v < 0, static_cast<uint64_t>(v), v);
-                            }
-                            else {
-                                const uint64_t v = static_cast<uint64_t>(static_cast<BaseInt>(elem));
-                                internal::WriteCompactInt(writer, valFmt, false, v, static_cast<int64_t>(v));
-                            }
-                        }
-                    }
-                }
-                return;
-            }
-        }
-
-        storageFormat = StorageFormat::Custom;
-        for(int y = 0; y < h; ++y) {
-            for(int x = 0; x < w; ++x) {
-                internal::WriteBinaryValue<RawT, Traits_>(writer, view(x, y));
-            }
-        }
+        internal::EncodeGridValues<RawT, Traits_>(size, data, storageFormat,
+            [&](int x, int y) -> const RawT & { return view(x, y); });
     }
 
     template<class T_, class Traits_, class WriteFn_>
     void Grid::FromGrid(Containers::GridView<const T_, Traits_> view, WriteFn_ &&writerFn) {
+        using RawT = std::remove_const_t<T_>;
         clearReader();
         size = view.GetSize();
-        storageFormat = StorageFormat::Custom;
         data.clear();
         isloaded = true;
 
-        GridBinaryWriter writer(data);
-        for(int y = 0; y < size.Height; ++y) {
-            for(int x = 0; x < size.Width; ++x) {
-                writerFn(writer, view(x, y));
+        if constexpr (std::is_invocable_v<WriteFn_ &, GridBinaryWriter &, const RawT &>) {
+            storageFormat = StorageFormat::Custom;
+            GridBinaryWriter writer(data);
+            for(int y = 0; y < size.Height; ++y) {
+                for(int x = 0; x < size.Width; ++x) {
+                    writerFn(writer, view(x, y));
+                }
             }
+        }
+        else if constexpr (std::is_invocable_v<WriteFn_ &, const RawT &>) {
+            using ProjT = std::decay_t<std::invoke_result_t<WriteFn_ &, const RawT &>>;
+            internal::EncodeGridValues<ProjT, Containers::GridTraits<ProjT>>(size, data, storageFormat,
+                [&](int x, int y) -> decltype(auto) { return writerFn(view(x, y)); });
+        }
+        else {
+            static_assert(std::is_same_v<WriteFn_, void>,
+                "FromGrid callback must accept either (GridBinaryWriter&, const T&) or (const T&).");
         }
     }
 
     template<class T_, class Traits_>
     Containers::Grid<T_, Traits_> Grid::ToGrid() {
         ensureLoaded();
-        const int w = size.Width;
-        const int h = size.Height;
-        Containers::Grid<T_, Traits_> result(w, h);
-        if(w == 0 || h == 0) {
-            return result;
-        }
-
-        GridBinaryReader r(data);
-        const bool hasCustomHook = internal::HasTraitsReadBinary<Traits_, T_>::value ||
-                                   internal::HasStaticReadBinary<T_>::value;
-
-        if constexpr (std::is_same_v<T_, bool>) {
-            if(!hasCustomHook && internal::IsIntegralStorageFormat(storageFormat)) {
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        result(x, y) = internal::CheckedCastInt<bool>(internal::ReadCompactInt(r, storageFormat));
-                    }
-                }
-                if(!r.IsAtEnd()) {
-                    throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
-                }
-                return result;
-            }
-        }
-        else if constexpr (std::is_same_v<T_, float>) {
-            if(!hasCustomHook && storageFormat == StorageFormat::Float32) {
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        result(x, y) = r.ReadFloat();
-                    }
-                }
-                if(!r.IsAtEnd()) {
-                    throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
-                }
-                return result;
-            }
-        }
-        else if constexpr (std::is_same_v<T_, double>) {
-            if(!hasCustomHook && storageFormat == StorageFormat::Float64) {
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        result(x, y) = r.ReadDouble();
-                    }
-                }
-                if(!r.IsAtEnd()) {
-                    throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
-                }
-                return result;
-            }
-        }
-        else if constexpr (internal::IntOrEnumBase<T_>::value) {
-            if(!hasCustomHook && internal::IsIntegralStorageFormat(storageFormat)) {
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        result(x, y) = internal::CheckedCastInt<T_>(internal::ReadCompactInt(r, storageFormat));
-                    }
-                }
-                if(!r.IsAtEnd()) {
-                    throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
-                }
-                return result;
-            }
-        }
-        else if constexpr (internal::IsVectorOfIntOrEnum<T_>::value) {
-            if(!hasCustomHook && storageFormat == StorageFormat::VectorInt) {
-                using ElemT = typename internal::IsStdVector<T_>::ElementType;
-                const auto lenFmt = static_cast<StorageFormat>(r.ReadUInt8());
-                const auto valFmt = static_cast<StorageFormat>(r.ReadUInt8());
-                if(!internal::IsIntegralStorageFormat(lenFmt) || !internal::IsIntegralStorageFormat(valFmt)) {
-                    throw std::runtime_error("Corrupt Grid resource: invalid VectorInt sub-format");
-                }
-                for(int y = 0; y < h; ++y) {
-                    for(int x = 0; x < w; ++x) {
-                        const uint64_t len = internal::CheckedCastInt<uint64_t>(internal::ReadCompactInt(r, lenFmt));
-                        T_ vec;
-                        vec.reserve(static_cast<size_t>(len));
-                        for(uint64_t i = 0; i < len; ++i) {
-                            vec.push_back(internal::CheckedCastInt<ElemT>(internal::ReadCompactInt(r, valFmt)));
-                        }
-                        result(x, y) = std::move(vec);
-                    }
-                }
-                if(!r.IsAtEnd()) {
-                    throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
-                }
-                return result;
-            }
-        }
-
-        if(storageFormat != StorageFormat::Custom) {
-            throw std::runtime_error("Grid resource storage format does not match requested element type");
-        }
-
-        for(int y = 0; y < h; ++y) {
-            for(int x = 0; x < w; ++x) {
-                result(x, y) = internal::ReadBinaryValue<T_, Traits_>(r);
-            }
-        }
-        if(!r.IsAtEnd()) {
-            throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
-        }
+        Containers::Grid<T_, Traits_> result(size.Width, size.Height);
+        internal::DecodeGridValues<T_, Traits_>(size, data, storageFormat,
+            [&](int x, int y, T_ &&val) { result(x, y) = std::move(val); });
         return result;
     }
 
     template<class T_, class Traits_, class ReadFn_>
     Containers::Grid<T_, Traits_> Grid::ToGrid(ReadFn_ &&readerFn) {
         ensureLoaded();
-        const int w = size.Width;
-        const int h = size.Height;
-        Containers::Grid<T_, Traits_> result(w, h);
-        if(w == 0 || h == 0) {
+        Containers::Grid<T_, Traits_> result(size.Width, size.Height);
+        if(size.Width == 0 || size.Height == 0) {
             return result;
         }
 
-        GridBinaryReader r(data);
-        for(int y = 0; y < h; ++y) {
-            for(int x = 0; x < w; ++x) {
-                result(x, y) = readerFn(r);
+        if constexpr (std::is_invocable_v<ReadFn_ &, GridBinaryReader &>) {
+            GridBinaryReader r(data);
+            for(int y = 0; y < size.Height; ++y) {
+                for(int x = 0; x < size.Width; ++x) {
+                    result(x, y) = readerFn(r);
+                }
+            }
+            if(!r.IsAtEnd()) {
+                throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
             }
         }
-        if(!r.IsAtEnd()) {
-            throw std::runtime_error("Corrupt Grid resource: trailing bytes after payload");
+        else {
+            using ProjT = typename internal::CallableFirstArg<ReadFn_>::Arg;
+            internal::DecodeGridValues<ProjT, Containers::GridTraits<ProjT>>(size, data, storageFormat,
+                [&](int x, int y, ProjT &&val) { result(x, y) = readerFn(std::move(val)); });
         }
         return result;
     }
