@@ -5713,3 +5713,107 @@ TEST_CASE("Resource::Grid binary serialization, auto-narrowing, LZMA, and JSON b
         std::filesystem::remove(tmpGor);
     }
 }
+
+TEST_CASE("Grid NeighborMask and NeighborMasks autotiling", "[Grid][NeighborMask]") {
+    SECTION("4-way bit positions and outOfBoundsMatches") {
+        Grid<int> g(3, 3, 0);
+        g(1, 1) = 1;
+        g(1, 0) = 1; // N
+        g(2, 1) = 1; // E
+        REQUIRE(g.NeighborMask(1, 1, Connectivity::Four) ==
+                (NeighborBit::Four::North | NeighborBit::Four::East));
+        // (0,0)=0, (1,0)=1 (E != 0), (0,1)=0 (S == 0)
+        REQUIRE(g.NeighborMask(Gorgon::Geometry::Point{0, 0}, Connectivity::Four, false) ==
+                NeighborBit::Four::South);
+        REQUIRE(g.NeighborMask(Gorgon::Geometry::Point{0, 0}, Connectivity::Four, true) ==
+                (NeighborBit::Four::North | NeighborBit::Four::South | NeighborBit::Four::West));
+        REQUIRE(g.NeighborMask(-1, 0, Connectivity::Four, true) == 0);
+
+        g(1, 2) = 1; // S
+        g(0, 1) = 1; // W
+        REQUIRE(g.NeighborMask(1, 1, Connectivity::Four) == 0b1111);
+        REQUIRE(g.NeighborMask(1, 0, Connectivity::Four, true) ==
+                (NeighborBit::Four::North | NeighborBit::Four::South));
+        REQUIRE(g.NeighborMask(1, 0, Connectivity::Four, false) ==
+                NeighborBit::Four::South);
+    }
+
+    SECTION("8-way clockwise bits") {
+        Grid<int> g(3, 3, 0);
+        g(1, 1) = 1;
+        g(1, 0) = 1; // N
+        g(2, 0) = 1; // NE
+        g(2, 2) = 1; // SE
+        g(0, 2) = 1; // SW
+        g(0, 0) = 1; // NW
+        const uint8_t expected =
+            NeighborBit::Eight::N | NeighborBit::Eight::NE |
+            NeighborBit::Eight::SE | NeighborBit::Eight::SW |
+            NeighborBit::Eight::NW;
+        REQUIRE(g.NeighborMask(1, 1, Connectivity::Eight) == expected);
+
+        g.Fill(1);
+        REQUIRE(g.NeighborMask(1, 1, Connectivity::Eight) == 0xFF);
+        REQUIRE(g.NeighborMask(0, 0, Connectivity::Eight, true) == 0xFF);
+    }
+
+    SECTION("6-way hex connectivity and sliced view origin parity") {
+        // Pointy-top odd-r: row 1 is shifted right by +0.5
+        Grid<int> g(5, 5, 0);
+        g(2, 1) = 1;
+        g(3, 0) = 1; // NE of (2,1)
+        g(3, 1) = 1; // E  of (2,1)
+        g(2, 2) = 1; // SW of (2,1)
+        const uint8_t expectedPointy =
+            NeighborBit::HexPointy::NE | NeighborBit::HexPointy::E | NeighborBit::HexPointy::SW;
+        REQUIRE(g.NeighborMask(2, 1, Connectivity::HexPointyOdd) == expectedPointy);
+        // Slice starting at (1, 1) makes (1, 0) in slice == (2, 1) in parent (shifted row)
+        REQUIRE(g.Slice(1, 1, 3, 3).NeighborMask(1, 0, Connectivity::HexPointyOdd, false) ==
+                (NeighborBit::HexPointy::E | NeighborBit::HexPointy::SW));
+
+        // Flat-top odd-q: col 1 is shifted down by +0.5
+        Grid<int> f(5, 5, 0);
+        f(1, 2) = 1;
+        f(1, 1) = 1; // N  of (1,2)
+        f(2, 3) = 1; // SE of (1,2)
+        f(0, 2) = 1; // NW of (1,2)
+        const uint8_t expectedFlat =
+            NeighborBit::HexFlat::N | NeighborBit::HexFlat::SE | NeighborBit::HexFlat::NW;
+        REQUIRE(f.NeighborMask(1, 2, Connectivity::HexFlatOdd) == expectedFlat);
+
+        // Even-r and even-q smoke check: center in all-1s grid has all 6 bits set (0x3F)
+        Grid<int> ones(4, 4, 1);
+        REQUIRE(ones.NeighborMask(1, 1, Connectivity::HexPointyEven) == 0x3F);
+        REQUIRE(ones.NeighborMask(1, 1, Connectivity::HexFlatEven) == 0x3F);
+    }
+
+    SECTION("Custom predicates and NeighborMasks grid output") {
+        Grid<int> g(3, 3, 0);
+        g(1, 1) = 5;
+        g(1, 0) = 6; // N: > center
+        g(2, 1) = 5; // E: == center
+        g(0, 1) = 3; // W: < center
+        g(1, 2) = 8; // S: > center
+
+        // (neighbor) predicate
+        REQUIRE(g.NeighborMask(1, 1, [](int n) { return n >= 5; }, Connectivity::Four) ==
+                (NeighborBit::Four::North | NeighborBit::Four::East | NeighborBit::Four::South));
+        // (center, neighbor) predicate
+        REQUIRE(g.NeighborMask(1, 1, [](int c, int n) { return n > c; }, Connectivity::Four) ==
+                (NeighborBit::Four::North | NeighborBit::Four::South));
+        // (Point, neighbor) predicate
+        REQUIRE(g.NeighborMask(1, 1, [](Gorgon::Geometry::Point p, int) { return p.X == 0; }, Connectivity::Four) ==
+                NeighborBit::Four::West);
+
+        // Whole-grid NeighborMasks
+        auto masks = g.NeighborMasks([](int c, int n) { return n > c; }, Connectivity::Four);
+        REQUIRE(masks.GetSize() == g.GetSize());
+        REQUIRE(masks(1, 1) == (NeighborBit::Four::North | NeighborBit::Four::South));
+        REQUIRE(masks(1, 0) == 0);
+
+        auto viewMasks = NeighborMasks(g.GetView(), Connectivity::Four, true);
+        // (0,0)=0, (1,0)=6 (E != 0), (0,1)=3 (S != 0) -> only out-of-bounds N and W match
+        REQUIRE(viewMasks(0, 0) == (NeighborBit::Four::North | NeighborBit::Four::West));
+        REQUIRE(NeighborMask(g, 1, 1, Connectivity::Four) == NeighborBit::Four::East);
+    }
+}

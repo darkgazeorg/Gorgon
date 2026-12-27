@@ -434,6 +434,29 @@ namespace Gorgon::Containers {
             return GetView().Neighbors(x, y, connectivity);
         }
 
+        /**
+         * Returns a clockwise neighbor bitmask (`NeighborBit::Four`/`Eight`/`HexPointy`/`HexFlat`)
+         * for cell `pos`, or `0` if `pos` is out of bounds.
+         *
+         * Overloads:
+         * - `NeighborMask(Point pos, Connectivity conn = Traits_::DefaultConnectivity, bool outOfBoundsMatches = false)`
+         * - `NeighborMask(int x, int y, Connectivity conn = Traits_::DefaultConnectivity, bool outOfBoundsMatches = false)`
+         * - `NeighborMask(Point pos, Pred &&pred, Connectivity conn = Traits_::DefaultConnectivity, bool outOfBoundsMatches = false)`
+         * - `NeighborMask(int x, int y, Pred &&pred, Connectivity conn = Traits_::DefaultConnectivity, bool outOfBoundsMatches = false)`
+         */
+        template<class... Args_>
+        uint8_t NeighborMask(Args_ &&...args) const;
+
+        /**
+         * Computes a `Grid<uint8_t>` of clockwise neighbor bitmasks for every cell in this grid.
+         *
+         * Overloads:
+         * - `NeighborMasks(Connectivity conn = Traits_::DefaultConnectivity, bool outOfBoundsMatches = false)`
+         * - `NeighborMasks(Pred &&pred, Connectivity conn = Traits_::DefaultConnectivity, bool outOfBoundsMatches = false)`
+         */
+        template<class... Args_>
+        Grid<uint8_t> NeighborMasks(Args_ &&...args) const;
+
         /// Returns a GridSelection containing all in-bounds cells within radius of center under metric.
         GridSelection<T_, Traits_> Circle(Geometry::Point center, float radius,
                                           DistanceMetric metric = DistanceMetric::Euclidean,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../Graphics/Color.h"
+#include <cstdint>
 #include <type_traits>
 
 namespace Gorgon::Containers {
@@ -38,6 +39,49 @@ namespace Gorgon::Containers {
                connectivity == Connectivity::HexPointyEven ||
                connectivity == Connectivity::HexFlatOdd ||
                connectivity == Connectivity::HexFlatEven;
+    }
+
+    /// Clockwise neighbor bit positions returned by `NeighborMask` and `NeighborMasks`.
+    namespace NeighborBit {
+        /// 4-way orthogonal neighbor bit flags (mask range: `0..15`).
+        namespace Four {
+            constexpr uint8_t North = 1u << 0;
+            constexpr uint8_t East  = 1u << 1;
+            constexpr uint8_t South = 1u << 2;
+            constexpr uint8_t West  = 1u << 3;
+        }
+
+        /// 8-way orthogonal and diagonal neighbor bit flags (mask range: `0..255`).
+        namespace Eight {
+            constexpr uint8_t N  = 1u << 0;
+            constexpr uint8_t NE = 1u << 1;
+            constexpr uint8_t E  = 1u << 2;
+            constexpr uint8_t SE = 1u << 3;
+            constexpr uint8_t S  = 1u << 4;
+            constexpr uint8_t SW = 1u << 5;
+            constexpr uint8_t W  = 1u << 6;
+            constexpr uint8_t NW = 1u << 7;
+        }
+
+        /// 6-way pointy-top hexagonal neighbor bit flags (mask range: `0..63`).
+        namespace HexPointy {
+            constexpr uint8_t NE = 1u << 0;
+            constexpr uint8_t E  = 1u << 1;
+            constexpr uint8_t SE = 1u << 2;
+            constexpr uint8_t SW = 1u << 3;
+            constexpr uint8_t W  = 1u << 4;
+            constexpr uint8_t NW = 1u << 5;
+        }
+
+        /// 6-way flat-top hexagonal neighbor bit flags (mask range: `0..63`).
+        namespace HexFlat {
+            constexpr uint8_t N  = 1u << 0;
+            constexpr uint8_t NE = 1u << 1;
+            constexpr uint8_t SE = 1u << 2;
+            constexpr uint8_t S  = 1u << 3;
+            constexpr uint8_t SW = 1u << 4;
+            constexpr uint8_t NW = 1u << 5;
+        }
     }
 
     /// Direction in which remaining cells shift when elements, rows, or columns are removed.

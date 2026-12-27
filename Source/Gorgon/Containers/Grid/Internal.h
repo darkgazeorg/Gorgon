@@ -483,6 +483,83 @@ namespace Gorgon::Containers {
             return offsets4;
         }
 
+        /// Returns static clockwise neighbor offsets matching `NeighborBit` constants for local cell `pos`
+        /// in a view with `origin`, writing the neighbor count (4, 6, or 8) to `outCount`.
+        inline const GridOffset *GetClockwiseNeighborOffsets(Connectivity connectivity,
+                                                             Geometry::Point pos,
+                                                             Geometry::Point origin,
+                                                             int &outCount) noexcept {
+            // Order matches NeighborBit::Four: North, East, South, West
+            static constexpr GridOffset cw4[4] = {
+                { 0, -1}, { 1,  0}, { 0,  1}, {-1,  0}
+            };
+            // Order matches NeighborBit::Eight: N, NE, E, SE, S, SW, W, NW
+            static constexpr GridOffset cw8[8] = {
+                { 0, -1}, { 1, -1}, { 1,  0}, { 1,  1},
+                { 0,  1}, {-1,  1}, {-1,  0}, {-1, -1}
+            };
+            // Order matches NeighborBit::HexPointy: NE, E, SE, SW, W, NW
+            static constexpr GridOffset cwHexPointyUnshifted[6] = {
+                { 0, -1}, { 1,  0}, { 0,  1}, {-1,  1}, {-1,  0}, {-1, -1}
+            };
+            static constexpr GridOffset cwHexPointyShiftedRight[6] = {
+                { 1, -1}, { 1,  0}, { 1,  1}, { 0,  1}, {-1,  0}, { 0, -1}
+            };
+            // Order matches NeighborBit::HexFlat: N, NE, SE, S, SW, NW
+            static constexpr GridOffset cwHexFlatUnshifted[6] = {
+                { 0, -1}, { 1, -1}, { 1,  0}, { 0,  1}, {-1,  0}, {-1, -1}
+            };
+            static constexpr GridOffset cwHexFlatShiftedDown[6] = {
+                { 0, -1}, { 1,  0}, { 1,  1}, { 0,  1}, {-1,  1}, {-1,  0}
+            };
+
+            switch(connectivity) {
+                case Connectivity::Four:
+                    outCount = 4;
+                    return cw4;
+                case Connectivity::Eight:
+                    outCount = 8;
+                    return cw8;
+                case Connectivity::HexPointyOdd:
+                    outCount = 6;
+                    return (((origin.Y + pos.Y) & 1) != 0) ? cwHexPointyShiftedRight : cwHexPointyUnshifted;
+                case Connectivity::HexPointyEven:
+                    outCount = 6;
+                    return (((origin.Y + pos.Y) & 1) == 0) ? cwHexPointyShiftedRight : cwHexPointyUnshifted;
+                case Connectivity::HexFlatOdd:
+                    outCount = 6;
+                    return (((origin.X + pos.X) & 1) != 0) ? cwHexFlatShiftedDown : cwHexFlatUnshifted;
+                case Connectivity::HexFlatEven:
+                    outCount = 6;
+                    return (((origin.X + pos.X) & 1) == 0) ? cwHexFlatShiftedDown : cwHexFlatUnshifted;
+            }
+            outCount = 4;
+            return cw4;
+        }
+
+        /// True if `Pred_` is usable as a `NeighborMask` predicate:
+        /// `(const T_ &center, const T_ &neighbor)`, `(Geometry::Point neighborPos, const T_ &neighbor)`, or `(const T_ &neighbor)`.
+        template<class Pred_, class T_>
+        struct IsNeighborMaskPredicate : std::bool_constant<
+            std::is_invocable_r_v<bool, Pred_ &, const T_ &, const T_ &> ||
+            std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const T_ &> ||
+            std::is_invocable_r_v<bool, Pred_ &, const T_ &>
+        > {};
+
+        /// Invokes a `NeighborMask` predicate using whichever signature it accepts.
+        template<class Pred_, class T_>
+        bool InvokeNeighborMaskPred(Pred_ &pred, const T_ &centerCell, Geometry::Point neighborPos, const T_ &neighborCell) {
+            if constexpr (std::is_invocable_r_v<bool, Pred_ &, const T_ &, const T_ &>) {
+                return pred(centerCell, neighborCell);
+            }
+            else if constexpr (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const T_ &>) {
+                return pred(neighborPos, neighborCell);
+            }
+            else {
+                return pred(neighborCell);
+            }
+        }
+
         /// Cube coordinates for hexagonal grid distance and rounding (Q + R + S == 0).
         struct HexCube {
             int Q;

@@ -5123,4 +5123,126 @@ namespace Gorgon::Containers {
         return ReachableCells(grid.GetView(), std::forward<Args_>(args)...);
     }
 
+    // =========================================================================
+    // NeighborMask / NeighborMasks (Autotiling / LBP Bitmasks)
+    // =========================================================================
+
+    /// Computes a clockwise neighbor bitmask (`NeighborBit::Four`/`Eight`/`HexPointy`/`HexFlat`)
+    /// for `pos` using a custom predicate `(center, neighbor)`, `(neighborPos, neighbor)`, or `(neighbor)`.
+    /// Returns `0` if `pos` is out of bounds.
+    template<class T_, class Traits_, class Pred_,
+             std::enable_if_t<internal::IsNeighborMaskPredicate<Pred_, std::remove_const_t<T_>>::value, int> = 0>
+    uint8_t NeighborMask(GridView<T_, Traits_> view, Geometry::Point pos, Pred_ &&pred,
+                         Connectivity connectivity = Traits_::DefaultConnectivity,
+                         bool outOfBoundsMatches = false) {
+        if(!view.IsInside(pos)) {
+            return 0;
+        }
+        const auto &center = view(pos);
+        int dirCount = 0;
+        const auto *dirs = internal::GetClockwiseNeighborOffsets(connectivity, pos, view.GetOrigin(), dirCount);
+        uint8_t mask = 0;
+        for(int i = 0; i < dirCount; ++i) {
+            const Geometry::Point np{pos.X + dirs[i].X, pos.Y + dirs[i].Y};
+            const bool match = view.IsInside(np)
+                ? internal::InvokeNeighborMaskPred(pred, center, np, view(np))
+                : outOfBoundsMatches;
+            if(match) {
+                mask |= static_cast<uint8_t>(1u << i);
+            }
+        }
+        return mask;
+    }
+
+    /// Computes a clockwise neighbor bitmask for `(x, y)` using a custom predicate.
+    template<class T_, class Traits_, class Pred_,
+             std::enable_if_t<internal::IsNeighborMaskPredicate<Pred_, std::remove_const_t<T_>>::value, int> = 0>
+    uint8_t NeighborMask(GridView<T_, Traits_> view, int x, int y, Pred_ &&pred,
+                         Connectivity connectivity = Traits_::DefaultConnectivity,
+                         bool outOfBoundsMatches = false) {
+        return NeighborMask(view, Geometry::Point{x, y}, std::forward<Pred_>(pred), connectivity, outOfBoundsMatches);
+    }
+
+    /// Computes a clockwise neighbor bitmask for `pos` matching neighbors equal to `view(pos)`.
+    /// Returns `0` if `pos` is out of bounds.
+    template<class T_, class Traits_>
+    uint8_t NeighborMask(GridView<T_, Traits_> view, Geometry::Point pos,
+                         Connectivity connectivity = Traits_::DefaultConnectivity,
+                         bool outOfBoundsMatches = false) {
+        using RawT = std::remove_const_t<T_>;
+        return NeighborMask(view, pos,
+                            [](const RawT &center, const RawT &neighbor) { return neighbor == center; },
+                            connectivity, outOfBoundsMatches);
+    }
+
+    /// Computes a clockwise neighbor bitmask for `(x, y)` matching neighbors equal to `view(x, y)`.
+    template<class T_, class Traits_>
+    uint8_t NeighborMask(GridView<T_, Traits_> view, int x, int y,
+                         Connectivity connectivity = Traits_::DefaultConnectivity,
+                         bool outOfBoundsMatches = false) {
+        return NeighborMask(view, Geometry::Point{x, y}, connectivity, outOfBoundsMatches);
+    }
+
+    /// Computes a `Grid<uint8_t>` of clockwise neighbor bitmasks for every cell using a custom predicate.
+    template<class T_, class Traits_, class Pred_,
+             std::enable_if_t<internal::IsNeighborMaskPredicate<Pred_, std::remove_const_t<T_>>::value, int> = 0>
+    Grid<uint8_t> NeighborMasks(GridView<T_, Traits_> view, Pred_ &&pred,
+                                Connectivity connectivity = Traits_::DefaultConnectivity,
+                                bool outOfBoundsMatches = false) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        Grid<uint8_t> result(w, h, 0);
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                result(x, y) = NeighborMask(view, Geometry::Point{x, y}, pred, connectivity, outOfBoundsMatches);
+            }
+        }
+        return result;
+    }
+
+    /// Computes a `Grid<uint8_t>` of clockwise neighbor bitmasks for every cell matching equal neighbors.
+    template<class T_, class Traits_>
+    Grid<uint8_t> NeighborMasks(GridView<T_, Traits_> view,
+                                Connectivity connectivity = Traits_::DefaultConnectivity,
+                                bool outOfBoundsMatches = false) {
+        using RawT = std::remove_const_t<T_>;
+        return NeighborMasks(view,
+                             [](const RawT &center, const RawT &neighbor) { return neighbor == center; },
+                             connectivity, outOfBoundsMatches);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    uint8_t NeighborMask(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return NeighborMask(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    Grid<uint8_t> NeighborMasks(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return NeighborMasks(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    uint8_t GridView<T_, Traits_>::NeighborMask(Args_ &&...args) const {
+        return Containers::NeighborMask(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    Grid<uint8_t> GridView<T_, Traits_>::NeighborMasks(Args_ &&...args) const {
+        return Containers::NeighborMasks(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    uint8_t Grid<T_, Traits_>::NeighborMask(Args_ &&...args) const {
+        return Containers::NeighborMask(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    Grid<uint8_t> Grid<T_, Traits_>::NeighborMasks(Args_ &&...args) const {
+        return Containers::NeighborMasks(GetView(), std::forward<Args_>(args)...);
+    }
+
 }
