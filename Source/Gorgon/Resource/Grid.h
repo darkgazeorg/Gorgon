@@ -2,7 +2,6 @@
 
 #include "Base.h"
 #include "../Containers/Grid.h"
-#include "../Containers/Grid/JSON.h"
 #include "../Geometry/Bounds.h"
 #include "../Geometry/Margin.h"
 #include "../Geometry/Point.h"
@@ -240,7 +239,9 @@ namespace Gorgon::Resource {
      * - Optional `Traits_::WriteBinary`/`ReadBinary` and member `WriteBinary`/`ReadBinary` hooks,
      *   plus custom lambda overloads on `FromGrid` / `ToGrid`.
      * - Default `GID::LZMA` compression and optional late loading (mirroring `Resource::Blob`).
-     * - Convenience `ImportJSON` / `ExportJSON` bridges to `Containers/Grid/JSON.h`.
+     * - For JSON import/export convenience helpers (`Gorgon::Resource::ImportJSON` /
+     *   `ExportJSON`), include `<Gorgon/Resource/GridJSON.h>` (kept separate to avoid pulling
+     *   JSON headers into `Resource/Grid.h`).
      */
     class Grid : public Base {
     public:
@@ -362,34 +363,6 @@ namespace Gorgon::Resource {
         /// Decodes the stored payload using a custom reader callable `fn(GridBinaryReader &)` returning `T_`.
         template<class T_, class Traits_ = Containers::GridTraits<T_>, class ReadFn_>
         Containers::Grid<T_, Traits_> ToGrid(ReadFn_ &&readerFn);
-
-        /// Loads a JSON grid file (via `Containers/Grid/JSON.h`) and encodes it into this resource.
-        template<class T_, class Traits_ = Containers::GridTraits<T_>>
-        void ImportJSON(const std::string &path) {
-            auto grid = Containers::LoadJSON<T_, Traits_>(path);
-            FromGrid(grid);
-        }
-
-        /// Loads a JSON grid file using a custom cell deserializer callable and encodes it into this resource.
-        template<class T_, class Traits_ = Containers::GridTraits<T_>, class Conv_>
-        void ImportJSON(const std::string &path, Conv_ &&conv) {
-            auto grid = Containers::LoadJSON<T_, Traits_>(path, std::forward<Conv_>(conv));
-            FromGrid(grid);
-        }
-
-        /// Decodes this resource as `Containers::Grid<T_, Traits_>` and writes it to a JSON file.
-        template<class T_, class Traits_ = Containers::GridTraits<T_>>
-        void ExportJSON(const std::string &path, int indent = 0) {
-            auto grid = ToGrid<T_, Traits_>();
-            Containers::SaveJSON(grid, path, indent);
-        }
-
-        /// Decodes this resource and writes it to a JSON file using a custom cell serializer callable.
-        template<class T_, class Traits_ = Containers::GridTraits<T_>, class Conv_>
-        void ExportJSON(const std::string &path, Conv_ &&conv, int indent = 0) {
-            auto grid = ToGrid<T_, Traits_>();
-            Containers::SaveJSON(grid, path, std::forward<Conv_>(conv), indent);
-        }
 
         /// Resource loader registered with `File::Loaders` for `GID::Grid`.
         static Grid *LoadResource(std::weak_ptr<File> file, std::shared_ptr<Reader> reader, unsigned long size);

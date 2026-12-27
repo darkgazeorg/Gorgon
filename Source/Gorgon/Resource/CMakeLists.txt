@@ -16,6 +16,7 @@ target_sources(Gorgon
 		Font.h
 		GID.h
 		Grid.h
+		GridJSON.h
 		Image.h
 		Line.h
 		MaskedObject.h

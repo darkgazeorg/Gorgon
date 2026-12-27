@@ -10,6 +10,7 @@
 #include <Gorgon/Graphics/Bitmap.h>
 #include <Gorgon/Resource/File.h>
 #include <Gorgon/Resource/Grid.h>
+#include <Gorgon/Resource/GridJSON.h>
 #include <Gorgon/Struct.h>
 #include <algorithm>
 #include <cmath>
@@ -5575,7 +5576,7 @@ TEST_CASE("Resource::Grid binary serialization, auto-narrowing, LZMA, and JSON b
             Res::File f;
             auto &r = *new Res::Grid();
             r.SetName("baked");
-            r.ImportJSON<GridJSONTest::Terrain>(tmpJsonIn);
+            Res::ImportJSON<GridJSONTest::Terrain>(r, tmpJsonIn);
             f.Root().Add(r);
             f.Save(tmpGor);
         }
@@ -5584,7 +5585,7 @@ TEST_CASE("Resource::Grid binary serialization, auto-narrowing, LZMA, and JSON b
             Res::File f2;
             f2.LoadFile(tmpGor);
             auto &r = f2.Root().Get<Res::Grid>(0);
-            r.ExportJSON<GridJSONTest::Terrain>(tmpJsonOut, 2);
+            Res::ExportJSON<GridJSONTest::Terrain>(r, tmpJsonOut, 2);
         }
 
         REQUIRE(LoadJSON<GridJSONTest::Terrain>(tmpJsonOut) == map);
