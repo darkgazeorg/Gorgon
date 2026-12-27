@@ -3,6 +3,7 @@
 
 #include "File.h"
 #include "Blob.h"
+#include "Grid.h"
 #include "Image.h"
 #include "Animation.h"
 #include "Data.h"
@@ -23,6 +24,7 @@ namespace Gorgon :: Resource {
 	File::File() : root(new Folder), self(this, [](File*) {}) {
 		Loaders[GID::Folder] 			= {GID::Folder			, Folder::LoadResource};
 		Loaders[GID::Blob] 				= {GID::Blob			, Blob::LoadResource};
+		Loaders[GID::Grid] 				= {GID::Grid			, Grid::LoadResource};
 		Loaders[GID::Image]  			= {GID::Image			, Image::LoadResource};
 		Loaders[GID::Animation_Image] 	= {GID::Animation_Image	, Image::LoadResource};
 		Loaders[GID::Animation] 		= {GID::Animation		, Animation::LoadResource};

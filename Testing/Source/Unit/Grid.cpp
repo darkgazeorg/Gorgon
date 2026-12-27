@@ -8,6 +8,8 @@
 #include <Gorgon/Containers/Image.h>
 #include <Gorgon/CGI/Line.h>
 #include <Gorgon/Graphics/Bitmap.h>
+#include <Gorgon/Resource/File.h>
+#include <Gorgon/Resource/Grid.h>
 #include <Gorgon/Struct.h>
 #include <algorithm>
 #include <cmath>
@@ -5299,5 +5301,296 @@ TEST_CASE("Min, Max, MinMax, MinLocation, and MaxLocation algorithms", "[Grid][G
         ColumnSelection<int> emptyCols(g, {});
         REQUIRE_THROWS(emptyCols.Max());
 #endif
+    }
+}
+
+namespace GridResourceTest {
+    struct MultiLayerTile {
+        std::vector<GridJSONTest::Terrain> tiles;
+        bool walkable = false;
+        int runtimeTemp = 99;
+
+        DefineStructMembers(MultiLayerTile, tiles, walkable)
+    };
+
+    struct MemberBinaryTile {
+        int a = 0;
+        std::string name;
+
+        void WriteBinary(Gorgon::Resource::GridBinaryWriter &w) const {
+            w.WriteVarInt(a);
+            w.WriteString(name);
+        }
+
+        static MemberBinaryTile ReadBinary(Gorgon::Resource::GridBinaryReader &r) {
+            MemberBinaryTile t;
+            t.a = static_cast<int>(r.ReadVarInt());
+            t.name = r.ReadString();
+            return t;
+        }
+
+        bool operator ==(const MemberBinaryTile &other) const {
+            return a == other.a && name == other.name;
+        }
+    };
+
+    struct TraitsBinaryTile {
+        int id = 0;
+
+        bool operator ==(const TraitsBinaryTile &other) const {
+            return id == other.id;
+        }
+    };
+
+    struct TraitsBinaryTileTraits : GridTraits<TraitsBinaryTile, TraitsBinaryTileTraits> {
+        static void WriteBinary(Gorgon::Resource::GridBinaryWriter &w, const TraitsBinaryTile &t) {
+            w.WriteVarInt(t.id * 3);
+        }
+
+        static TraitsBinaryTile ReadBinary(Gorgon::Resource::GridBinaryReader &r) {
+            return TraitsBinaryTile{static_cast<int>(r.ReadVarInt()) / 3};
+        }
+    };
+}
+
+TEST_CASE("Resource::Grid binary serialization, auto-narrowing, LZMA, and JSON bridge", "[Grid][Resource]") {
+    namespace Res = Gorgon::Resource;
+    using StorageFormat = Res::Grid::StorageFormat;
+
+    SECTION("Auto-narrowing integral formats, cross-type load, and overflow check") {
+        Res::Grid res;
+
+        Grid<int> u8 = {{0, 10}, {200, 255}};
+        res.FromGrid(u8);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::UInt8);
+        REQUIRE(res.GetRawData().size() == 4);
+        REQUIRE(res.ToGrid<int>() == u8);
+        REQUIRE(res.ToGrid<size_t>() == Grid<size_t>{{0, 10}, {200, 255}});
+        REQUIRE(res.ToGrid<uint8_t>() == Grid<uint8_t>{{0, 10}, {200, 255}});
+
+        Grid<int> i8 = {{-50, 0}, {50, 127}};
+        res.FromGrid(i8);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Int8);
+        REQUIRE(res.GetRawData().size() == 4);
+        REQUIRE(res.ToGrid<int>() == i8);
+        REQUIRE_THROWS_AS(res.ToGrid<uint8_t>(), std::runtime_error);
+
+        Grid<int> u16 = {{0, 300}, {50000, 65535}};
+        res.FromGrid(u16);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::UInt16);
+        REQUIRE(res.GetRawData().size() == 8);
+        REQUIRE(res.ToGrid<uint16_t>() == Grid<uint16_t>{{0, 300}, {50000, 65535}});
+        REQUIRE_THROWS_AS(res.ToGrid<uint8_t>(), std::runtime_error);
+
+        Grid<int> i16 = {{-1000, 0}, {1000, 32767}};
+        res.FromGrid(i16);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Int16);
+        REQUIRE(res.ToGrid<int>() == i16);
+
+        Grid<int> i32 = {{-100000, 0}, {100000, 2000000000}};
+        res.FromGrid(i32);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Int32);
+        REQUIRE(res.ToGrid<int>() == i32);
+
+        Grid<int64_t> i64 = {{int64_t(-5000000000LL), int64_t(5000000000LL)}};
+        res.FromGrid(i64);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Int64);
+        REQUIRE(res.ToGrid<int64_t>() == i64);
+        REQUIRE_THROWS_AS(res.ToGrid<int32_t>(), std::runtime_error);
+    }
+
+    SECTION("Enums, bool, float, double, string, Point, and empty grid") {
+        Res::Grid res;
+
+        Grid<GridJSONTest::Terrain> terrain = {
+            {GridJSONTest::Terrain::Empty, GridJSONTest::Terrain::Grass},
+            {GridJSONTest::Terrain::Wall,  GridJSONTest::Terrain::Water},
+        };
+        res.FromGrid(terrain);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::UInt8);
+        REQUIRE(res.GetRawData().size() == 4);
+        REQUIRE(res.ToGrid<GridJSONTest::Terrain>() == terrain);
+
+        Grid<bool> bools = {{true, false}, {false, true}};
+        res.FromGrid(bools);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Bool);
+        REQUIRE(res.GetRawData().size() == 4);
+        REQUIRE(res.ToGrid<bool>() == bools);
+
+        Grid<float> floats = {{1.5f, -2.25f}};
+        res.FromGrid(floats);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Float32);
+        REQUIRE(res.ToGrid<float>() == floats);
+
+        Grid<double> doubles = {{3.141592653589793, -12345.6789}};
+        res.FromGrid(doubles);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Float64);
+        REQUIRE(res.ToGrid<double>() == doubles);
+
+        Grid<std::string> strs = {{"hello", ""}, {"world", "tile_42"}};
+        res.FromGrid(strs);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Custom);
+        REQUIRE(res.ToGrid<std::string>() == strs);
+
+        Grid<Point> pts = {{{1, -2}, {300, 400}}};
+        res.FromGrid(pts);
+        REQUIRE(res.ToGrid<Point>() == pts);
+
+        Grid<int> empty;
+        res.FromGrid(empty);
+        REQUIRE(res.GetWidth() == 0);
+        REQUIRE(res.GetHeight() == 0);
+        REQUIRE(res.GetRawData().empty());
+        auto emptyOut = res.ToGrid<int>();
+        REQUIRE(emptyOut.GetWidth() == 0);
+        REQUIRE(emptyOut.GetHeight() == 0);
+    }
+
+    SECTION("Multi-layer vector<enum> and reflected struct with temporary field") {
+        using T = GridJSONTest::Terrain;
+        Res::Grid res;
+
+        Grid<std::vector<T>> layers = {
+            {{T::Empty}, {T::Grass, T::Wall}},
+            {{}, {T::Water, T::Grass, T::Wall}},
+        };
+        res.FromGrid(layers);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::VectorInt);
+        // 2-byte header (lenFmt, valFmt) + 4 length bytes + 6 value bytes = 12 bytes
+        REQUIRE(res.GetRawData().size() == 12);
+        auto layersOut = res.ToGrid<std::vector<T>>();
+        REQUIRE((layersOut == layers));
+
+        Grid<GridResourceTest::MultiLayerTile> structs(2, 1);
+        structs(0, 0).tiles = {T::Grass, T::Wall};
+        structs(0, 0).walkable = false;
+        structs(0, 0).runtimeTemp = 777;
+        structs(1, 0).tiles = {T::Empty};
+        structs(1, 0).walkable = true;
+        structs(1, 0).runtimeTemp = 888;
+
+        res.FromGrid(structs);
+        REQUIRE(res.GetStorageFormat() == StorageFormat::Custom);
+        auto out = res.ToGrid<GridResourceTest::MultiLayerTile>();
+        REQUIRE((out(0, 0).tiles == structs(0, 0).tiles));
+        REQUIRE(out(0, 0).walkable == false);
+        REQUIRE(out(0, 0).runtimeTemp == 99);
+        REQUIRE((out(1, 0).tiles == structs(1, 0).tiles));
+        REQUIRE(out(1, 0).walkable == true);
+        REQUIRE(out(1, 0).runtimeTemp == 99);
+    }
+
+    SECTION("Member hooks, Traits hooks, and custom lambda overloads") {
+        Res::Grid res;
+
+        Grid<GridResourceTest::MemberBinaryTile> members = {
+            {{10, "north"}, {-42, "south"}},
+        };
+        res.FromGrid(members);
+        REQUIRE(res.ToGrid<GridResourceTest::MemberBinaryTile>() == members);
+
+        Grid<GridResourceTest::TraitsBinaryTile, GridResourceTest::TraitsBinaryTileTraits> traitsGrid = {
+            {{5}, {-9}},
+        };
+        res.FromGrid(traitsGrid);
+        REQUIRE((res.ToGrid<GridResourceTest::TraitsBinaryTile, GridResourceTest::TraitsBinaryTileTraits>()) == traitsGrid);
+
+        Grid<int> custom = {{1, 2}, {3, 4}};
+        res.FromGrid(custom, [](Res::GridBinaryWriter &w, const int &v) {
+            w.WriteVarInt(v * 100);
+        });
+        auto customOut = res.ToGrid<int>([](Res::GridBinaryReader &r) {
+            return static_cast<int>(r.ReadVarInt()) / 100;
+        });
+        REQUIRE(customOut == custom);
+    }
+
+    SECTION("Resource::File .gor roundtrip (LZMA, None, late loading, Discard)") {
+        const auto tmpGor = (std::filesystem::temp_directory_path() / "gorgon_grid_res_test.gor").string();
+
+        Grid<int> map(16, 16);
+        for(int y = 0; y < 16; ++y) {
+            for(int x = 0; x < 16; ++x) {
+                map(x, y) = (x + y) % 5;
+            }
+        }
+
+        {
+            Res::File f;
+            auto &rLzma = *new Res::Grid();
+            rLzma.SetName("map_lzma");
+            rLzma.SetCompression(Res::GID::LZMA);
+            rLzma.SetFormatVersion(3);
+            rLzma.SetTypeTag("TileMap");
+            rLzma.FromGrid(map);
+            f.Root().Add(rLzma);
+
+            auto &rRaw = *new Res::Grid();
+            rRaw.SetName("map_raw");
+            rRaw.SetCompression(Res::GID::None);
+            rRaw.SetLateLoading(true);
+            rRaw.FromGrid(map);
+            f.Root().Add(rRaw);
+
+            f.Save(tmpGor);
+        }
+
+        {
+            Res::File f2;
+            f2.LoadFile(tmpGor);
+
+            auto &rLzma = f2.Root().Get<Res::Grid>(0);
+            REQUIRE(rLzma.IsLoaded());
+            REQUIRE(rLzma.GetFormatVersion() == 3);
+            REQUIRE(rLzma.GetTypeTag() == "TileMap");
+            REQUIRE(rLzma.GetStorageFormat() == StorageFormat::UInt8);
+            REQUIRE(rLzma.ToGrid<int>() == map);
+
+            auto &rRaw = f2.Root().Get<Res::Grid>(1);
+            REQUIRE_FALSE(rRaw.IsLoaded());
+            // ToGrid triggers late Load() automatically
+            REQUIRE(rRaw.ToGrid<int>() == map);
+            REQUIRE(rRaw.IsLoaded());
+
+            rRaw.Discard();
+            REQUIRE_FALSE(rRaw.IsLoaded());
+            REQUIRE(rRaw.GetRawData().empty());
+        }
+
+        std::filesystem::remove(tmpGor);
+    }
+
+    SECTION("ImportJSON -> .gor -> ExportJSON end-to-end roundtrip") {
+        const auto tmpJsonIn  = (std::filesystem::temp_directory_path() / "gorgon_grid_in.json").string();
+        const auto tmpGor     = (std::filesystem::temp_directory_path() / "gorgon_grid_json.gor").string();
+        const auto tmpJsonOut = (std::filesystem::temp_directory_path() / "gorgon_grid_out.json").string();
+
+        Grid<GridJSONTest::Terrain> map = {
+            {GridJSONTest::Terrain::Grass, GridJSONTest::Terrain::Wall},
+            {GridJSONTest::Terrain::Empty, GridJSONTest::Terrain::Water},
+        };
+        SaveJSON(map, tmpJsonIn, 2);
+
+        {
+            Res::File f;
+            auto &r = *new Res::Grid();
+            r.SetName("baked");
+            r.ImportJSON<GridJSONTest::Terrain>(tmpJsonIn);
+            f.Root().Add(r);
+            f.Save(tmpGor);
+        }
+
+        {
+            Res::File f2;
+            f2.LoadFile(tmpGor);
+            auto &r = f2.Root().Get<Res::Grid>(0);
+            r.ExportJSON<GridJSONTest::Terrain>(tmpJsonOut, 2);
+        }
+
+        REQUIRE(LoadJSON<GridJSONTest::Terrain>(tmpJsonOut) == map);
+
+        std::filesystem::remove(tmpJsonIn);
+        std::filesystem::remove(tmpGor);
+        std::filesystem::remove(tmpJsonOut);
     }
 }
