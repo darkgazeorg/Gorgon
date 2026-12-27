@@ -38,6 +38,7 @@ set_target_properties(gmm PROPERTIES
 
 install(TARGETS gmm
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    OPTIONAL
 )
 
 if(UNIX AND NOT APPLE)

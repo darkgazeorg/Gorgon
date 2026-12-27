@@ -2,6 +2,8 @@
 
 Gorgon provides a comprehensive, C++17 2D grid system built for games—tile maps, dungeon crawlers, strategy boards, cellular automata, heatmaps, fog-of-war layers, and image pixel manipulation.
 
+> **Interactive Example:** Build and run **GridExplorer** (`Examples/Basics/Grid`) to experiment interactively with all 10 scenarios (basics & views, filtering, autotiling `NeighborMask`, flood fill, circles, FoV & ray casting, A* pathfinding & AP range, hex grids, heatmap/bool operators, sliding/gravity, JSON & binary `.gor` serialization, and PNG export) alongside live, copyable C++ snippets.
+
 ---
 
 ## 1. Headers & Organization
@@ -296,7 +298,3 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `FindPath` / `ReachableCells` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Min` / `Max` / `MinMax` / `MinLocation` / `MaxLocation` | M, F | M, F | M, F | M, F | M, F | — | — | A* | A* |
 | `Shift*` / `Rotate*` / `Remove*WithShift` | M, F | M, F | — | — | — | — | — | A* | A* |
-
----
-
-*Tip: Launch the interactive **GridExplorer** example (`Examples/Basics/Grid`) to experiment with these APIs visually with live code snippets.*
