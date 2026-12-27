@@ -521,12 +521,17 @@ namespace Gorgon::Containers {
         /**
          * Finds the shortest walkable path from start to goal using A*.
          * Returns a GridSelection ordered start -> goal (empty if unreachable).
+         * Overloads accepting `float &totalCost` set it to `0.0f` when `start == goal` and `+infinity` when unreachable.
          *
          * Overloads:
          * - `(Point start, Point goal, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point start, Point goal, float &totalCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
          * - `(int startX, int startY, int goalX, int goalY, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(int startX, int startY, int goalX, int goalY, float &totalCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
          * - `(Point start, Point goal, WalkPred &&isWalkable, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point start, Point goal, WalkPred &&isWalkable, float &totalCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
          * - `(Point start, Point goal, WalkPred &&isWalkable, CostFn &&moveCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
+         * - `(Point start, Point goal, WalkPred &&isWalkable, CostFn &&moveCost, float &totalCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool allowCornerCutting = false)`
          */
         template<class... Args_>
         GridSelection<T_, Traits_> FindPath(Args_ &&...args);

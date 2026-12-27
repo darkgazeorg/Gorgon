@@ -4954,3 +4954,93 @@ TEST_CASE("Grid JSON serialization", "[Grid][JSON]") {
         REQUIRE(existing == Grid<int>{{7, 8}});
     }
 }
+
+TEST_CASE("FindPath totalCost output parameter", "[Grid][FindPath]") {
+    constexpr float Sqrt2 = 1.4142135623730950488f;
+    Grid<int> map = {
+        {0, 0, 0, 0},
+        {0, 1, 1, 0},
+        {0, 0, 0, 0},
+    };
+    const Grid<int> &cmap = map;
+
+    SECTION("4-way, 8-way diagonal, and coordinate overloads") {
+        float cost = -1.0f;
+        auto path4 = map.FindPath(Point{0, 0}, Point{3, 0}, cost, Connectivity::Four);
+        REQUIRE(path4.GetCount() == 4);
+        REQUIRE(std::abs(cost - 3.0f) < 1e-4f);
+
+        cost = -1.0f;
+        auto path4xy = cmap.FindPath(0, 0, 3, 0, cost, Connectivity::Four);
+        REQUIRE(path4xy.GetCount() == 4);
+        REQUIRE(std::abs(cost - 3.0f) < 1e-4f);
+
+        Grid<int> open(3, 3, 0);
+        cost = -1.0f;
+        auto path8 = open.FindPath(Point{0, 0}, Point{2, 2}, cost, Connectivity::Eight);
+        REQUIRE(path8.GetCount() == 3);
+        REQUIRE(std::abs(cost - 2.0f * Sqrt2) < 1e-4f);
+    }
+
+    SECTION("Custom walkability and weighted MoveCost overloads") {
+        Grid<int> weights = {
+            {1, 5, 1},
+            {1, 1, 1},
+        };
+        float cost = -1.0f;
+        auto pWalk = weights.FindPath(Point{0, 0}, Point{2, 0}, [](int v) { return v > 0; }, cost, Connectivity::Four);
+        REQUIRE(pWalk.GetCount() == 3);
+        REQUIRE(std::abs(cost - 2.0f) < 1e-4f);
+
+        cost = -1.0f;
+        auto pWeighted = weights.FindPath(
+            Point{0, 0}, Point{2, 0},
+            [](int v) { return v > 0; },
+            [](int, int to) { return float(to); },
+            cost, Connectivity::Four
+        );
+        // Going down-right-right-up costs 1 + 1 + 1 + 1 = 4 vs straight across 5 + 1 = 6
+        REQUIRE(pWeighted.GetCount() == 5);
+        REQUIRE(std::abs(cost - 4.0f) < 1e-4f);
+    }
+
+    SECTION("Start equals goal, unreachable, blocked, out-of-bounds, and chaining") {
+        float cost = 99.0f;
+        auto same = map.FindPath(Point{0, 0}, Point{0, 0}, cost);
+        REQUIRE(same.GetCount() == 1);
+        REQUIRE(cost == 0.0f);
+
+        // Blocked goal
+        cost = 0.0f;
+        auto blocked = map.FindPath(Point{0, 0}, Point{1, 1}, cost);
+        REQUIRE(blocked.IsEmpty());
+        REQUIRE(std::isinf(cost));
+        REQUIRE(cost > 0.0f);
+        REQUIRE_FALSE(cost <= 10.0f);
+
+        // Out of bounds
+        cost = 0.0f;
+        auto oob = map.FindPath(Point{0, 0}, Point{10, 10}, cost);
+        REQUIRE(oob.IsEmpty());
+        REQUIRE(std::isinf(cost));
+
+        // Completely walled off
+        Grid<int> walled = {
+            {0, 1, 0},
+            {1, 1, 0},
+            {0, 0, 0},
+        };
+        cost = 0.0f;
+        auto unreach = walled.FindPath(Point{0, 0}, Point{2, 2}, cost, Connectivity::Four);
+        REQUIRE(unreach.IsEmpty());
+        REQUIRE(std::isinf(cost));
+
+        // Chaining still works with cost output parameter
+        Grid<bool> hl(map.GetSize(), false);
+        cost = -1.0f;
+        map.FindPath(Point{0, 0}, Point{3, 0}, cost, Connectivity::Four).On(hl).Fill(true);
+        REQUIRE(std::abs(cost - 3.0f) < 1e-4f);
+        REQUIRE(hl(0, 0) == true);
+        REQUIRE(hl(3, 0) == true);
+    }
+}

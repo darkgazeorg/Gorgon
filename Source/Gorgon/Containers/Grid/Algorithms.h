@@ -3816,12 +3816,20 @@ namespace Gorgon::Containers {
         GridSelection<T_, Traits_> FindPathImpl(GridView<T_, Traits_> view,
                                                 Geometry::Point start, Geometry::Point goal,
                                                 WalkPred_ &&isWalkable, CostFn_ &&moveCost,
-                                                Connectivity connectivity, bool allowCornerCutting) {
+                                                Connectivity connectivity, bool allowCornerCutting,
+                                                float *totalCost = nullptr) {
             using RawT = std::remove_const_t<T_>;
+            const float inf = std::numeric_limits<float>::infinity();
+            if(totalCost != nullptr) {
+                *totalCost = inf;
+            }
             if(!view.IsInside(start) || !view.IsInside(goal)) {
                 return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
             }
             if(start == goal) {
+                if(totalCost != nullptr) {
+                    *totalCost = 0.0f;
+                }
                 return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(),
                                                   std::vector<Geometry::Point>{start});
             }
@@ -3833,7 +3841,6 @@ namespace Gorgon::Containers {
             const int h = view.GetHeight();
             const size_t total = size_t(w) * size_t(h);
             const Geometry::Point viewOrigin = view.GetOrigin();
-            const float inf = std::numeric_limits<float>::infinity();
             static constexpr float Sqrt2 = 1.4142135623730950488f;
 
             std::vector<float> gScore(total, inf);
@@ -3916,6 +3923,10 @@ namespace Gorgon::Containers {
                 return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
             }
 
+            if(totalCost != nullptr) {
+                *totalCost = gScore[goalIdx];
+            }
+
             std::vector<Geometry::Point> path;
             for(int idx = int(goalIdx); idx != -1; idx = cameFrom[size_t(idx)]) {
                 path.push_back({idx % w, idx / w});
@@ -3941,6 +3952,20 @@ namespace Gorgon::Containers {
                                       connectivity, allowCornerCutting);
     }
 
+    /// Finds the shortest walkable path from start to goal using A*, writing the accumulated path cost into totalCost
+    /// (0.0f when start == goal, +infinity when unreachable).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
+                                        float &totalCost,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::FindPathImpl(view, start, goal,
+                                      [](const RawT &cell) { return Traits_::IsWalkable(cell); },
+                                      [](const RawT &from, const RawT &to) { return internal::DefaultTraitsMoveCost<Traits_>(from, to); },
+                                      connectivity, allowCornerCutting, &totalCost);
+    }
+
     /// Finds the shortest walkable path from (startX, startY) to (goalX, goalY) using A*.
     template<class T_, class Traits_>
     GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view,
@@ -3949,6 +3974,18 @@ namespace Gorgon::Containers {
                                         bool allowCornerCutting = false) {
         return FindPath(view, Geometry::Point{startX, startY}, Geometry::Point{goalX, goalY},
                         connectivity, allowCornerCutting);
+    }
+
+    /// Finds the shortest walkable path from (startX, startY) to (goalX, goalY) using A*, writing the accumulated path cost into totalCost
+    /// (0.0f when start == goal, +infinity when unreachable).
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view,
+                                        int startX, int startY, int goalX, int goalY,
+                                        float &totalCost,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        return FindPath(view, Geometry::Point{startX, startY}, Geometry::Point{goalX, goalY},
+                        totalCost, connectivity, allowCornerCutting);
     }
 
     /// Finds the shortest walkable path from start to goal using A* with a custom walkability predicate.
@@ -3966,13 +4003,30 @@ namespace Gorgon::Containers {
                                       connectivity, allowCornerCutting);
     }
 
+    /// Finds the shortest walkable path from start to goal using A* with a custom walkability predicate,
+    /// writing the accumulated path cost into totalCost (0.0f when start == goal, +infinity when unreachable).
+    template<class T_, class Traits_, class WalkPred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
+                                        WalkPred_ &&isWalkable, float &totalCost,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::FindPathImpl(view, start, goal,
+                                      std::forward<WalkPred_>(isWalkable),
+                                      [](const RawT &from, const RawT &to) { return internal::DefaultTraitsMoveCost<Traits_>(from, to); },
+                                      connectivity, allowCornerCutting, &totalCost);
+    }
+
     /// Finds the shortest walkable path from start to goal using A* with custom walkability and (from, to) move cost callables.
     /// moveCost may accept `(fromPos, fromVal, toPos, toVal)`, `(fromVal, toVal)`, or `(fromPos, toPos)`.
     /// Returning a negative or non-finite value blocks traversal along that edge.
     template<class T_, class Traits_, class WalkPred_, class CostFn_,
              std::enable_if_t<(std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
                                std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>) &&
-                              !std::is_same_v<std::decay_t<CostFn_>, Connectivity>, int> = 0>
+                              !std::is_same_v<std::decay_t<CostFn_>, Connectivity> &&
+                              !std::is_same_v<std::decay_t<CostFn_>, float>, int> = 0>
     GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
                                         WalkPred_ &&isWalkable, CostFn_ &&moveCost,
                                         Connectivity connectivity = Traits_::DefaultConnectivity,
@@ -3981,6 +4035,23 @@ namespace Gorgon::Containers {
                                       std::forward<WalkPred_>(isWalkable),
                                       std::forward<CostFn_>(moveCost),
                                       connectivity, allowCornerCutting);
+    }
+
+    /// Finds the shortest walkable path from start to goal using A* with custom walkability and (from, to) move cost callables,
+    /// writing the accumulated path cost into totalCost (0.0f when start == goal, +infinity when unreachable).
+    template<class T_, class Traits_, class WalkPred_, class CostFn_,
+             std::enable_if_t<(std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>) &&
+                              !std::is_same_v<std::decay_t<CostFn_>, Connectivity> &&
+                              !std::is_same_v<std::decay_t<CostFn_>, float>, int> = 0>
+    GridSelection<T_, Traits_> FindPath(GridView<T_, Traits_> view, Geometry::Point start, Geometry::Point goal,
+                                        WalkPred_ &&isWalkable, CostFn_ &&moveCost, float &totalCost,
+                                        Connectivity connectivity = Traits_::DefaultConnectivity,
+                                        bool allowCornerCutting = false) {
+        return internal::FindPathImpl(view, start, goal,
+                                      std::forward<WalkPred_>(isWalkable),
+                                      std::forward<CostFn_>(moveCost),
+                                      connectivity, allowCornerCutting, &totalCost);
     }
 
     template<class T_, class Traits_>
