@@ -287,6 +287,7 @@ namespace GridExplorer {
                             s.infoText = "Exported " + std::to_string(bmp.GetWidth()) + "x" +
                                          std::to_string(bmp.GetHeight()) + " PNG (" +
                                          std::to_string(Gorgon::Filesystem::Size(path)) + " B) to " + path;
+                            Gorgon::OS::Open(path);
                         }
                         else {
                             s.infoText = "ExportPNG failed: " + path;
