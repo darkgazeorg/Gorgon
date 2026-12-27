@@ -40,10 +40,12 @@ namespace Gorgon :: Widgets {
             rearrange();
         }
         
+        /// Adds the given value to the radio buttons. If the value already exists, it will be removed and re-added.
         W_ &Add(const T_ value) {
             return Add(value, String::From(value));
         }
 
+        /// Adds the given value to the radio buttons with the given text. If the value already exists, it will be removed and re-added.
         W_ &Add(const T_ value, std::string text) {
             if(Exists(value)) {
                 this->ForceRemove(this->elements[value]);
@@ -67,6 +69,14 @@ namespace Gorgon :: Widgets {
             childboundschanged(&c);
             
             return c;
+        }
+
+        /// Adds a range of values to the radio buttons. If any value already exists, it will be removed and re-added.
+        template<class It1, class It2>
+        void Add(It1 begin, It2 end) {
+            for(auto it = begin; it != end; ++it) {
+                Add(*it);
+            }
         }
         
         /// Changes the value of the given element

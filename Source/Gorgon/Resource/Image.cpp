@@ -152,8 +152,8 @@ namespace Gorgon :: Resource {
 		writer.WriteEnd(propstart);
 		
 		if(compression==GID::None) {
-			writer.WriteChunkHeader(GID::Image_Data, data->GetTotalSize());
-			writer.WriteArray(data->RawData(), data->GetTotalSize());
+			writer.WriteChunkHeader(GID::Image_Data, (unsigned long)data->GetTotalSize());
+			writer.WriteArray(data->RawData(), (unsigned long)data->GetTotalSize());
 		}
 		else if(compression==GID::PNG) {
 			auto cmpdat = writer.WriteChunkStart(GID::Image_Cmp_Data);
@@ -193,8 +193,8 @@ namespace Gorgon :: Resource {
                 writer.WriteEnd(cmpdat);
             }
             else {
-                writer.WriteChunkHeader(GID::Image_Data, bmp.GetData().GetTotalSize());
-                writer.WriteArray(bmp.GetData().RawData(), bmp.GetData().GetTotalSize());
+                writer.WriteChunkHeader(GID::Image_Data, (unsigned long)bmp.GetData().GetTotalSize());
+                writer.WriteArray(bmp.GetData().RawData(), (unsigned long)bmp.GetData().GetTotalSize());
             }
             
             writer.WriteEnd(start);

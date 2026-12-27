@@ -8,6 +8,7 @@ set(ManualTests
 	FreeType
 	Gscript
 	Generic
+	Grid
 	Audio
 	PositionalAudio
 	PlayOnce
@@ -30,6 +31,7 @@ set(UnitTests
 	FLAC
 	GarbageCollection
 	Geometry
+	Grid
 	Hashmap
 	HTTP
 	JSON

@@ -15,6 +15,8 @@ target_sources(Gorgon
 		Folder.h
 		Font.h
 		GID.h
+		Grid.h
+		GridJSON.h
 		Image.h
 		Line.h
 		MaskedObject.h
@@ -40,6 +42,7 @@ target_sources(Gorgon
 		Data.cpp
 		File.cpp
 		Folder.cpp
+		Grid.cpp
 		Image.cpp
 		Line.cpp
 		MaskedObject.cpp

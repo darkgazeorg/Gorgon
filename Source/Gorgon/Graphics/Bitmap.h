@@ -424,6 +424,35 @@ namespace Gorgon :: Graphics {
 		/// otherwise height of the bitmap is returned
 		int GetHeight() const { return GetSize().Height; }
 
+		/// Returns total number of channel values (width * height * channels per pixel).
+		size_t GetTotalSize() const {
+			return HasData() ? data->GetTotalSize() : size_t(GetSize().Area()) * Graphics::GetChannelsPerPixel(GetMode());
+		}
+
+		/// Returns a pointer to the first raw channel byte in the bitmap buffer.
+		Byte *begin() {
+			ASSERT(data, "Data is not set");
+			return data->begin();
+		}
+
+		/// Returns a pointer one past the last raw channel byte in the bitmap buffer.
+		Byte *end() {
+			ASSERT(data, "Data is not set");
+			return data->end();
+		}
+
+		/// Returns a const pointer to the first raw channel byte in the bitmap buffer.
+		const Byte *begin() const {
+			ASSERT(data, "Data is not set");
+			return data->begin();
+		}
+
+		/// Returns a const pointer one past the last raw channel byte in the bitmap buffer.
+		const Byte *end() const {
+			ASSERT(data, "Data is not set");
+			return data->end();
+		}
+
 		/// This function prepares image for drawing
 		virtual void Prepare();
 
@@ -835,6 +864,86 @@ namespace Gorgon :: Graphics {
 			ret.Assume(data->FlipY());
 
 			return ret;
+		}
+
+		/// Converts this bitmap to a GridView<Byte> over all channels.
+		operator Containers::GridView<Byte>() {
+			return GetGridView();
+		}
+
+		/// Converts this const bitmap to a GridView<const Byte> over all channels.
+		operator Containers::GridView<const Byte>() const {
+			return GetGridView();
+		}
+
+		/// Converts this bitmap to a GridView<RGBA>. Throws if the bitmap is not in RGBA mode.
+		operator Containers::GridView<RGBA>() {
+			return GetRGBAView();
+		}
+
+		/// Converts this const bitmap to a GridView<const RGBA>. Throws if the bitmap is not in RGBA mode.
+		operator Containers::GridView<const RGBA>() const {
+			return GetRGBAView();
+		}
+
+		/// Returns a grid view of the bitmap over a single channel.
+		Containers::GridView<Byte> GetGridView(unsigned channel) {
+			ASSERT(data, "Bitmap data is not set");
+			return data->GetGridView(channel);
+		}
+
+		/// Returns a const grid view of the bitmap over a single channel.
+		Containers::GridView<const Byte> GetGridView(unsigned channel) const {
+			ASSERT(data, "Bitmap data is not set");
+			return static_cast<const Containers::Image &>(*data).GetGridView(channel);
+		}
+
+		/// Returns a grid view of the bitmap over all channels (width = GetWidth() * GetChannelsPerPixel()).
+		Containers::GridView<Byte> GetGridView() {
+			ASSERT(data, "Bitmap data is not set");
+			return data->GetGridView();
+		}
+
+		/// Returns a const grid view of the bitmap over all channels (width = GetWidth() * GetChannelsPerPixel()).
+		Containers::GridView<const Byte> GetGridView() const {
+			ASSERT(data, "Bitmap data is not set");
+			return static_cast<const Containers::Image &>(*data).GetGridView();
+		}
+
+		/// Returns an RGBA grid view of the bitmap. Throws if the bitmap is not in RGBA mode.
+		Containers::GridView<RGBA> GetRGBAView() {
+			ASSERT(data, "Bitmap data is not set");
+			return data->GetRGBAView();
+		}
+
+		/// Returns a const RGBA grid view of the bitmap. Throws if the bitmap is not in RGBA mode.
+		Containers::GridView<const RGBA> GetRGBAView() const {
+			ASSERT(data, "Bitmap data is not set");
+			return static_cast<const Containers::Image &>(*data).GetRGBAView();
+		}
+
+		/// Returns an owning Grid copy of a single channel of the bitmap.
+		Containers::Grid<Byte> ToGrid(unsigned channel) const {
+			ASSERT(data, "Bitmap data is not set");
+			return data->ToGrid(channel);
+		}
+
+		/// Returns an owning Grid copy over all channels of the bitmap.
+		Containers::Grid<Byte> ToGrid() const {
+			ASSERT(data, "Bitmap data is not set");
+			return data->ToGrid();
+		}
+
+		/// Converts this bitmap into an owning Grid<RGBA> without throwing.
+		Containers::Grid<RGBA> ToRGBAGrid() const {
+			ASSERT(data, "Bitmap data is not set");
+			return data->ToRGBAGrid();
+		}
+
+		/// Converts this bitmap into an owning Grid<RGBAf> without throwing.
+		Containers::Grid<RGBAf> ToRGBAfGrid() const {
+			ASSERT(data, "Bitmap data is not set");
+			return data->ToRGBAfGrid();
 		}
 
 	protected:
