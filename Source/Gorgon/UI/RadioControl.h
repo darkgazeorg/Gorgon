@@ -143,6 +143,9 @@ namespace Gorgon :: UI {
             elements.Add(value, control);
 			reverse.insert({&control, value});
 			control.StateChangingEvent.Register(*this, &RadioControl::changing);
+            if(value == current) {
+                control.SetState(true, true);
+            }
         }        
         
         /// Changes the value of the given element

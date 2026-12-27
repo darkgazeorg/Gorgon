@@ -113,7 +113,8 @@ enum class Operation {
     Visible,
     Cone, //same as visible but uses a 60 degree cone instead of a circle, uses `to` determine the direction of the cone.
     PathFind,
-    Circle, //using pathing distance
+    Circle,
+    Reachable
 };
 
 DefineEnumStrings(Operation, {
@@ -123,6 +124,7 @@ DefineEnumStrings(Operation, {
     {Operation::Cone, "Cone"},
     {Operation::PathFind, "Path"},
     {Operation::Circle, "Circle"},
+    {Operation::Reachable, "Reach"},
 });
 
 int Main(const std::vector<std::string> &args) {
@@ -191,7 +193,7 @@ int Main(const std::vector<std::string> &args) {
         tools.AddNextTo(chk);
         operation.Add(e, chk);
     }
-    operation = Operation::Circle;
+    operation = Operation::SetTile;
 
     window.ClosingEvent.Register([&]() {
         window.Quit();
@@ -375,15 +377,15 @@ int Main(const std::vector<std::string> &args) {
         else if(operation == Operation::Circle) {
             highlighted.Clear();
             
-            // Find all the tiles that are accessible within the number of steps specified by the radius.
-            map.Circle(p, radius.Get()+1, Gorgon::Containers::DistanceMetric::Walking).Filter([&](Point t, const Tile &tile) {
-                if(!tile.IsWalkable()) return false;
-
-                float cost;
-                map.FindPath(p, t, cost);
-
-                return cost <= radius.Get();
-            }).On(highlighted).Fill(true);
+            // Highlight non-empty cells within a circle of the given radius around the mouse position
+            map.Circle(p, radius.Get()).RemoveEmpty().On(highlighted).Fill(true);
+            render();
+        }
+        else if(operation == Operation::Reachable) {
+            highlighted.Clear();
+            
+            // Highlight non-empty cells within a circle of the given radius around the mouse position
+            map.ReachableCells(p, radius.Get()).On(highlighted).Fill(true);
             render();
         }
         
