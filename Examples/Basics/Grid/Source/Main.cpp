@@ -151,50 +151,60 @@ int Main(const std::vector<std::string> &) {
         const int totalW = std::max(800, sz.Width);
         const int totalH = std::max(600, sz.Height);
 
-        const int leftW   = 250;
-        const int rightW  = 250;
-        const int topH    = 62;
-        const int bottomH = 200;
-        const int midW    = std::max(200, totalW - leftW - rightW);
-        const int midH    = std::max(200, totalH - topH - bottomH);
+        const int pad        = 8;
+        const int gap        = 8;
+        const int leftW      = 250;
+        const int rightW     = 250;
+        const int topH       = 62;
+        const int bottomH    = 200;
+        const int rightAreaW = std::max(400, totalW - 2 * pad - leftW - gap);
+        const int midW       = std::max(200, rightAreaW - rightW - gap);
+        const int midH       = std::max(200, totalH - 2 * pad - topH - bottomH - 2 * gap);
 
-        leftPanel.Move(UI::Pixels(0, 0));
-        leftPanel.Resize(UI::Pixels(leftW, totalH));
+        leftPanel.Move(UI::Pixels(pad, pad));
+        leftPanel.Resize(UI::Pixels(leftW, std::max(200, totalH - 2 * pad)));
 
-        topPanel.Move(UI::Pixels(leftW, 0));
-        topPanel.Resize(UI::Pixels(midW + rightW, topH));
+        topPanel.Move(UI::Pixels(pad + leftW + gap, pad));
+        topPanel.Resize(UI::Pixels(rightAreaW, topH));
         hintLabel.Move(UI::Pixels(0, 0));
-        hintLabel.SetWidth(UI::Pixels(midW + rightW - 24));
+        hintLabel.SetWidth(UI::Pixels(rightAreaW - 24));
         statusLabel.Move(UI::Pixels(0, 26));
-        statusLabel.SetWidth(UI::Pixels(midW + rightW - 24));
+        statusLabel.SetWidth(UI::Pixels(rightAreaW - 24));
 
-        canvas.Move(UI::Pixels(leftW, topH));
+        canvas.Move(UI::Pixels(pad + leftW + gap, pad + topH + gap));
         canvas.Resize(UI::Pixels(midW, midH));
         canvas.Refresh();
         mouseLayer.Resize(canvas.GetLayer().GetSize());
 
-        rightPanel.Move(UI::Pixels(leftW + midW, topH));
+        rightPanel.Move(UI::Pixels(pad + leftW + gap + midW + gap, pad + topH + gap));
         rightPanel.Resize(UI::Pixels(rightW, midH));
 
-        bottomPanel.Move(UI::Pixels(leftW, topH + midH));
-        bottomPanel.Resize(UI::Pixels(midW + rightW, bottomH));
+        bottomPanel.Move(UI::Pixels(pad + leftW + gap, pad + topH + gap + midH + gap));
+        bottomPanel.Resize(UI::Pixels(rightAreaW, bottomH));
 
-        int tx = 0;
-        codeTitle.Move(UI::Pixels(tx, 0));
-        codeTitle.SetWidth(UI::Pixels(260));
-        tx += 268;
-        showDefsChk.Move(UI::Pixels(tx, 0));
-        showDefsChk.SetWidth(UI::Pixels(150));
-        tx += 158;
-        copyBtn.Move(UI::Pixels(tx, 0));
-        copyBtn.SetWidth(UI::Pixels(110));
-        tx += 118;
-        copyFeedback.Move(UI::Pixels(tx, 0));
-        copyFeedback.SetWidth(UI::Pixels(120));
-        quitBtn.Move(UI::Pixels(std::max(tx + 128, midW + rightW - 104), 0));
-        quitBtn.SetWidth(UI::Pixels(80));
+        const int innerBottomW = std::max(400, rightAreaW - 24);
+        const int quitW        = 76;
+        const int copyW        = 104;
+        const int defsW        = 148;
+        const int feedbackW    = 72;
+        const int quitX        = innerBottomW - quitW;
+        const int copyX        = quitX - 8 - copyW;
+        const int defsX        = copyX - 8 - defsW;
+        const int feedbackX    = defsX - 8 - feedbackW;
+
+        codeTitle.Move(UI::Pixels(0, 0));
+        codeTitle.SetWidth(UI::Pixels(std::max(200, feedbackX - 8)));
+        copyFeedback.Move(UI::Pixels(feedbackX, 0));
+        copyFeedback.SetWidth(UI::Pixels(feedbackW));
+        showDefsChk.Move(UI::Pixels(defsX, 0));
+        showDefsChk.SetWidth(UI::Pixels(defsW));
+        copyBtn.Move(UI::Pixels(copyX, 0));
+        copyBtn.SetWidth(UI::Pixels(copyW));
+        quitBtn.Move(UI::Pixels(quitX, 0));
+        quitBtn.SetWidth(UI::Pixels(quitW));
+
         codeArea.Move(UI::Pixels(0, 36));
-        codeArea.Resize(UI::Pixels(std::max(200, midW + rightW - 24), std::max(80, bottomH - 48)));
+        codeArea.Resize(UI::Pixels(innerBottomW, std::max(80, bottomH - 48)));
 
         // Size opsPanel inside leftPanel
         int innerLeftW = std::max(180, leftW - 24);
@@ -371,6 +381,18 @@ int Main(const std::vector<std::string> &) {
     });
 
     // ---- Mouse Interaction on Canvas ----
+    bool canvasButtonDown = false;
+    mouseLayer.SetDown([&](Point p, Input::Mouse::Button btn) {
+        const auto csz = canvas.GetLayer().GetSize();
+        if(p.X < 0 || p.Y < 0 || p.X >= csz.Width || p.Y >= csz.Height)
+            return false;
+        if(btn == Input::Mouse::Button::Left || btn == Input::Mouse::Button::Right) {
+            canvasButtonDown = (btn == Input::Mouse::Button::Left);
+            return true;
+        }
+        return false;
+    });
+
     mouseLayer.SetMove([&](Point p) {
         const auto csz = canvas.GetLayer().GetSize();
         if(p.X < 0 || p.Y < 0 || p.X >= csz.Width || p.Y >= csz.Height)
@@ -384,6 +406,10 @@ int Main(const std::vector<std::string> &) {
                 op.onHover(state, cell);
                 refreshCode();
             }
+            else if(canvasButtonDown && op.name == "Paint Terrain" && op.onClick) {
+                op.onClick(state, cell, Input::Mouse::Button::Left);
+                refreshCode();
+            }
         }
         refreshStatus();
         renderer.Render(gridLayer, state, canvas.GetCurrentSize());
@@ -391,6 +417,7 @@ int Main(const std::vector<std::string> &) {
     });
 
     mouseLayer.SetUp([&](Point p, Input::Mouse::Button btn) {
+        canvasButtonDown = false;
         Point cell = renderer.PixelToCell(p, state, canvas.GetCurrentSize());
         if(!state.map.IsInside(cell)) return false;
         auto &op = scenarios[activeScenarioIdx].operations[activeOpIdx];

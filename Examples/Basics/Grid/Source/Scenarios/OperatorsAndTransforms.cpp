@@ -200,6 +200,8 @@ namespace GridExplorer {
             };
             static int boolMode = 2;
             op.onActivate = [apply](AppState &s) {
+                s.origin = {8, 8};
+                s.target = {14, 8};
                 s.showOrigin = true;
                 s.showTarget = true;
                 apply(s, boolMode);
