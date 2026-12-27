@@ -245,22 +245,27 @@ namespace Gorgon :: Widgets {
         Event<DropdownBase> BeforeOpenEvent = Event<DropdownBase>{this};
         
     protected:
-        virtual void boundschanged() override {
-            parentboundschanged();
-        }
-        
-        virtual void parentboundschanged() override {
-            ComponentStackWidget::parentboundschanged();
+        void repositionPopup() {
             if(IsOpened()) {
                 Close();
-                
+
                 if(!HasParent())
                     return;
                 if(!GetParent().IsInFullView(*this) || !IsVisible() || !GetParent().IsDisplayed())
                     return;
-                
+
                 Open();
             }
+        }
+
+        virtual void boundschanged() override {
+            ComponentStackWidget::boundschanged();
+            repositionPopup();
+        }
+        
+        virtual void parentboundschanged() override {
+            ComponentStackWidget::parentboundschanged();
+            repositionPopup();
         }
 
         /// Closes the dropdown list before the widget is removed from its parent.
