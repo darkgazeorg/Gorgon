@@ -165,5 +165,6 @@ namespace GridExplorer {
     Scenario CreateHexGridsScenario();
     Scenario CreateOperatorsAndTransformsScenario();
     Scenario CreateSerializationScenario();
+    Scenario CreateSlidingAndGravityScenario();
 
 }

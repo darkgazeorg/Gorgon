@@ -37,7 +37,7 @@ int Main(const std::vector<std::string> &) {
     UI::Initialize(8);
     window.Maximize();
 
-    // Build all 9 teaching scenarios
+    // Build all 10 teaching scenarios
     std::vector<Scenario> scenarios;
     scenarios.push_back(CreateBasicsAndViewsScenario());
     scenarios.push_back(CreateSelectionsAndFilteringScenario());
@@ -48,6 +48,7 @@ int Main(const std::vector<std::string> &) {
     scenarios.push_back(CreateHexGridsScenario());
     scenarios.push_back(CreateOperatorsAndTransformsScenario());
     scenarios.push_back(CreateSerializationScenario());
+    scenarios.push_back(CreateSlidingAndGravityScenario());
 
     AppState state;
     GridRenderer renderer;

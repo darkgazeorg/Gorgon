@@ -435,17 +435,25 @@ namespace GridExplorer {
                 h.panel.AddUnder(maze);
             };
             op.getCode = [](const AppState &s) {
+                const bool isDefaultConn = (s.connectivity == TileTraits::DefaultConnectivity);
                 const char *bits = (s.connectivity == Connectivity::Four)
                     ? "0..15 (N,E,S,W)"
                     : "0..255 (N,NE,E,SE,S,SW,W,NW)";
+                std::string args;
+                if(s.outOfBoundsMatches) {
+                    args = std::string(ConnectivityCode(s.connectivity)) + ", true";
+                }
+                else if(!isDefaultConn) {
+                    args = std::string(ConnectivityCode(s.connectivity));
+                }
+                std::string callMask  = args.empty() ? "map.NeighborMask(p)" : ("map.NeighborMask(p, " + args + ")");
+                std::string callMasks = args.empty() ? "map.NeighborMasks()" : ("map.NeighborMasks(" + args + ")");
                 return
                     "// LBP-style clockwise bitmask for autotiling corners/edges: " + std::string(bits) + "\n"
-                    "// Default matches neighbors equal to map(p); optional custom predicate supported\n"
-                    "uint8_t mask = map.NeighborMask(p, " + std::string(ConnectivityCode(s.connectivity)) + ", " +
-                    (s.outOfBoundsMatches ? "true" : "false") + ");\n"
-                    "// Compute the entire tile mask map in one call:\n"
-                    "Grid<uint8_t> masks = map.NeighborMasks(" + std::string(ConnectivityCode(s.connectivity)) + ", " +
-                    (s.outOfBoundsMatches ? "true" : "false") + ");";
+                    "// Omits connectivity to use map's Traits::DefaultConnectivity (outOfBounds defaults to false)\n"
+                    "uint8_t mask = " + callMask + ";\n"
+                    "// Compute the entire tile mask map in one call (optional custom predicate supported):\n"
+                    "Grid<uint8_t> masks = " + callMasks + ";";
             };
             sc.operations.push_back(std::move(op));
         }

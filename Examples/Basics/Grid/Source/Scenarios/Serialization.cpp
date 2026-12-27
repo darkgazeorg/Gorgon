@@ -1,6 +1,7 @@
 #include "Scenario.h"
 
 #include <Gorgon/Filesystem.h>
+#include <Gorgon/Graphics/Bitmap.h>
 #include <Gorgon/OS.h>
 #include <Gorgon/Resource/File.h>
 #include <Gorgon/Resource/Grid.h>
@@ -256,6 +257,56 @@ namespace GridExplorer {
                     "#include <Gorgon/Resource/GridJSON.h>\n"
                     "Resource::ImportJSON<Tile::Type>(res, \"map.json\");      // JSON -> binary\n"
                     "Resource::ExportJSON<Tile::Type>(res, \"map_out.json\", 2); // binary -> JSON";
+            };
+            sc.operations.push_back(std::move(op));
+        }
+
+        // 5) Export Bitmap (PNG) via GetRGBAView + CopyFrom
+        {
+            Operation op;
+            op.name = "Export Bitmap (PNG)";
+            op.hint = "Converts map tiles directly into a Graphics::Bitmap via GetRGBAView().CopyFrom().";
+            op.onActivate = [](AppState &s) {
+                s.ResetOverlays();
+                s.infoText = "Click 'Export map.png (RGBAView)' to write a pixel-per-tile PNG image.";
+            };
+            op.buildControls = [](DynamicPanelHost &h, AppState &s, std::function<void()> refresh) {
+                auto &btn = h.Make<Widgets::Button>("Export map.png (RGBAView)");
+                btn.SetWidth(100_perc);
+                btn.ClickEvent.Register([&s, refresh]() {
+                    try {
+                        std::string dir = GetExampleDir();
+                        Gorgon::Filesystem::CreateDirectory(dir);
+                        std::string path = Gorgon::Filesystem::Join(dir, "example_map.png");
+
+                        Graphics::Bitmap bmp(s.map.GetSize(), Graphics::ColorMode::RGBA);
+                        bmp.GetRGBAView().CopyFrom(s.map, 0, 0, [](const Tile &t) {
+                            return TileColor(t.type);
+                        });
+                        if(bmp.ExportPNG(path)) {
+                            s.infoText = "Exported " + std::to_string(bmp.GetWidth()) + "x" +
+                                         std::to_string(bmp.GetHeight()) + " PNG (" +
+                                         std::to_string(Gorgon::Filesystem::Size(path)) + " B) to " + path;
+                        }
+                        else {
+                            s.infoText = "ExportPNG failed: " + path;
+                        }
+                    }
+                    catch(const std::exception &ex) {
+                        s.infoText = std::string("Export error: ") + ex.what();
+                    }
+                    refresh();
+                });
+                h.panel.AddUnder(btn);
+            };
+            op.getCode = [](const AppState &) {
+                return
+                    "// Copy a Tile grid directly into a Bitmap's RGBA GridView (zero temp grid)\n"
+                    "Graphics::Bitmap bmp(map.GetSize(), Graphics::ColorMode::RGBA);\n"
+                    "bmp.GetRGBAView().CopyFrom(map, 0, 0, [](const Tile &t) {\n"
+                    "    return TileColor(t.type);\n"
+                    "});\n"
+                    "bmp.ExportPNG(\"example_map.png\");";
             };
             sc.operations.push_back(std::move(op));
         }

@@ -303,12 +303,13 @@ namespace GridExplorer {
                              ") = " + formatHexMask(mask, s.isFlatHex);
             };
             op.getCode = [](const AppState &s) {
+                std::string args = std::string(ConnectivityCode(s.hexConnectivity)) +
+                                   (s.outOfBoundsMatches ? ", true" : "");
                 return
                     "// 6-bit clockwise hex neighbor mask (0..63) for autotiling walls/coasts\n"
-                    "// Bit order matches NeighborBit::HexPointy or NeighborBit::HexFlat\n"
-                    "uint8_t mask = map.NeighborMask(p, " + std::string(ConnectivityCode(s.hexConnectivity)) + ", " +
-                    (s.outOfBoundsMatches ? "true" : "false") + ");\n"
-                    "Grid<uint8_t> masks = map.NeighborMasks(" + std::string(ConnectivityCode(s.hexConnectivity)) + ");";
+                    "// Traits::DefaultConnectivity is used if omitted; outOfBounds defaults to false\n"
+                    "uint8_t mask = map.NeighborMask(p, " + args + ");\n"
+                    "Grid<uint8_t> masks = map.NeighborMasks(" + args + ");";
             };
             sc.operations.push_back(std::move(op));
         }

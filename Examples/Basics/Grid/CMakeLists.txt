@@ -16,6 +16,7 @@ set(APP_SOURCES
     Source/Scenarios/HexGrids.cpp
     Source/Scenarios/OperatorsAndTransforms.cpp
     Source/Scenarios/Serialization.cpp
+    Source/Scenarios/SlidingAndGravity.cpp
 )
 
 if(NOT TARGET Gorgon::Gorgon)
