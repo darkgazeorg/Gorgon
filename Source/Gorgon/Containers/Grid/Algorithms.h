@@ -4262,6 +4262,683 @@ namespace Gorgon::Containers {
     }
 
     // =========================================================================
+    // Min / Max / MinMax / MinLocation / MaxLocation
+    // =========================================================================
+
+    /// Returns `{min, max}` of a GridView in a single pass using `comp(a, b)`. Asserts non-empty view.
+    template<class T_, class Traits_, class Comp_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(GridView<T_, Traits_> view, Comp_ &&comp) {
+        ASSERT(view.GetTotalSize() > 0, "Cannot compute MinMax of an empty GridView");
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::remove_const_t<T_> minVal = view(0, 0);
+        std::remove_const_t<T_> maxVal = minVal;
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                if(y == 0 && x == 0) {
+                    continue;
+                }
+                const auto &v = view(x, y);
+                if(comp(v, minVal)) {
+                    minVal = v;
+                }
+                else if(comp(maxVal, v)) {
+                    maxVal = v;
+                }
+            }
+        }
+        return {minVal, maxVal};
+    }
+
+    /// Returns `{min, max}` of a GridView in a single pass using operator<. Asserts non-empty view.
+    template<class T_, class Traits_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(GridView<T_, Traits_> view) {
+        return MinMax(view, std::less<>{});
+    }
+
+    /// Returns the coordinate of the minimum element in a GridView using `comp(a, b)`. Asserts non-empty view.
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MinLocation(GridView<T_, Traits_> view, Comp_ &&comp) {
+        ASSERT(view.GetTotalSize() > 0, "Cannot compute MinLocation of an empty GridView");
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        Geometry::Point best{0, 0};
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                if(y == 0 && x == 0) {
+                    continue;
+                }
+                if(comp(view(x, y), view(best))) {
+                    best = {x, y};
+                }
+            }
+        }
+        return best;
+    }
+
+    /// Returns the coordinate of the minimum element in a GridView using operator<. Asserts non-empty view.
+    template<class T_, class Traits_>
+    Geometry::Point MinLocation(GridView<T_, Traits_> view) {
+        return MinLocation(view, std::less<>{});
+    }
+
+    /// Returns the coordinate of the maximum element in a GridView using `comp(a, b)`. Asserts non-empty view.
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MaxLocation(GridView<T_, Traits_> view, Comp_ &&comp) {
+        ASSERT(view.GetTotalSize() > 0, "Cannot compute MaxLocation of an empty GridView");
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        Geometry::Point best{0, 0};
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                if(y == 0 && x == 0) {
+                    continue;
+                }
+                if(comp(view(best), view(x, y))) {
+                    best = {x, y};
+                }
+            }
+        }
+        return best;
+    }
+
+    /// Returns the coordinate of the maximum element in a GridView using operator<. Asserts non-empty view.
+    template<class T_, class Traits_>
+    Geometry::Point MaxLocation(GridView<T_, Traits_> view) {
+        return MaxLocation(view, std::less<>{});
+    }
+
+    /// Returns the minimum element in a GridView using `comp(a, b)`. Asserts non-empty view.
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Min(GridView<T_, Traits_> view, Comp_ &&comp) {
+        return view(MinLocation(view, std::forward<Comp_>(comp)));
+    }
+
+    /// Returns the minimum element in a GridView using operator<. Asserts non-empty view.
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Min(GridView<T_, Traits_> view) {
+        return Min(view, std::less<>{});
+    }
+
+    /// Returns the maximum element in a GridView using `comp(a, b)`. Asserts non-empty view.
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Max(GridView<T_, Traits_> view, Comp_ &&comp) {
+        return view(MaxLocation(view, std::forward<Comp_>(comp)));
+    }
+
+    /// Returns the maximum element in a GridView using operator<. Asserts non-empty view.
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Max(GridView<T_, Traits_> view) {
+        return Max(view, std::less<>{});
+    }
+
+    // --- Grid overloads ---
+    template<class T_, class Traits_, class Comp_>
+    std::pair<T_, T_> MinMax(const Grid<T_, Traits_> &grid, Comp_ &&comp) {
+        return MinMax(grid.GetView(), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    std::pair<T_, T_> MinMax(const Grid<T_, Traits_> &grid) {
+        return MinMax(grid.GetView(), std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MinLocation(const Grid<T_, Traits_> &grid, Comp_ &&comp) {
+        return MinLocation(grid.GetView(), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MinLocation(const Grid<T_, Traits_> &grid) {
+        return MinLocation(grid.GetView(), std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MaxLocation(const Grid<T_, Traits_> &grid, Comp_ &&comp) {
+        return MaxLocation(grid.GetView(), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MaxLocation(const Grid<T_, Traits_> &grid) {
+        return MaxLocation(grid.GetView(), std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    T_ Min(const Grid<T_, Traits_> &grid, Comp_ &&comp) {
+        return Min(grid.GetView(), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    T_ Min(const Grid<T_, Traits_> &grid) {
+        return Min(grid.GetView(), std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    T_ Max(const Grid<T_, Traits_> &grid, Comp_ &&comp) {
+        return Max(grid.GetView(), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    T_ Max(const Grid<T_, Traits_> &grid) {
+        return Max(grid.GetView(), std::less<>{});
+    }
+
+    // --- GridSelection overloads ---
+    template<class T_, class Traits_, class Comp_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(const GridSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(!selection.IsEmpty(), "Cannot compute MinMax of an empty GridSelection");
+        std::remove_const_t<T_> minVal = selection[0];
+        std::remove_const_t<T_> maxVal = minVal;
+        for(size_t i = 1; i < selection.GetCount(); ++i) {
+            const auto &v = selection[i];
+            if(comp(v, minVal)) {
+                minVal = v;
+            }
+            else if(comp(maxVal, v)) {
+                maxVal = v;
+            }
+        }
+        return {minVal, maxVal};
+    }
+
+    template<class T_, class Traits_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(const GridSelection<T_, Traits_> &selection) {
+        return MinMax(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MinLocation(const GridSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(!selection.IsEmpty(), "Cannot compute MinLocation of an empty GridSelection");
+        const auto &pts = selection.GetPoints();
+        size_t bestIdx = 0;
+        for(size_t i = 1; i < pts.GetSize(); ++i) {
+            if(comp(selection[i], selection[bestIdx])) {
+                bestIdx = i;
+            }
+        }
+        return pts[bestIdx];
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MinLocation(const GridSelection<T_, Traits_> &selection) {
+        return MinLocation(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MaxLocation(const GridSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(!selection.IsEmpty(), "Cannot compute MaxLocation of an empty GridSelection");
+        const auto &pts = selection.GetPoints();
+        size_t bestIdx = 0;
+        for(size_t i = 1; i < pts.GetSize(); ++i) {
+            if(comp(selection[bestIdx], selection[i])) {
+                bestIdx = i;
+            }
+        }
+        return pts[bestIdx];
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MaxLocation(const GridSelection<T_, Traits_> &selection) {
+        return MaxLocation(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Min(const GridSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(!selection.IsEmpty(), "Cannot compute Min of an empty GridSelection");
+        std::remove_const_t<T_> best = selection[0];
+        for(size_t i = 1; i < selection.GetCount(); ++i) {
+            if(comp(selection[i], best)) {
+                best = selection[i];
+            }
+        }
+        return best;
+    }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Min(const GridSelection<T_, Traits_> &selection) {
+        return Min(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Max(const GridSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(!selection.IsEmpty(), "Cannot compute Max of an empty GridSelection");
+        std::remove_const_t<T_> best = selection[0];
+        for(size_t i = 1; i < selection.GetCount(); ++i) {
+            if(comp(best, selection[i])) {
+                best = selection[i];
+            }
+        }
+        return best;
+    }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Max(const GridSelection<T_, Traits_> &selection) {
+        return Max(selection, std::less<>{});
+    }
+
+    // --- RowSelection overloads ---
+    template<class T_, class Traits_, class Comp_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(const RowSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(selection.GetTotalSize() > 0, "Cannot compute MinMax of an empty RowSelection");
+        const int w = selection.GetGridSize().Width;
+        bool initialized = false;
+        std::remove_const_t<T_> minVal{};
+        std::remove_const_t<T_> maxVal{};
+        for(int r : selection.GetIndices()) {
+            const auto *rowData = selection.GetData() + std::ptrdiff_t(r) * selection.GetStride().Height;
+            for(int x = 0; x < w; ++x) {
+                const auto &v = rowData[std::ptrdiff_t(x) * selection.GetStride().Width];
+                if(!initialized) {
+                    minVal = v;
+                    maxVal = v;
+                    initialized = true;
+                }
+                else if(comp(v, minVal)) {
+                    minVal = v;
+                }
+                else if(comp(maxVal, v)) {
+                    maxVal = v;
+                }
+            }
+        }
+        return {minVal, maxVal};
+    }
+
+    template<class T_, class Traits_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(const RowSelection<T_, Traits_> &selection) {
+        return MinMax(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MinLocation(const RowSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(selection.GetTotalSize() > 0, "Cannot compute MinLocation of an empty RowSelection");
+        const int w = selection.GetGridSize().Width;
+        const auto s = selection.GetStride();
+        const auto *base = selection.GetData();
+        bool initialized = false;
+        Geometry::Point best{0, 0};
+        for(int r : selection.GetIndices()) {
+            const auto *rowData = base + std::ptrdiff_t(r) * s.Height;
+            for(int x = 0; x < w; ++x) {
+                const auto &v = rowData[std::ptrdiff_t(x) * s.Width];
+                if(!initialized) {
+                    best = {x, r};
+                    initialized = true;
+                }
+                else if(comp(v, base[std::ptrdiff_t(best.Y) * s.Height + std::ptrdiff_t(best.X) * s.Width])) {
+                    best = {x, r};
+                }
+            }
+        }
+        return best;
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MinLocation(const RowSelection<T_, Traits_> &selection) {
+        return MinLocation(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MaxLocation(const RowSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(selection.GetTotalSize() > 0, "Cannot compute MaxLocation of an empty RowSelection");
+        const int w = selection.GetGridSize().Width;
+        const auto s = selection.GetStride();
+        const auto *base = selection.GetData();
+        bool initialized = false;
+        Geometry::Point best{0, 0};
+        for(int r : selection.GetIndices()) {
+            const auto *rowData = base + std::ptrdiff_t(r) * s.Height;
+            for(int x = 0; x < w; ++x) {
+                const auto &v = rowData[std::ptrdiff_t(x) * s.Width];
+                if(!initialized) {
+                    best = {x, r};
+                    initialized = true;
+                }
+                else if(comp(base[std::ptrdiff_t(best.Y) * s.Height + std::ptrdiff_t(best.X) * s.Width], v)) {
+                    best = {x, r};
+                }
+            }
+        }
+        return best;
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MaxLocation(const RowSelection<T_, Traits_> &selection) {
+        return MaxLocation(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Min(const RowSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        const auto p = MinLocation(selection, std::forward<Comp_>(comp));
+        return selection.GetData()[std::ptrdiff_t(p.Y) * selection.GetStride().Height + std::ptrdiff_t(p.X) * selection.GetStride().Width];
+    }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Min(const RowSelection<T_, Traits_> &selection) {
+        return Min(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Max(const RowSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        const auto p = MaxLocation(selection, std::forward<Comp_>(comp));
+        return selection.GetData()[std::ptrdiff_t(p.Y) * selection.GetStride().Height + std::ptrdiff_t(p.X) * selection.GetStride().Width];
+    }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Max(const RowSelection<T_, Traits_> &selection) {
+        return Max(selection, std::less<>{});
+    }
+
+    // --- ColumnSelection overloads ---
+    template<class T_, class Traits_, class Comp_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(const ColumnSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(selection.GetTotalSize() > 0, "Cannot compute MinMax of an empty ColumnSelection");
+        const int h = selection.GetGridSize().Height;
+        bool initialized = false;
+        std::remove_const_t<T_> minVal{};
+        std::remove_const_t<T_> maxVal{};
+        for(int c : selection.GetIndices()) {
+            const auto *colData = selection.GetData() + std::ptrdiff_t(c) * selection.GetStride().Width;
+            for(int y = 0; y < h; ++y) {
+                const auto &v = colData[std::ptrdiff_t(y) * selection.GetStride().Height];
+                if(!initialized) {
+                    minVal = v;
+                    maxVal = v;
+                    initialized = true;
+                }
+                else if(comp(v, minVal)) {
+                    minVal = v;
+                }
+                else if(comp(maxVal, v)) {
+                    maxVal = v;
+                }
+            }
+        }
+        return {minVal, maxVal};
+    }
+
+    template<class T_, class Traits_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(const ColumnSelection<T_, Traits_> &selection) {
+        return MinMax(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MinLocation(const ColumnSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(selection.GetTotalSize() > 0, "Cannot compute MinLocation of an empty ColumnSelection");
+        const int h = selection.GetGridSize().Height;
+        const auto s = selection.GetStride();
+        const auto *base = selection.GetData();
+        bool initialized = false;
+        Geometry::Point best{0, 0};
+        for(int c : selection.GetIndices()) {
+            const auto *colData = base + std::ptrdiff_t(c) * s.Width;
+            for(int y = 0; y < h; ++y) {
+                const auto &v = colData[std::ptrdiff_t(y) * s.Height];
+                if(!initialized) {
+                    best = {c, y};
+                    initialized = true;
+                }
+                else if(comp(v, base[std::ptrdiff_t(best.Y) * s.Height + std::ptrdiff_t(best.X) * s.Width])) {
+                    best = {c, y};
+                }
+            }
+        }
+        return best;
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MinLocation(const ColumnSelection<T_, Traits_> &selection) {
+        return MinLocation(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    Geometry::Point MaxLocation(const ColumnSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        ASSERT(selection.GetTotalSize() > 0, "Cannot compute MaxLocation of an empty ColumnSelection");
+        const int h = selection.GetGridSize().Height;
+        const auto s = selection.GetStride();
+        const auto *base = selection.GetData();
+        bool initialized = false;
+        Geometry::Point best{0, 0};
+        for(int c : selection.GetIndices()) {
+            const auto *colData = base + std::ptrdiff_t(c) * s.Width;
+            for(int y = 0; y < h; ++y) {
+                const auto &v = colData[std::ptrdiff_t(y) * s.Height];
+                if(!initialized) {
+                    best = {c, y};
+                    initialized = true;
+                }
+                else if(comp(base[std::ptrdiff_t(best.Y) * s.Height + std::ptrdiff_t(best.X) * s.Width], v)) {
+                    best = {c, y};
+                }
+            }
+        }
+        return best;
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point MaxLocation(const ColumnSelection<T_, Traits_> &selection) {
+        return MaxLocation(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Min(const ColumnSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        const auto p = MinLocation(selection, std::forward<Comp_>(comp));
+        return selection.GetData()[std::ptrdiff_t(p.Y) * selection.GetStride().Height + std::ptrdiff_t(p.X) * selection.GetStride().Width];
+    }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Min(const ColumnSelection<T_, Traits_> &selection) {
+        return Min(selection, std::less<>{});
+    }
+
+    template<class T_, class Traits_, class Comp_>
+    std::remove_const_t<T_> Max(const ColumnSelection<T_, Traits_> &selection, Comp_ &&comp) {
+        const auto p = MaxLocation(selection, std::forward<Comp_>(comp));
+        return selection.GetData()[std::ptrdiff_t(p.Y) * selection.GetStride().Height + std::ptrdiff_t(p.X) * selection.GetStride().Width];
+    }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> Max(const ColumnSelection<T_, Traits_> &selection) {
+        return Max(selection, std::less<>{});
+    }
+
+    // --- Inline member forwarders ---
+    template<class T_, class Traits_>
+    T_ Grid<T_, Traits_>::Min() const { return Containers::Min(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    T_ Grid<T_, Traits_>::Min(Comp_ &&comp) const { return Containers::Min(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    T_ Grid<T_, Traits_>::Max() const { return Containers::Max(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    T_ Grid<T_, Traits_>::Max(Comp_ &&comp) const { return Containers::Max(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    std::pair<T_, T_> Grid<T_, Traits_>::MinMax() const { return Containers::MinMax(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    std::pair<T_, T_> Grid<T_, Traits_>::MinMax(Comp_ &&comp) const { return Containers::MinMax(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point Grid<T_, Traits_>::MinLocation() const { return Containers::MinLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point Grid<T_, Traits_>::MinLocation(Comp_ &&comp) const { return Containers::MinLocation(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point Grid<T_, Traits_>::MaxLocation() const { return Containers::MaxLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point Grid<T_, Traits_>::MaxLocation(Comp_ &&comp) const { return Containers::MaxLocation(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> GridView<T_, Traits_>::Min() const {
+        return Containers::Min(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    std::remove_const_t<T_> GridView<T_, Traits_>::Min(Comp_ &&comp) const {
+        return Containers::Min(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    std::remove_const_t<T_> GridView<T_, Traits_>::Max() const {
+        return Containers::Max(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    std::remove_const_t<T_> GridView<T_, Traits_>::Max(Comp_ &&comp) const {
+        return Containers::Max(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> GridView<T_, Traits_>::MinMax() const {
+        return Containers::MinMax(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> GridView<T_, Traits_>::MinMax(Comp_ &&comp) const {
+        return Containers::MinMax(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point GridView<T_, Traits_>::MinLocation() const {
+        return Containers::MinLocation(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point GridView<T_, Traits_>::MinLocation(Comp_ &&comp) const {
+        return Containers::MinLocation(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    Geometry::Point GridView<T_, Traits_>::MaxLocation() const {
+        return Containers::MaxLocation(GridView<const T_, Traits_>(data, size, stride, origin));
+    }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point GridView<T_, Traits_>::MaxLocation(Comp_ &&comp) const {
+        return Containers::MaxLocation(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Comp_>(comp));
+    }
+
+    template<class T_, class Traits_>
+    typename GridSelection<T_, Traits_>::RawType GridSelection<T_, Traits_>::Min() const { return Containers::Min(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    typename GridSelection<T_, Traits_>::RawType GridSelection<T_, Traits_>::Min(Comp_ &&comp) const { return Containers::Min(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    typename GridSelection<T_, Traits_>::RawType GridSelection<T_, Traits_>::Max() const { return Containers::Max(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    typename GridSelection<T_, Traits_>::RawType GridSelection<T_, Traits_>::Max(Comp_ &&comp) const { return Containers::Max(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    std::pair<typename GridSelection<T_, Traits_>::RawType, typename GridSelection<T_, Traits_>::RawType> GridSelection<T_, Traits_>::MinMax() const { return Containers::MinMax(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    std::pair<typename GridSelection<T_, Traits_>::RawType, typename GridSelection<T_, Traits_>::RawType> GridSelection<T_, Traits_>::MinMax(Comp_ &&comp) const { return Containers::MinMax(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point GridSelection<T_, Traits_>::MinLocation() const { return Containers::MinLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point GridSelection<T_, Traits_>::MinLocation(Comp_ &&comp) const { return Containers::MinLocation(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point GridSelection<T_, Traits_>::MaxLocation() const { return Containers::MaxLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point GridSelection<T_, Traits_>::MaxLocation(Comp_ &&comp) const { return Containers::MaxLocation(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    typename RowSelection<T_, Traits_>::RawType RowSelection<T_, Traits_>::Min() const { return Containers::Min(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    typename RowSelection<T_, Traits_>::RawType RowSelection<T_, Traits_>::Min(Comp_ &&comp) const { return Containers::Min(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    typename RowSelection<T_, Traits_>::RawType RowSelection<T_, Traits_>::Max() const { return Containers::Max(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    typename RowSelection<T_, Traits_>::RawType RowSelection<T_, Traits_>::Max(Comp_ &&comp) const { return Containers::Max(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    std::pair<typename RowSelection<T_, Traits_>::RawType, typename RowSelection<T_, Traits_>::RawType> RowSelection<T_, Traits_>::MinMax() const { return Containers::MinMax(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    std::pair<typename RowSelection<T_, Traits_>::RawType, typename RowSelection<T_, Traits_>::RawType> RowSelection<T_, Traits_>::MinMax(Comp_ &&comp) const { return Containers::MinMax(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point RowSelection<T_, Traits_>::MinLocation() const { return Containers::MinLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point RowSelection<T_, Traits_>::MinLocation(Comp_ &&comp) const { return Containers::MinLocation(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point RowSelection<T_, Traits_>::MaxLocation() const { return Containers::MaxLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point RowSelection<T_, Traits_>::MaxLocation(Comp_ &&comp) const { return Containers::MaxLocation(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    typename ColumnSelection<T_, Traits_>::RawType ColumnSelection<T_, Traits_>::Min() const { return Containers::Min(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    typename ColumnSelection<T_, Traits_>::RawType ColumnSelection<T_, Traits_>::Min(Comp_ &&comp) const { return Containers::Min(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    typename ColumnSelection<T_, Traits_>::RawType ColumnSelection<T_, Traits_>::Max() const { return Containers::Max(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    typename ColumnSelection<T_, Traits_>::RawType ColumnSelection<T_, Traits_>::Max(Comp_ &&comp) const { return Containers::Max(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    std::pair<typename ColumnSelection<T_, Traits_>::RawType, typename ColumnSelection<T_, Traits_>::RawType> ColumnSelection<T_, Traits_>::MinMax() const { return Containers::MinMax(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    std::pair<typename ColumnSelection<T_, Traits_>::RawType, typename ColumnSelection<T_, Traits_>::RawType> ColumnSelection<T_, Traits_>::MinMax(Comp_ &&comp) const { return Containers::MinMax(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point ColumnSelection<T_, Traits_>::MinLocation() const { return Containers::MinLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point ColumnSelection<T_, Traits_>::MinLocation(Comp_ &&comp) const { return Containers::MinLocation(*this, std::forward<Comp_>(comp)); }
+
+    template<class T_, class Traits_>
+    Geometry::Point ColumnSelection<T_, Traits_>::MaxLocation() const { return Containers::MaxLocation(*this); }
+
+    template<class T_, class Traits_>
+    template<class Comp_>
+    Geometry::Point ColumnSelection<T_, Traits_>::MaxLocation(Comp_ &&comp) const { return Containers::MaxLocation(*this, std::forward<Comp_>(comp)); }
+
+    // =========================================================================
     // Free-Function Overloads for Grid<T_, Traits_> (template deduction convenience)
     // =========================================================================
 

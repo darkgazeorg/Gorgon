@@ -1351,6 +1351,41 @@ namespace Gorgon::Containers {
         template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
         void ForEachTrue(Fn_ &&fn) const;
 
+        /// Returns the minimum element in this view using operator<. Asserts non-empty view.
+        std::remove_const_t<T_> Min() const;
+
+        /// Returns the minimum element in this view using the given comparator `comp(a, b)`. Asserts non-empty view.
+        template<class Comp_>
+        std::remove_const_t<T_> Min(Comp_ &&comp) const;
+
+        /// Returns the maximum element in this view using operator<. Asserts non-empty view.
+        std::remove_const_t<T_> Max() const;
+
+        /// Returns the maximum element in this view using the given comparator `comp(a, b)`. Asserts non-empty view.
+        template<class Comp_>
+        std::remove_const_t<T_> Max(Comp_ &&comp) const;
+
+        /// Returns `{min, max}` in a single pass using operator<. Asserts non-empty view.
+        std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax() const;
+
+        /// Returns `{min, max}` in a single pass using the given comparator `comp(a, b)`. Asserts non-empty view.
+        template<class Comp_>
+        std::pair<std::remove_const_t<T_>, std::remove_const_t<T_>> MinMax(Comp_ &&comp) const;
+
+        /// Returns the coordinate of the minimum element in this view using operator<. Asserts non-empty view.
+        Geometry::Point MinLocation() const;
+
+        /// Returns the coordinate of the minimum element in this view using `comp(a, b)`. Asserts non-empty view.
+        template<class Comp_>
+        Geometry::Point MinLocation(Comp_ &&comp) const;
+
+        /// Returns the coordinate of the maximum element in this view using operator<. Asserts non-empty view.
+        Geometry::Point MaxLocation() const;
+
+        /// Returns the coordinate of the maximum element in this view using `comp(a, b)`. Asserts non-empty view.
+        template<class Comp_>
+        Geometry::Point MaxLocation(Comp_ &&comp) const;
+
         /// Randomly shuffles all elements in this view using the given RNG.
         template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle(URBG_ &&rng);

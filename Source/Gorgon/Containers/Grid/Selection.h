@@ -644,6 +644,41 @@ namespace Gorgon::Containers {
         template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
         void ForEachTrue(Fn_ &&fn) const;
 
+        /// Returns the minimum selected element using operator<. Asserts non-empty selection.
+        RawType Min() const;
+
+        /// Returns the minimum selected element using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        RawType Min(Comp_ &&comp) const;
+
+        /// Returns the maximum selected element using operator<. Asserts non-empty selection.
+        RawType Max() const;
+
+        /// Returns the maximum selected element using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        RawType Max(Comp_ &&comp) const;
+
+        /// Returns `{min, max}` across selected elements in a single pass using operator<. Asserts non-empty selection.
+        std::pair<RawType, RawType> MinMax() const;
+
+        /// Returns `{min, max}` across selected elements in a single pass using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        std::pair<RawType, RawType> MinMax(Comp_ &&comp) const;
+
+        /// Returns the grid coordinate of the minimum selected element using operator<. Asserts non-empty selection.
+        Geometry::Point MinLocation() const;
+
+        /// Returns the grid coordinate of the minimum selected element using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        Geometry::Point MinLocation(Comp_ &&comp) const;
+
+        /// Returns the grid coordinate of the maximum selected element using operator<. Asserts non-empty selection.
+        Geometry::Point MaxLocation() const;
+
+        /// Returns the grid coordinate of the maximum selected element using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        Geometry::Point MaxLocation(Comp_ &&comp) const;
+
         /// Randomly shuffles the values at the selected coordinates using the given RNG.
         template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle(URBG_ &&rng);
@@ -1370,6 +1405,41 @@ namespace Gorgon::Containers {
         template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
         void ForEachTrue(Fn_ &&fn) const;
 
+        /// Returns the minimum element across selected rows using operator<. Asserts non-empty selection.
+        RawType Min() const;
+
+        /// Returns the minimum element across selected rows using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        RawType Min(Comp_ &&comp) const;
+
+        /// Returns the maximum element across selected rows using operator<. Asserts non-empty selection.
+        RawType Max() const;
+
+        /// Returns the maximum element across selected rows using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        RawType Max(Comp_ &&comp) const;
+
+        /// Returns `{min, max}` across selected rows in a single pass using operator<. Asserts non-empty selection.
+        std::pair<RawType, RawType> MinMax() const;
+
+        /// Returns `{min, max}` across selected rows in a single pass using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        std::pair<RawType, RawType> MinMax(Comp_ &&comp) const;
+
+        /// Returns the grid coordinate of the minimum element across selected rows using operator<. Asserts non-empty selection.
+        Geometry::Point MinLocation() const;
+
+        /// Returns the grid coordinate of the minimum element across selected rows using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        Geometry::Point MinLocation(Comp_ &&comp) const;
+
+        /// Returns the grid coordinate of the maximum element across selected rows using operator<. Asserts non-empty selection.
+        Geometry::Point MaxLocation() const;
+
+        /// Returns the grid coordinate of the maximum element across selected rows using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        Geometry::Point MaxLocation(Comp_ &&comp) const;
+
         /// Randomly shuffles the selected rows (swapping entire rows) using the given RNG.
         template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle(URBG_ &&rng);
@@ -1739,6 +1809,41 @@ namespace Gorgon::Containers {
         /// Calls fn for every truthy (set) cell in all selected columns of a const selection.
         template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
         void ForEachTrue(Fn_ &&fn) const;
+
+        /// Returns the minimum element across selected columns using operator<. Asserts non-empty selection.
+        RawType Min() const;
+
+        /// Returns the minimum element across selected columns using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        RawType Min(Comp_ &&comp) const;
+
+        /// Returns the maximum element across selected columns using operator<. Asserts non-empty selection.
+        RawType Max() const;
+
+        /// Returns the maximum element across selected columns using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        RawType Max(Comp_ &&comp) const;
+
+        /// Returns `{min, max}` across selected columns in a single pass using operator<. Asserts non-empty selection.
+        std::pair<RawType, RawType> MinMax() const;
+
+        /// Returns `{min, max}` across selected columns in a single pass using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        std::pair<RawType, RawType> MinMax(Comp_ &&comp) const;
+
+        /// Returns the grid coordinate of the minimum element across selected columns using operator<. Asserts non-empty selection.
+        Geometry::Point MinLocation() const;
+
+        /// Returns the grid coordinate of the minimum element across selected columns using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        Geometry::Point MinLocation(Comp_ &&comp) const;
+
+        /// Returns the grid coordinate of the maximum element across selected columns using operator<. Asserts non-empty selection.
+        Geometry::Point MaxLocation() const;
+
+        /// Returns the grid coordinate of the maximum element across selected columns using `comp(a, b)`. Asserts non-empty selection.
+        template<class Comp_>
+        Geometry::Point MaxLocation(Comp_ &&comp) const;
 
         /// Randomly shuffles the selected columns (swapping entire columns) using the given RNG.
         template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>

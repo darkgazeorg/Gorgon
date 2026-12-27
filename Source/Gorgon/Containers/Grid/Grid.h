@@ -573,6 +573,41 @@ namespace Gorgon::Containers {
         template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
         void ForEachTrue(Fn_ &&fn) const;
 
+        /// Returns the minimum element in this grid using operator<. Asserts non-empty grid.
+        T_ Min() const;
+
+        /// Returns the minimum element in this grid using the given comparator `comp(a, b)`. Asserts non-empty grid.
+        template<class Comp_>
+        T_ Min(Comp_ &&comp) const;
+
+        /// Returns the maximum element in this grid using operator<. Asserts non-empty grid.
+        T_ Max() const;
+
+        /// Returns the maximum element in this grid using the given comparator `comp(a, b)`. Asserts non-empty grid.
+        template<class Comp_>
+        T_ Max(Comp_ &&comp) const;
+
+        /// Returns `{min, max}` in a single pass using operator<. Asserts non-empty grid.
+        std::pair<T_, T_> MinMax() const;
+
+        /// Returns `{min, max}` in a single pass using the given comparator `comp(a, b)`. Asserts non-empty grid.
+        template<class Comp_>
+        std::pair<T_, T_> MinMax(Comp_ &&comp) const;
+
+        /// Returns the coordinate of the minimum element in this grid using operator<. Asserts non-empty grid.
+        Geometry::Point MinLocation() const;
+
+        /// Returns the coordinate of the minimum element in this grid using `comp(a, b)`. Asserts non-empty grid.
+        template<class Comp_>
+        Geometry::Point MinLocation(Comp_ &&comp) const;
+
+        /// Returns the coordinate of the maximum element in this grid using operator<. Asserts non-empty grid.
+        Geometry::Point MaxLocation() const;
+
+        /// Returns the coordinate of the maximum element in this grid using `comp(a, b)`. Asserts non-empty grid.
+        template<class Comp_>
+        Geometry::Point MaxLocation(Comp_ &&comp) const;
+
         /// Randomly shuffles all elements in this grid using the given RNG.
         template<class URBG_>
         void Shuffle(URBG_ &&rng);

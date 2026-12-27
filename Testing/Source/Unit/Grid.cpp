@@ -5198,3 +5198,106 @@ TEST_CASE("ReachableCells single-pass Dijkstra movement range", "[Grid][Reachabl
         }
     }
 }
+
+TEST_CASE("Min, Max, MinMax, MinLocation, and MaxLocation algorithms", "[Grid][GridView][GridSelection][MinMax]") {
+    Grid<int> g = {
+        {5,  -3, 12},
+        {8,   0,  4},
+        {1,   9, -3},
+    };
+
+    SECTION("Grid and GridView Slice") {
+        REQUIRE(g.Min() == -3);
+        REQUIRE(g.Max() == 12);
+        auto [mn, mx] = g.MinMax();
+        REQUIRE(mn == -3);
+        REQUIRE(mx == 12);
+        REQUIRE(g.MinLocation() == Point{1, 0});
+        REQUIRE(g.MaxLocation() == Point{2, 0});
+
+        // Free functions
+        REQUIRE(Min(g) == -3);
+        REQUIRE(Max(g) == 12);
+        REQUIRE(MinMax(g) == std::pair<int, int>{-3, 12});
+        REQUIRE(MinLocation(g) == Point{1, 0});
+        REQUIRE(MaxLocation(g) == Point{2, 0});
+
+        // Slice sub-view (local coordinates)
+        auto s = g.Slice(0, 1, 2, 2); // {{8, 0}, {1, 9}}
+        REQUIRE(s.Min() == 0);
+        REQUIRE(s.Max() == 9);
+        REQUIRE(s.MinMax() == std::pair<int, int>{0, 9});
+        REQUIRE(s.MinLocation() == Point{1, 0});
+        REQUIRE(s.MaxLocation() == Point{1, 1});
+    }
+
+    SECTION("Float and bool grids") {
+        Grid<float> f = {{1.5f, -2.5f}, {3.25f, 0.0f}};
+        REQUIRE(f.Min() == -2.5f);
+        REQUIRE(f.Max() == 3.25f);
+        REQUIRE(f.MinLocation() == Point{1, 0});
+        REQUIRE(f.MaxLocation() == Point{0, 1});
+
+        Grid<bool> b = {{false, true}, {false, false}};
+        REQUIRE(b.Min() == false);
+        REQUIRE(b.Max() == true);
+        REQUIRE(b.MinMax() == std::pair<bool, bool>{false, true});
+    }
+
+    SECTION("GridSelection, RowSelection, and ColumnSelection") {
+        GridSelection<int> sel(g, {{0, 0}, {2, 1}, {0, 2}}); // 5, 4, 1
+        REQUIRE(sel.Min() == 1);
+        REQUIRE(sel.Max() == 5);
+        REQUIRE(sel.MinMax() == std::pair<int, int>{1, 5});
+        REQUIRE(sel.MinLocation() == Point{0, 2});
+        REQUIRE(sel.MaxLocation() == Point{0, 0});
+
+        RowSelection<int> rs(g, {1, 2});
+        REQUIRE(rs.Min() == -3);
+        REQUIRE(rs.Max() == 9);
+        REQUIRE(rs.MinMax() == std::pair<int, int>{-3, 9});
+        REQUIRE(rs.MinLocation() == Point{2, 2});
+        REQUIRE(rs.MaxLocation() == Point{1, 2});
+
+        ColumnSelection<int> cs(g, {0, 1});
+        REQUIRE(cs.Min() == -3);
+        REQUIRE(cs.Max() == 9);
+        REQUIRE(cs.MinMax() == std::pair<int, int>{-3, 9});
+        REQUIRE(cs.MinLocation() == Point{1, 0});
+        REQUIRE(cs.MaxLocation() == Point{1, 2});
+    }
+
+    SECTION("Custom comparator on structs") {
+        struct Item { int score; };
+        Grid<Item> items = {{{30}, {10}}, {{50}, {20}}};
+        auto cmp = [](const Item &a, const Item &b) { return a.score < b.score; };
+        REQUIRE(items.Min(cmp).score == 10);
+        REQUIRE(items.Max(cmp).score == 50);
+        auto [mn, mx] = items.MinMax(cmp);
+        REQUIRE(mn.score == 10);
+        REQUIRE(mx.score == 50);
+        REQUIRE(items.MinLocation(cmp) == Point{1, 0});
+        REQUIRE(items.MaxLocation(cmp) == Point{0, 1});
+    }
+
+    SECTION("Empty grid and selections assert in Debug") {
+#ifndef NDEBUG
+        Grid<int> empty;
+        REQUIRE_THROWS(empty.Min());
+        REQUIRE_THROWS(empty.Max());
+        REQUIRE_THROWS(empty.MinMax());
+        REQUIRE_THROWS(empty.MinLocation());
+        REQUIRE_THROWS(empty.MaxLocation());
+
+        GridSelection<int> emptySel(g, {});
+        REQUIRE_THROWS(emptySel.Min());
+        REQUIRE_THROWS(emptySel.MinMax());
+
+        RowSelection<int> emptyRows(g, {});
+        REQUIRE_THROWS(emptyRows.Min());
+
+        ColumnSelection<int> emptyCols(g, {});
+        REQUIRE_THROWS(emptyCols.Max());
+#endif
+    }
+}
