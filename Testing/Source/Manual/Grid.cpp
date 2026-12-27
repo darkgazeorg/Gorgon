@@ -1,3 +1,7 @@
+#include "Gorgon/String.h"
+#include <Gorgon/UI/Dialog.h>
+#include <Gorgon/Resource/Grid.h>
+#include <Gorgon/Resource/File.h>
 #include <Gorgon/Enum.h>
 #include <Gorgon/Graphics/Color.h>
 #include <Gorgon/Input/Mouse.h>
@@ -31,6 +35,7 @@ namespace Widgets = Gorgon::Widgets;
 namespace Graphics = Gorgon::Graphics;
 namespace Color = Gorgon::Graphics::Color;
 namespace Input = Gorgon::Input;
+namespace FS = Gorgon::Filesystem;
 
 using Gorgon::Containers::Grid;
 using Gorgon::Geometry::Point;
@@ -114,7 +119,7 @@ enum class Operation {
     Cone, //same as visible but uses a 60 degree cone instead of a circle, uses `to` determine the direction of the cone.
     PathFind,
     Circle,
-    Reachable
+    Reachable,
 };
 
 DefineEnumStrings(Operation, {
@@ -134,17 +139,19 @@ int Main(const std::vector<std::string> &args) {
     UI::Initialize(8);
 
     const int W = 32, H = 32;
-    Point from = {16, 32};
-    Point to = {32, 16};
+    Point from = {16, 20};
+    Point to = {25, 12};
     
-    const std::string dataDir = Gorgon::Filesystem::Join(
-        Gorgon::Filesystem::Join(Gorgon::OS::User::GetDataPath(), "Gorgon"),
+    const std::string dataDir = FS::Join(
+        Gorgon::OS::User::GetDataPath(), 
+        "Gorgon",
         "Testing"
     );
-    const std::string mapPath = Gorgon::Filesystem::Join(dataDir, "ManualTestGrid.map.json");
+    const std::string mapPath = FS::Join(dataDir, "ManualTestGrid.map.json");
+    std::cout << "Map path: " << mapPath << std::endl;
 
     Grid<Tile, TileTraits> map(35, 25);
-    if(Gorgon::Filesystem::IsFile(mapPath)) {
+    if(FS::IsFile(mapPath)) {
         try {
             Gorgon::Containers::LoadJSON(map, mapPath);
         }
@@ -195,6 +202,11 @@ int Main(const std::vector<std::string> &args) {
     }
     operation = Operation::SetTile;
 
+    Widgets::Label status;
+    status.SetWidth(6);
+    tools.AddNextTo(" ").Resize(1, 1);
+    tools.AddNextTo(status);
+
     window.ClosingEvent.Register([&]() {
         window.Quit();
     });
@@ -225,7 +237,7 @@ int Main(const std::vector<std::string> &args) {
             Graphics::RGBA color;
             
             switch(tile.type) {
-                case Tile::Empty: color = {Color::Black, Color::Blue, 0.2}; break;
+                default: color = {Color::Black, Color::Blue, 0.2}; break;
                 case Tile::Grass: color = Color::GrassGreen; break;
                 case Tile::Dirt: color = Color::LightBrown; break;
                 case Tile::Wall: color = Color::DarkGrey; break;
@@ -305,10 +317,59 @@ int Main(const std::vector<std::string> &args) {
     });
     tools.AddNextTo(clear);
 
+    tools.AddNextTo(" ").Resize(1, 1);
+
+    Widgets::Button save;
+    save.SetText("Save");
+    save.SetWidth(2);
+    save.ClickEvent.Register([&]() {
+        Gorgon::Resource::File file;
+        
+        auto &res = file.Root().CreateNew<Gorgon::Resource::Grid>();
+        res.FromGrid(map, [] (const Tile &tile) {
+            return tile.type;
+        });
+
+        file.Save(FS::Join(dataDir, "test.gor"));
+    });
+    tools.AddNextTo(save);
+
+    Widgets::Button load;
+    load.SetText("Load");
+    load.SetWidth(2);
+    load.ClickEvent.Register([&]() {
+        Gorgon::Resource::File file;
+
+        try {
+            file.LoadFile(FS::Join(dataDir, "test.gor"));
+        }
+        catch(const std::exception &ex) {
+            UI::ShowMessage("Load error", ex.what());
+            return;
+        }
+
+        map.Assign(file.Root().Get<Gorgon::Resource::Grid>(0).ToGrid<Tile::Type>());
+        highlighted.Resize(map.GetSize());
+
+        render();
+    });
+    tools.AddNextTo(load);
+
+    Widgets::Button quit;
+    quit.SetText("Quit");
+    quit.SetWidth(2);
+    quit.ClickEvent.Register([&]() {
+        window.Quit();
+    });
+    tools.AddNextTo(" ").Resize(1, 1);
+    tools.AddNextTo(quit);
+
     bool button_down = false;
+    Point last_mouse_pos = {-1, -1};
     mouse.SetDown([&](Point p, auto btn) {
         if(btn == Input::Mouse::Button::Left && operation == Operation::SetTile) {
             button_down = true;
+            last_mouse_pos = {-1, -1};
             return true;
         }
 
@@ -347,6 +408,10 @@ int Main(const std::vector<std::string> &args) {
             highlighted.Clear();
             map.FindPath(from, to).On(highlighted).Fill(true);
         }
+        else if(operation == Operation::Circle || operation == Operation::Reachable || operation == Operation::Visible) {
+            push_undo();
+            highlighted.Filter(true).On(map).Shuffle();
+        }
 
         render();
         return false;
@@ -354,10 +419,16 @@ int Main(const std::vector<std::string> &args) {
     mouse.SetMove([&](Point p) {
         p = p / Gorgon::Geometry::Size(W, H);
 
+        if(p == last_mouse_pos) return true;
+        last_mouse_pos = p;
+
+        status.SetText(Gorgon::String::Concat("X: ", p.X, " Y: ", p.Y));
+
         if(!map.IsInside(p)) return true;
 
         if(button_down && operation == Operation::SetTile) {
             if(!tiletype.List.HasSelectedItem()) return true;
+            if(map(p).type == tiletype.Get()) return true;
 
             push_undo();
             map(p.X, p.Y).type = tiletype;
@@ -398,7 +469,7 @@ int Main(const std::vector<std::string> &args) {
     });
 
     mouse.SetOut([&]() {
-        if(operation == Operation::Visible) {
+        if(operation == Operation::Visible || operation == Operation::Cone || operation == Operation::Circle || operation == Operation::Reachable) {
             highlighted.Clear();
             render();
         }
