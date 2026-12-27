@@ -124,9 +124,9 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
-                    "// Filter retains matching cells (opposite of Remove)\n"
-                    "auto empty = map.KeepEmpty();\n"
-                    "auto used  = map.KeepNotEmpty();\n"
+                    "// Filter retains matching cells and returns a GridSelection (coordinate list)\n"
+                    "auto empty = map.KeepEmpty();    // keeps cells where Traits::IsEmpty() is true\n"
+                    "auto used  = map.KeepNotEmpty(); // keeps cells where Traits::IsEmpty() is false\n"
                     "auto walk  = map.Filter([](const Tile &t) {\n"
                     "    return t.type == Tile::Grass || t.type == Tile::Dirt;\n"
                     "});";
@@ -180,10 +180,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Chain KeepEmpty() -> FilterRandomly(count) (also accepts float ratio)\n"
                     "auto sel = map.KeepEmpty().FilterRandomly(" + std::to_string(s.spawnCount) + ");\n"
+                    "// On(target) rebinds the coordinates onto another same-size grid\n"
                     "sel.On(highlighted).Fill(true);\n"
                     "sel.Fill(Tile::Potion);\n"
-                    "// or: sel.Generate([](Point p) { return ...; });";
+                    "// Or compute per-cell values: sel.Generate([](Point p) { return ...; });";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -208,8 +210,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Returns a GridSelection of in-bounds adjacent cells (4, 6 hex, or 8)\n"
                     "auto nb = map.Neighbors(p, " + std::string(ConnectivityCode(s.connectivity)) + ");\n"
-                    "nb.On(highlighted).Fill(true); // rebind selection onto bool overlay";
+                    "// Rebind those coordinates onto the bool overlay grid and mark them true\n"
+                    "nb.On(highlighted).Fill(true);";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -281,8 +285,10 @@ namespace GridExplorer {
             op.getCode = [](const AppState &) {
                 const char *fn = currentMode == 0 ? "Union" : (currentMode == 1 ? "Intersect" : "Difference");
                 return
+                    "// Set ops combine two GridSelections (order-preserving, deduplicated)\n"
                     "auto a = map.Circle(origin, 5);\n"
                     "auto b = map.Circle(target, 5);\n"
+                    "// Union (A|B), Intersect (A&B), or Difference (A-B)\n"
                     "auto result = Containers::" + std::string(fn) + "(a, b);\n"
                     "result.On(highlighted).Fill(true);";
             };
@@ -327,9 +333,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// MatchMode::Any (at least one), All (every cell), or None (no cell)\n"
+                    "// Returns a RowSelection (or ColumnSelection for FindColumns)\n"
                     "auto rows = map.FindRows([](const Tile &t) {\n"
                     "    return t.type == Tile::Grass;\n"
                     "}, MatchMode::Any);\n"
+                    "// Convert selected rows into cell coordinates and highlight them\n"
                     "rows.ToGridSelection().On(highlighted).Fill(true);";
             };
             sc.operations.push_back(std::move(op));

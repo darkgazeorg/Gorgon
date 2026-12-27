@@ -21,9 +21,14 @@ namespace GridExplorer {
                 s.map(0, y) = Tile::Wall;
                 s.map(s.map.GetWidth() - 1, y) = Tile::Wall;
             }
-            // Asymmetric pattern so TransposedView / Rotate / Flip are immediately visible
-            for(int x = 3; x <= 9; ++x) s.map(x, 3) = Tile::Wall;
-            for(int y = 3; y <= 10; ++y) s.map(3, y) = Tile::Wall;
+            // Clearly asymmetric F-shape + corner accents inside slice (2, 2, 8, 8)
+            // so TransposedView visibly swaps rows and columns across the main diagonal.
+            for(int x = 3; x <= 8; ++x) s.map(x, 3) = Tile::Wall;   // top horizontal bar
+            for(int y = 3; y <= 8; ++y) s.map(3, y) = Tile::Wall;   // left vertical spine
+            for(int x = 3; x <= 6; ++x) s.map(x, 5) = Tile::Wall;   // shorter middle bar
+            s.map(8, 4) = Tile::Water;
+            s.map(7, 4) = Tile::Water;
+            s.map(8, 5) = Tile::Potion;
             for(int y = 5; y <= 12; ++y)
                 for(int x = 13; x <= 20; ++x)
                     s.map(x, y) = Tile::Grass;
@@ -84,10 +89,11 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
-                    "auto sz = map.GetSize();         // " + std::to_string(s.map.GetWidth()) + "x" + std::to_string(s.map.GetHeight()) + "\n"
-                    "int total = map.GetTotalSize();  // " + std::to_string(s.map.GetTotalSize()) + "\n"
-                    "map.Fill(Tile::Grass);\n"
-                    "map.Clear(); // resets to Traits::EmptyValue()";
+                    "// Query grid dimensions and total cell count (width * height)\n"
+                    "auto sz   = map.GetSize();      // " + std::to_string(s.map.GetWidth()) + "x" + std::to_string(s.map.GetHeight()) + "\n"
+                    "int total = map.GetTotalSize(); // " + std::to_string(s.map.GetTotalSize()) + "\n"
+                    "map.Fill(Tile::Grass);          // overwrite every cell\n"
+                    "map.Clear();                    // reset all cells to Traits::EmptyValue()";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -135,11 +141,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Slice(x, y, w, h) returns a lightweight, zero-copy GridView sub-region\n"
                     "auto view = map.Slice(" + std::to_string(s.slicePos.X) + ", " + std::to_string(s.slicePos.Y) + ", " +
                     std::to_string(s.sliceSize.Width) + ", " + std::to_string(s.sliceSize.Height) + ");\n"
-                    "auto origin = view.GetOrigin();\n"
-                    "auto bounds = view.GetBounds();\n"
-                    "view.Fill(Tile::Water); // zero-copy view writes directly to map";
+                    "auto origin = view.GetOrigin(); // top-left offset in parent grid\n"
+                    "auto bounds = view.GetBounds(); // Rectangle bounds in parent grid\n"
+                    "view.Fill(Tile::Water);         // edits underlying map directly";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -197,10 +204,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// GetRow / GetColumn return 1-cell-thick GridViews into the grid\n"
                     "highlighted.GetRow(y).Fill(true);\n"
                     "highlighted.GetColumn(x).Fill(true);\n"
-                    "for(auto row : map.Rows())    { /* iterate row GridView */ }\n"
-                    "for(auto col : map.Columns()) { /* iterate col GridView */ }";
+                    "// Range iterators yield each row/column as a value GridView (no ref caching)\n"
+                    "for(auto row : map.Rows())    { /* process row */ }\n"
+                    "for(auto col : map.Columns()) { /* process col */ }";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -230,8 +239,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// Copy the 8x8 slice so source and destination do not alias\n"
                     "auto src = map.Slice(2, 2, 8, 8).ToGrid();\n"
-                    "auto tv  = src.TransposedView(); // zero-copy swapped X/Y view\n"
+                    "// TransposedView swaps X/Y coordinates lazily with zero reallocation\n"
+                    "auto tv  = src.TransposedView();\n"
                     "map.Slice(2, 2, 8, 8).CopyFrom(tv, 0, 0);";
             };
             sc.operations.push_back(std::move(op));
@@ -284,11 +295,13 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// ResizeCanvas keeps existing tiles anchored by Placement; fills new area\n"
                     "map.ResizeCanvas(" + std::to_string(s.map.GetWidth() + 2) + ", " +
                     std::to_string(s.map.GetHeight() + 2) + ",\n"
                     "                 Graphics::Placement::MiddleCenter, Tile::Water);\n"
+                    "// Check bounds with IsInside, or read safely with a fallback default\n"
                     "bool ok = map.IsInside(p);\n"
-                    "Tile t  = map.Get(p, Tile::Wall); // returns fallback if outside";
+                    "Tile t  = map.Get(p, Tile::Wall);";
             };
             sc.operations.push_back(std::move(op));
         }

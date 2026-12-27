@@ -85,9 +85,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// Opt-in header (not included by Containers/Grid.h)\n"
                     "#include <Gorgon/Containers/Grid/JSON.h>\n"
-                    "auto val = Containers::ToJSON(map);\n"
-                    "Containers::SaveJSON(map, \"map.json\", 2);\n"
+                    "auto val = Containers::ToJSON(map); // {\"Width\": w, \"Height\": h, \"Data\": [...]}\n"
+                    "Containers::SaveJSON(map, \"map.json\", 2); // pretty-printed with indent=2\n"
                     "Containers::LoadJSON(map, \"map.json\");";
             };
             sc.operations.push_back(std::move(op));
@@ -138,10 +139,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// Uses Traits::ToJSON/FromJSON, Tile::ToJSON/FromJSON, reflection, or Encoding\n"
                     "#include <Gorgon/Containers/Grid/JSON.h>\n"
                     "Containers::SaveJSON(map, path, 2);\n"
-                    "Containers::LoadJSON(map, path);\n"
-                    "// Tile::ToJSON / Tile::FromJSON are auto-detected";
+                    "Containers::LoadJSON(map, path);";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -204,10 +205,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// Type-erased binary resource with auto-narrowing (e.g. enum -> UInt8) + LZMA\n"
                     "Resource::File file;\n"
                     "auto &res = file.Root().CreateNew<Resource::Grid>();\n"
-                    "res.FromGrid(map, [](const Tile &t) { return t.type; }); // zero-copy\n"
-                    "file.Save(\"map.gor\"); // auto-narrowed to UInt8 + LZMA";
+                    "// Projection lambda extracts tile IDs with zero temporary Grid copy\n"
+                    "res.FromGrid(map, [](const Tile &t) { return t.type; });\n"
+                    "file.Save(\"map.gor\");";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -249,9 +252,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// Opt-in bridge converting JSON map files <-> Resource::Grid binary assets\n"
                     "#include <Gorgon/Resource/GridJSON.h>\n"
-                    "Resource::ImportJSON<Tile::Type>(res, \"map.json\");\n"
-                    "Resource::ExportJSON<Tile::Type>(res, \"map_out.json\", 2);";
+                    "Resource::ImportJSON<Tile::Type>(res, \"map.json\");      // JSON -> binary\n"
+                    "Resource::ExportJSON<Tile::Type>(res, \"map_out.json\", 2); // binary -> JSON";
             };
             sc.operations.push_back(std::move(op));
         }

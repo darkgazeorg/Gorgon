@@ -58,6 +58,10 @@ int Main(const std::vector<std::string> &) {
     bool showTileDefs = false;
 
     // ---- Layout Widgets ----
+    // Add canvas first so sibling panels and dropdown popups sit above it in z-order.
+    Widgets::Layerbox canvas(Widgets::Registry::Layerbox_Regular);
+    window.Add(canvas);
+
     Widgets::Panel leftPanel(Widgets::Registry::Panel_Left);
     leftPanel.EnableScroll(true, false);
     window.Add(leftPanel);
@@ -71,9 +75,6 @@ int Main(const std::vector<std::string> &) {
 
     Widgets::Panel bottomPanel(Widgets::Registry::Panel_Bottom);
     window.Add(bottomPanel);
-
-    Widgets::Layerbox canvas(Widgets::Registry::Layerbox_Regular);
-    window.Add(canvas);
 
     Graphics::Layer gridLayer;
     canvas.GetLayer().Add(gridLayer);
@@ -169,6 +170,8 @@ int Main(const std::vector<std::string> &) {
 
         canvas.Move(UI::Pixels(leftW, topH));
         canvas.Resize(UI::Pixels(midW, midH));
+        canvas.Refresh();
+        mouseLayer.Resize(canvas.GetLayer().GetSize());
 
         rightPanel.Move(UI::Pixels(leftW + midW, topH));
         rightPanel.Resize(UI::Pixels(rightW, midH));
@@ -369,6 +372,9 @@ int Main(const std::vector<std::string> &) {
 
     // ---- Mouse Interaction on Canvas ----
     mouseLayer.SetMove([&](Point p) {
+        const auto csz = canvas.GetLayer().GetSize();
+        if(p.X < 0 || p.Y < 0 || p.X >= csz.Width || p.Y >= csz.Height)
+            return false;
         Point cell = renderer.PixelToCell(p, state, canvas.GetCurrentSize());
         if(cell == state.hover) return true;
         state.hover = cell;
@@ -392,8 +398,9 @@ int Main(const std::vector<std::string> &) {
             op.onClick(state, cell, btn);
             copyFeedback.SetText("");
             refreshView();
+            return true;
         }
-        return true;
+        return false;
     });
 
     // Initial selection

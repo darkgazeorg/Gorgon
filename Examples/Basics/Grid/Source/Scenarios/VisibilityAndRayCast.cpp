@@ -132,6 +132,8 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// 360-deg line of sight blocked by Traits::IsOpaque (walls)\n"
+                    "// Args: origin, maxDist, metric, includeWalls, includeOrigin, conn, cornerCut\n"
                     "auto vis = map.VisibleCells(origin, " + std::to_string(s.radius) + ".0f,\n"
                     "    " + std::string(MetricCode(s.metric)) + ", " +
                     (s.includeWalls ? "true" : "false") + ", " +
@@ -173,8 +175,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Directional field of view cone (direction & cone width in radians)\n"
                     "float angle = std::atan2(target.Y - origin.Y, target.X - origin.X);\n"
                     "float cone  = " + std::to_string(s.coneDegrees) + ".0f * PI / 180.0f;\n"
+                    "// Also accepts metric, includeWalls, includeOrigin, conn, allowCornerCutting\n"
                     "auto vis = map.VisibleCells(origin, angle, cone, " + std::to_string(s.radius) + ".0f);\n"
                     "vis.On(highlighted).Fill(true);";
             };
@@ -210,11 +214,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Minimal = Bresenham (fewest cells); Dense = supercover (no diagonal leaks)\n"
+                    "// RayPathMode selects which cells (start / traversed / hit) go into hit.Path\n"
                     "auto hit = map.RayCast(origin, target,\n"
                     "    " + std::string(RayModeCode(s.rayCastMode)) + ", " +
                     std::string(RayPathModeCode(s.rayPathMode)) + ");\n"
-                    "hit.Path.On(highlighted).Fill(true);\n"
-                    "// hit.Hit, hit.Point, hit.Distance";
+                    "hit.Path.On(highlighted).Fill(true); // also: hit.Hit, hit.Point, hit.Distance";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -245,11 +250,12 @@ namespace GridExplorer {
             op.onClick = [run](AppState &s, Point p, Input::Mouse::Button) { s.origin = p; run(s); };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Cast a ray along an angle (radians) up to maxDistance (default: infinity)\n"
                     "float angle = std::atan2(target.Y - origin.Y, target.X - origin.X);\n"
                     "auto hit = map.RayCast(origin, angle, " + std::string(RayModeCode(s.rayCastMode)) + ",\n"
                     "    " + std::string(RayPathModeCode(s.rayPathMode)) + ", " +
                     std::to_string(s.radius * 2) + ".0f);\n"
-                    "hit.Path.On(highlighted).Fill(true);";
+                    "hit.Path.On(highlighted).Fill(true); // hit.Hit is true if blocked";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -285,10 +291,11 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
-                    "// Build a gap-free diagonal wall in one chained line:\n"
-                    "map.RayCast(origin, target, [](const Tile &) { return false; },\n"
+                    "// Pass a non-blocking predicate + Dense mode to draw a gap-free wall line\n"
+                    "map.RayCast(origin, target,\n"
+                    "            [](const Tile &) { return false; }, // ignore existing obstacles\n"
                     "            RayCastMode::Dense, RayPathMode::PathIncludeAll)\n"
-                    "   .Path.Fill(Tile::Wall);";
+                    "   .Path.Fill(Tile::Wall); // writes directly into map cells";
             };
             sc.operations.push_back(std::move(op));
         }

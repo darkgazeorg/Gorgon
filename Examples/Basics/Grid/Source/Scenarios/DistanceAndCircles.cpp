@@ -102,8 +102,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
-                    "auto c = map.Circle(origin, " + std::to_string(s.radius) + ".0f, " +
-                    std::string(MetricCode(s.metric)) + ", " +
+                    "// Circle(center, radius, metric, includeOrigin) returns a GridSelection\n"
+                    "// Try Euclidean, Manhattan (diamond), Chebyshev (square), Octile, or Walking\n"
+                    "auto c = map.Circle(origin, " + std::to_string(s.radius) + ".0f,\n"
+                    "                    " + std::string(MetricCode(s.metric)) + ", " +
                     (s.includeOrigin ? "true" : "false") + ");\n"
                     "c.On(highlighted).Fill(true);";
             };
@@ -138,8 +140,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Exclude a safe radius around the player from empty spawn candidates\n"
                     "auto safe = map.Circle(origin, " + std::to_string(s.radius) + ".0f, " +
                     std::string(MetricCode(s.metric)) + ");\n"
+                    "// Chain set difference -> random pick -> fill in one expression\n"
                     "Containers::Difference(map.KeepEmpty(), safe)\n"
                     "    .FilterRandomly(6)\n"
                     "    .Fill(Tile::Monster);";
@@ -173,6 +177,7 @@ namespace GridExplorer {
             op.getCode = [](const AppState &s) {
                 int inner = std::max(0, s.radius - 2);
                 return
+                    "// Subtract an inner circle from an outer circle to form a ring/donut\n"
                     "auto ring = Containers::Difference(\n"
                     "    map.Circle(origin, " + std::to_string(s.radius) + ".0f, " + std::string(MetricCode(s.metric)) + "),\n"
                     "    map.Circle(origin, " + std::to_string(inner) + ".0f, " + std::string(MetricCode(s.metric)) + "));\n"

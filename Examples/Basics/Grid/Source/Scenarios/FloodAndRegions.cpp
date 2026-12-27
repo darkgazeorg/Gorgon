@@ -71,9 +71,11 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// FloodFind runs iterative BFS matching tiles equal to map(p)\n"
+                    "// Returns a GridSelection of all connected cells (4-way or 8-way)\n"
                     "auto region = map.FloodFind(p, " + std::string(ConnectivityCode(s.connectivity)) + ");\n"
                     "region.On(highlighted).Fill(true);\n"
-                    "// region.GetCount() returns the number of connected cells";
+                    "// region.GetCount() gives the total number of cells in the region";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -98,9 +100,10 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
-                    "size_t n = map.FloodFill(p, Tile::" + std::string(TileName(s.paintTile)) + ", " +
-                    std::string(ConnectivityCode(s.connectivity)) + ");\n"
-                    "// returns count of replaced cells";
+                    "// FloodFill = FloodFind + Fill (safe even when target already matches)\n"
+                    "size_t n = map.FloodFill(p, Tile::" + std::string(TileName(s.paintTile)) + ",\n"
+                    "                         " + std::string(ConnectivityCode(s.connectivity)) + ");\n"
+                    "// n is the number of cells replaced";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -122,6 +125,8 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Pass a custom predicate (bool(const Tile&) or bool(Point, const Tile&))\n"
+                    "// Here it groups all connected walkable tiles regardless of terrain type\n"
                     "auto region = map.FloodFind(p,\n"
                     "    [](const Tile &t) { return t.IsWalkable(); },\n"
                     "    " + std::string(ConnectivityCode(s.connectivity)) + ");\n"

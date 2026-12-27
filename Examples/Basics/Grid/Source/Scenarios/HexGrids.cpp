@@ -115,8 +115,9 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Hex connectivity handles odd-r/even-r (pointy) & odd-q/even-q (flat) offsets\n"
                     "auto nb = map.Neighbors(p, " + std::string(ConnectivityCode(s.hexConnectivity)) + ");\n"
-                    "nb.On(highlighted).Fill(true);";
+                    "nb.On(highlighted).Fill(true); // up to 6 adjacent hexes";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -143,6 +144,8 @@ namespace GridExplorer {
             op.onClick = [run](AppState &s, Point p, Input::Mouse::Button) { s.origin = p; run(s); };
             op.getCode = [](const AppState &s) {
                 return
+                    "// DistanceMetric::Hex computes exact cube-coordinate distance for offset grids\n"
+                    "// Args: origin, radius, metric, includeOrigin, hexConnectivity\n"
                     "auto hexes = map.Circle(origin, " + std::to_string(s.radius) + ".0f,\n"
                     "    DistanceMetric::Hex, true, " + std::string(ConnectivityCode(s.hexConnectivity)) + ");\n"
                     "hexes.On(highlighted).Fill(true);";
@@ -179,6 +182,8 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Same VisibleCells API works on hex maps by passing hex connectivity\n"
+                    "// Args: origin, maxDist, metric, includeWalls, includeOrigin, connectivity\n"
                     "auto vis = map.VisibleCells(origin, " + std::to_string(s.radius) + ".0f,\n"
                     "    DistanceMetric::Hex, true, true, " + std::string(ConnectivityCode(s.hexConnectivity)) + ");\n"
                     "vis.On(highlighted).Fill(true);";
@@ -214,7 +219,8 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
-                    "float cost = 0.0f;\n"
+                    "// A* automatically uses cube-distance heuristic for hex connectivity\n"
+                    "float cost = 0.0f; // +infinity if no hex path exists\n"
                     "auto path = map.FindPath(start, goal, cost,\n"
                     "    " + std::string(ConnectivityCode(s.hexConnectivity)) + ");\n"
                     "path.On(highlighted).Fill(true);";
@@ -244,9 +250,10 @@ namespace GridExplorer {
             op.onClick = [run](AppState &s, Point p, Input::Mouse::Button) { s.origin = p; run(s); };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Dijkstra movement range on hex tiles respecting Tile::MoveCost\n"
                     "auto reach = map.ReachableCells(origin, " + FormatFloat(s.apBudget) + "f,\n"
                     "    " + std::string(ConnectivityCode(s.hexConnectivity)) + ");\n"
-                    "reach.On(highlighted).Fill(true);";
+                    "reach.On(highlighted).Fill(true); // highlight all reachable hexes";
             };
             sc.operations.push_back(std::move(op));
         }

@@ -74,10 +74,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// Generate fills each cell from a callable taking (), (Point), or (int, int)\n"
                     "Grid<float> heatA(size), heatB(size);\n"
                     "heatA.Generate([&](Point p) { return ...; });\n"
                     "heatB.Generate([&](Point p) { return ...; });\n"
-                    "heatA += heatB * 0.8f; // element-wise arithmetic operators";
+                    "// Element-wise arithmetic works between grids, views, and scalars\n"
+                    "heatA += heatB * 0.8f;";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -126,10 +128,11 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
+                    "// Single-pass MinMax returns std::pair<min, max> (optional comparator supported)\n"
                     "auto [minVal, maxVal] = heatmap.MinMax();\n"
-                    "Point maxLoc = heatmap.MaxLocation();\n"
-                    "Point minLoc = heatmap.MinLocation();\n"
-                    "float peak   = heatmap.Max(); // same as heatmap(maxLoc)";
+                    "Point maxLoc = heatmap.MaxLocation(); // coordinates of global maximum\n"
+                    "Point minLoc = heatmap.MinLocation(); // coordinates of global minimum\n"
+                    "float peak   = heatmap.Max();         // value at maxLoc";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -167,7 +170,8 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &) {
                 return
-                    "map.Rotate90();       // also Rotate180(), Rotate270()\n"
+                    "// In-place geometric transforms (Rotate90/270 and Transpose swap W <-> H)\n"
+                    "map.Rotate90();       // clockwise; also Rotate180(), Rotate270()\n"
                     "map.FlipHorizontal(); // mirrors left <-> right\n"
                     "map.FlipVertical();   // mirrors top  <-> bottom\n"
                     "map.Transpose();      // swaps rows and columns";
@@ -222,9 +226,11 @@ namespace GridExplorer {
             op.getCode = [](const AppState &) {
                 const char *expr = boolMode == 0 ? "a & b" : (boolMode == 1 ? "a | b" : (boolMode == 2 ? "a ^ b" : "!a"));
                 return
+                    "// Grid<bool> stores 1 byte per cell (no proxy references) and supports ! & | ^\n"
                     "Grid<bool> result = " + std::string(expr) + ";\n"
+                    "// ForEachTrue skips false cells without allocating a GridSelection\n"
                     "result.ForEachTrue([&](int x, int y) {\n"
-                    "    // zero-allocation walk over true cells only\n"
+                    "    // draw overlay or apply effect at (x, y)\n"
                     "});";
             };
             sc.operations.push_back(std::move(op));

@@ -106,10 +106,12 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// A* pathfinding using Traits::IsWalkable and Traits::MoveCost(from, to)\n"
+                    "// totalCost is 0.0f if start == goal, or +infinity if unreachable\n"
                     "float totalCost = 0.0f;\n"
                     "auto path = map.FindPath(start, goal, totalCost,\n"
                     "    " + std::string(ConnectivityCode(s.connectivity)) + ", " +
-                    (s.allowCornerCutting ? "true" : "false") + ");\n"
+                    (s.allowCornerCutting ? "true" : "false") + "); // allowCornerCutting\n"
                     "path.On(highlighted).Fill(true);";
             };
             sc.operations.push_back(std::move(op));
@@ -139,7 +141,8 @@ namespace GridExplorer {
             op.onClick = [run](AppState &s, Point p, Input::Mouse::Button) { s.origin = p; run(s); };
             op.getCode = [](const AppState &s) {
                 return
-                    "// Single-pass Dijkstra movement range (respects Tile::MoveCost)\n"
+                    "// Single-pass Dijkstra movement range (respects negative/blocked MoveCost)\n"
+                    "// Args: origin, maxCost, connectivity, includeOrigin, allowCornerCutting\n"
                     "auto reach = map.ReachableCells(origin, " + FormatFloat(s.apBudget) + "f,\n"
                     "    " + std::string(ConnectivityCode(s.connectivity)) + ", " +
                     (s.includeOrigin ? "true" : "false") + ", " +
@@ -177,8 +180,9 @@ namespace GridExplorer {
             };
             op.getCode = [](const AppState &s) {
                 return
+                    "// Edit a tile directly and immediately re-compute the weighted path\n"
                     "map(p) = Tile::" + std::string(TileName(s.paintTile)) + ";\n"
-                    "float cost = 0.0f;\n"
+                    "float cost = 0.0f; // filled with total movement cost (+inf if blocked)\n"
                     "map.FindPath(start, goal, cost, " + std::string(ConnectivityCode(s.connectivity)) + ")\n"
                     "   .On(highlighted).Fill(true);";
             };
