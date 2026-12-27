@@ -10,6 +10,9 @@
 #include <Gorgon/UI/Window.h>
 #include <Gorgon/UI.h>
 #include <Gorgon/Containers/Grid.h>
+#include <Gorgon/Containers/Grid/JSON.h>
+#include <Gorgon/OS.h>
+#include <Gorgon/Filesystem.h>
 #include <Gorgon/Widgets/Button.h>
 #include <Gorgon/Widgets/RadioButtons.h>
 #include <Gorgon/Widgets/Panel.h>
@@ -18,6 +21,7 @@
 #include <Gorgon/Widgets/Label.h>
 #include <Gorgon/Input/Layer.h>
 
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -65,6 +69,9 @@ struct Tile {
             default: return -1.0f;
         }
     }
+
+    Gorgon::Encoding::JSON::Value ToJSON() const;
+    static Tile FromJSON(const Gorgon::Encoding::JSON::Value &val);
 };
 
 struct TileTraits : Gorgon::Containers::GridTraits<Tile, TileTraits> {
@@ -86,6 +93,14 @@ DefineEnumStringsCM(Tile, Type, {
     {Tile::Dirt, "Dirt"},
     {Tile::Water, "Water"},
 });
+
+inline Gorgon::Encoding::JSON::Value Tile::ToJSON() const {
+    return Gorgon::Encoding::ToValue(type);
+}
+
+inline Tile Tile::FromJSON(const Gorgon::Encoding::JSON::Value &val) {
+    return Tile(Gorgon::Encoding::FromValue<Type>(val));
+}
 
 enum class Operation {
     SetTile,
@@ -113,7 +128,21 @@ int Main(const std::vector<std::string> &args) {
     Point from = {16, 32};
     Point to = {32, 16};
     
+    const std::string dataDir = Gorgon::Filesystem::Join(
+        Gorgon::Filesystem::Join(Gorgon::OS::User::GetDataPath(), "Gorgon"),
+        "Testing"
+    );
+    const std::string mapPath = Gorgon::Filesystem::Join(dataDir, "ManualTestGrid.map.json");
+
     Grid<Tile, TileTraits> map(35, 25);
+    if(Gorgon::Filesystem::IsFile(mapPath)) {
+        try {
+            Gorgon::Containers::LoadJSON(map, mapPath);
+        }
+        catch(const std::exception &ex) {
+            std::cerr << "Failed to load map from " << mapPath << ": " << ex.what() << std::endl;
+        }
+    }
     Grid<bool> highlighted(map.GetSize());
 
 
@@ -299,7 +328,13 @@ int Main(const std::vector<std::string> &args) {
 
     window.Run();
 
-
+    try {
+        Gorgon::Filesystem::CreateDirectory(dataDir);
+        Gorgon::Containers::SaveJSON(map, mapPath, 2);
+    }
+    catch(const std::exception &ex) {
+        std::cerr << "Failed to save map to " << mapPath << ": " << ex.what() << std::endl;
+    }
 
     return 0;
 }

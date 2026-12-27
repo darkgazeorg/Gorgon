@@ -10,6 +10,7 @@ target_sources(Gorgon
 		Grid/Grid.h
 		Grid/Internal.h
 		Grid/Iterator.h
+		Grid/JSON.h
 		Grid/Operators.h
 		Grid/Selection.h
 		Grid/Traits.h

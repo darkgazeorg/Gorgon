@@ -4,11 +4,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Gorgon/Containers/Grid.h>
+#include <Gorgon/Containers/Grid/JSON.h>
 #include <Gorgon/Containers/Image.h>
 #include <Gorgon/CGI/Line.h>
 #include <Gorgon/Graphics/Bitmap.h>
+#include <Gorgon/Struct.h>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iterator>
 #include <string>
 #include <type_traits>
@@ -4698,5 +4701,256 @@ TEST_CASE("ForEachTrue walks truthy cells across Grid, views, and selections", "
         REQUIRE(visited[1].second == -2);
         REQUIRE(visited[2].first == Point{2, 1});
         REQUIRE(visited[2].second == 9);
+    }
+}
+
+namespace GridJSONTest {
+    enum class Terrain {
+        Empty,
+        Grass,
+        Wall,
+        Water,
+    };
+
+    DefineEnumStrings(Terrain,
+        {Terrain::Empty, "Empty"},
+        {Terrain::Grass, "Grass"},
+        {Terrain::Wall,  "Wall"},
+        {Terrain::Water, "Water"},
+    );
+
+    enum class PlainCode {
+        Zero = 0,
+        One = 1,
+        Two = 2,
+    };
+
+    struct ReflectedTile {
+        Terrain terrain = Terrain::Empty;
+        int hp = 0;
+        bool visited = false;
+
+        DefineStructMembers(ReflectedTile, terrain, hp, visited)
+
+        bool operator ==(const ReflectedTile &other) const {
+            return terrain == other.terrain && hp == other.hp && visited == other.visited;
+        }
+    };
+
+    struct CustomMemberTile {
+        int id = 0;
+        std::string label;
+
+        Gorgon::Encoding::JSON::Value ToJSON() const {
+            return Gorgon::Encoding::JSON::Value{
+                {"id", id},
+                {"label", label}
+            };
+        }
+
+        static CustomMemberTile FromJSON(const Gorgon::Encoding::JSON::Value &val) {
+            return CustomMemberTile{val["id"].Get<int>(), val["label"].Get<std::string>()};
+        }
+
+        bool operator ==(const CustomMemberTile &other) const {
+            return id == other.id && label == other.label;
+        }
+    };
+
+    struct TraitTile {
+        int value = 0;
+
+        bool operator ==(const TraitTile &other) const {
+            return value == other.value;
+        }
+    };
+
+    struct TraitTileTraits : GridTraits<TraitTile, TraitTileTraits> {
+        static Gorgon::Encoding::JSON::Value ToJSON(const TraitTile &t) {
+            return Gorgon::Encoding::JSON::Value(t.value * 10);
+        }
+
+        static TraitTile FromJSON(const Gorgon::Encoding::JSON::Value &val) {
+            return TraitTile{val.Get<int>() / 10};
+        }
+    };
+}
+
+TEST_CASE("Grid JSON serialization", "[Grid][JSON]") {
+    using Gorgon::Encoding::JSON;
+    using Gorgon::Encoding::Json;
+
+    SECTION("Primitives, bool, string, Point, and empty grid") {
+        Grid<int> ints = {
+            {1, 2, 3},
+            {4, 5, 6},
+        };
+        auto intsJson = ToJSON(ints);
+        REQUIRE(intsJson.IsObject());
+        REQUIRE(intsJson["Width"].Get<int>() == 3);
+        REQUIRE(intsJson["Height"].Get<int>() == 2);
+        REQUIRE(intsJson["Data"].IsArray());
+        REQUIRE(intsJson["Data"].GetCount() == 2);
+        REQUIRE(intsJson["Data"][0].GetCount() == 3);
+        REQUIRE(intsJson["Data"][1][2].Get<int>() == 6);
+
+        auto intsOut = GridFromJSON<int>(intsJson);
+        REQUIRE(intsOut == ints);
+
+        Grid<int> intsInPlace;
+        FromJSON(intsInPlace, intsJson);
+        REQUIRE(intsInPlace == ints);
+
+        // Encode/parse text roundtrip
+        std::string encoded = Json.Encode(intsJson);
+        auto parsed = Json.Parse(encoded);
+        REQUIRE(GridFromJSON<int>(parsed) == ints);
+
+        // Encoding::ToValue forwarding
+        auto viaToValue = Gorgon::Encoding::ToValue(ints);
+        REQUIRE(GridFromJSON<int>(viaToValue) == ints);
+        REQUIRE(GridFromJSON<int>(Gorgon::Encoding::ToValue(ints.GetView())) == ints);
+
+        // GridView Slice encoding
+        auto sliceJson = ToJSON(ints.Slice(1, 0, 2, 2));
+        REQUIRE(sliceJson["Width"].Get<int>() == 2);
+        REQUIRE(sliceJson["Height"].Get<int>() == 2);
+        auto sliceOut = GridFromJSON<int>(sliceJson);
+        REQUIRE(sliceOut == Grid<int>{{2, 3}, {5, 6}});
+
+        // Float grid
+        Grid<float> floats = {{1.5f, -2.25f}};
+        REQUIRE(GridFromJSON<float>(ToJSON(floats)) == floats);
+
+        // Bool grid
+        Grid<bool> bools = {
+            {true, false},
+            {false, true},
+        };
+        REQUIRE(GridFromJSON<bool>(ToJSON(bools)) == bools);
+
+        // String grid
+        Grid<std::string> strs = {{"a", "b"}, {"hello", ""}};
+        REQUIRE(GridFromJSON<std::string>(ToJSON(strs)) == strs);
+
+        // Geometry::Point grid
+        Grid<Point> pts = {{{1, 2}, {3, 4}}};
+        REQUIRE(GridFromJSON<Point>(ToJSON(pts)) == pts);
+
+        // Empty 0x0 grid
+        Grid<int> empty;
+        auto emptyJson = ToJSON(empty);
+        REQUIRE(emptyJson["Width"].Get<int>() == 0);
+        REQUIRE(emptyJson["Height"].Get<int>() == 0);
+        REQUIRE(emptyJson["Data"].GetCount() == 0);
+        auto emptyOut = GridFromJSON<int>(emptyJson);
+        REQUIRE(emptyOut.GetWidth() == 0);
+        REQUIRE(emptyOut.GetHeight() == 0);
+    }
+
+    SECTION("Lowercase keys accepted on decode") {
+        auto val = Json.Parse(R"({"width": 2, "height": 2, "data": [[10, 20], [30, 40]]})");
+        auto g = GridFromJSON<int>(val);
+        REQUIRE(g == Grid<int>{{10, 20}, {30, 40}});
+    }
+
+    SECTION("Upgraded and plain enums") {
+        Grid<GridJSONTest::Terrain> map = {
+            {GridJSONTest::Terrain::Empty, GridJSONTest::Terrain::Grass},
+            {GridJSONTest::Terrain::Wall,  GridJSONTest::Terrain::Water},
+        };
+        auto val = ToJSON(map);
+        REQUIRE(val["Data"][0][0].Get<std::string>() == "Empty");
+        REQUIRE(val["Data"][0][1].Get<std::string>() == "Grass");
+        REQUIRE(val["Data"][1][0].Get<std::string>() == "Wall");
+        REQUIRE(val["Data"][1][1].Get<std::string>() == "Water");
+        REQUIRE(GridFromJSON<GridJSONTest::Terrain>(val) == map);
+
+        Grid<GridJSONTest::PlainCode> codes = {{GridJSONTest::PlainCode::Zero, GridJSONTest::PlainCode::Two}};
+        auto codesVal = ToJSON(codes);
+        REQUIRE(codesVal["Data"][0][0].Get<int>() == 0);
+        REQUIRE(codesVal["Data"][0][1].Get<int>() == 2);
+        REQUIRE(GridFromJSON<GridJSONTest::PlainCode>(codesVal) == codes);
+    }
+
+    SECTION("Reflected struct with upgraded enum field") {
+        Grid<GridJSONTest::ReflectedTile> map = {
+            {{GridJSONTest::Terrain::Grass, 10, true}, {GridJSONTest::Terrain::Wall, 50, false}},
+        };
+        auto val = ToJSON(map);
+        REQUIRE(val["Data"][0][0]["terrain"].Get<std::string>() == "Grass");
+        REQUIRE(val["Data"][0][0]["hp"].Get<int>() == 10);
+        REQUIRE(val["Data"][0][0]["visited"].Get<bool>() == true);
+        REQUIRE(GridFromJSON<GridJSONTest::ReflectedTile>(val) == map);
+    }
+
+    SECTION("Member ToJSON/FromJSON and Traits ToJSON/FromJSON hooks") {
+        Grid<GridJSONTest::CustomMemberTile> members = {
+            {{1, "alpha"}, {2, "beta"}},
+        };
+        auto mVal = ToJSON(members);
+        REQUIRE(mVal["Data"][0][1]["label"].Get<std::string>() == "beta");
+        REQUIRE(GridFromJSON<GridJSONTest::CustomMemberTile>(mVal) == members);
+
+        Grid<GridJSONTest::TraitTile, GridJSONTest::TraitTileTraits> traitsGrid = {
+            {{3}, {7}},
+        };
+        auto tVal = ToJSON(traitsGrid);
+        REQUIRE(tVal["Data"][0][0].Get<int>() == 30);
+        REQUIRE(tVal["Data"][0][1].Get<int>() == 70);
+        auto tOut = GridFromJSON<GridJSONTest::TraitTile, GridJSONTest::TraitTileTraits>(tVal);
+        REQUIRE(tOut == traitsGrid);
+    }
+
+    SECTION("Custom converter lambda overloads") {
+        Grid<int> g = {{1, 2}, {3, 4}};
+        auto enc = ToJSON(g, [](int x, int y, const int &v) {
+            return JSON::Value(v + x * 10 + y * 100);
+        });
+        REQUIRE(enc["Data"][1][1].Get<int>() == 114);
+
+        auto dec = GridFromJSON<int>(enc, [](int x, int y, const JSON::Value &v) {
+            return v.Get<int>() - x * 10 - y * 100;
+        });
+        REQUIRE(dec == g);
+
+        Grid<int> inPlace;
+        FromJSON(inPlace, enc, [](Point p, const JSON::Value &v) {
+            return v.Get<int>() - p.X * 10 - p.Y * 100;
+        });
+        REQUIRE(inPlace == g);
+    }
+
+    SECTION("SaveJSON and LoadJSON file roundtrip") {
+        const auto tmpPath = (std::filesystem::temp_directory_path() / "gorgon_grid_json_test.json").string();
+        Grid<GridJSONTest::Terrain> map = {
+            {GridJSONTest::Terrain::Grass, GridJSONTest::Terrain::Wall},
+            {GridJSONTest::Terrain::Empty, GridJSONTest::Terrain::Water},
+        };
+        SaveJSON(map, tmpPath, 2);
+
+        auto loaded = LoadJSON<GridJSONTest::Terrain>(tmpPath);
+        REQUIRE(loaded == map);
+
+        Grid<GridJSONTest::Terrain> loadedInto;
+        LoadJSON(loadedInto, tmpPath);
+        REQUIRE(loadedInto == map);
+
+        std::filesystem::remove(tmpPath);
+    }
+
+    SECTION("Validation errors and strong exception guarantee") {
+        REQUIRE_THROWS_AS(GridFromJSON<int>(JSON::Value(42)), JSON::Error);
+        REQUIRE_THROWS_AS(GridFromJSON<int>(Json.Parse(R"({"Height": 1, "Data": [[1]]})")), JSON::Error);
+        REQUIRE_THROWS_AS(GridFromJSON<int>(Json.Parse(R"({"Width": 1, "Data": [[1]]})")), JSON::Error);
+        REQUIRE_THROWS_AS(GridFromJSON<int>(Json.Parse(R"({"Width": 1, "Height": 1})")), JSON::Error);
+        REQUIRE_THROWS_AS(GridFromJSON<int>(Json.Parse(R"({"Width": -1, "Height": 1, "Data": [[]]})")), JSON::Error);
+        REQUIRE_THROWS_AS(GridFromJSON<int>(Json.Parse(R"({"Width": 1, "Height": 2, "Data": [[1]]})")), JSON::Error);
+        REQUIRE_THROWS_AS(GridFromJSON<int>(Json.Parse(R"({"Width": 2, "Height": 1, "Data": [[1]]})")), JSON::Error);
+        REQUIRE_THROWS_AS(GridFromJSON<GridJSONTest::Terrain>(Json.Parse(R"({"Width": 1, "Height": 1, "Data": [["Bogus"]]})")), JSON::Error);
+
+        Grid<int> existing = {{7, 8}};
+        REQUIRE_THROWS_AS(FromJSON(existing, Json.Parse(R"({"Width": 2, "Height": 1, "Data": [[1, "bad"]]})")), JSON::Error);
+        REQUIRE(existing == Grid<int>{{7, 8}});
     }
 }
