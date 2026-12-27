@@ -1,8 +1,8 @@
 #pragma once
 
-#include "GridInternal.h"
-#include "GridIterator.h"
-#include "GridView.h"
+#include "Internal.h"
+#include "Iterator.h"
+#include "View.h"
 
 #include "../../Graphics.h"
 #include "../../Geometry/Size.h"
@@ -1512,5 +1512,5 @@ namespace Gorgon::Containers {
 
 }
 
-#include "GridAlgorithms.h"
-#include "GridOperators.h"
+#include "Algorithms.h"
+#include "Operators.h"

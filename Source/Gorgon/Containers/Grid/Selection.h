@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GridInternal.h"
+#include "Internal.h"
 
 #include "../../Utils/Assert.h"
 #include "../../Geometry/Size.h"
@@ -1967,4 +1967,4 @@ namespace Gorgon::Containers {
 
 }
 
-#include "GridView.h"
+#include "View.h"

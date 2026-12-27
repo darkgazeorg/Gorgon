@@ -1,9 +1,9 @@
 #pragma once
 
-#include "Grid/GridTraits.h"
+#include "Grid/Traits.h"
 #include "Grid/Grid.h"
-#include "Grid/GridView.h"
-#include "Grid/GridIterator.h"
-#include "Grid/GridSelection.h"
-#include "Grid/GridAlgorithms.h"
-#include "Grid/GridOperators.h"
+#include "Grid/View.h"
+#include "Grid/Iterator.h"
+#include "Grid/Selection.h"
+#include "Grid/Algorithms.h"
+#include "Grid/Operators.h"

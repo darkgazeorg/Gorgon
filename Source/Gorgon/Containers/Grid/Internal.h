@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GridTraits.h"
+#include "Traits.h"
 
 #include "../../Utils/Assert.h"
 #include "../../Geometry/Point.h"

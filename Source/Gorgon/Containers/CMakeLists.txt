@@ -6,14 +6,14 @@ target_sources(Gorgon
 		Collection.h
 		GarbageCollection.h
 		Grid.h
+		Grid/Algorithms.h
 		Grid/Grid.h
-		Grid/GridAlgorithms.h
-		Grid/GridInternal.h
-		Grid/GridIterator.h
-		Grid/GridOperators.h
-		Grid/GridSelection.h
-		Grid/GridTraits.h
-		Grid/GridView.h
+		Grid/Internal.h
+		Grid/Iterator.h
+		Grid/Operators.h
+		Grid/Selection.h
+		Grid/Traits.h
+		Grid/View.h
 		Hashmap.h
 		Image.h
 		Iterator.h

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "GridInternal.h"
-#include "GridIterator.h"
-#include "GridSelection.h"
+#include "Internal.h"
+#include "Iterator.h"
+#include "Selection.h"
 
 #include "../../Utils/Assert.h"
 #include "../../Geometry/Bounds.h"
