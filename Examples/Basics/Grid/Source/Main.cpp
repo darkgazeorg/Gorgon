@@ -151,35 +151,35 @@ int Main(const std::vector<std::string> &) {
         const int totalW = std::max(800, sz.Width);
         const int totalH = std::max(600, sz.Height);
 
-        const int pad        = 8;
-        const int gap        = 8;
+        const int gap        = window.GetSpacing();
+        const int bgap       = bottomPanel.GetSpacing();
         const int leftW      = 250;
         const int rightW     = 250;
         const int topH       = 62;
         const int bottomH    = 200;
-        const int rightAreaW = std::max(400, totalW - 2 * pad - leftW - gap);
+        const int rightAreaW = std::max(400, totalW - leftW - gap);
         const int midW       = std::max(200, rightAreaW - rightW - gap);
-        const int midH       = std::max(200, totalH - 2 * pad - topH - bottomH - 2 * gap);
+        const int midH       = std::max(200, totalH - topH - bottomH - 2 * gap);
 
-        leftPanel.Move(UI::Pixels(pad, pad));
-        leftPanel.Resize(UI::Pixels(leftW, std::max(200, totalH - 2 * pad)));
+        leftPanel.Move(UI::Pixels(0, 0));
+        leftPanel.Resize(UI::Pixels(leftW, totalH));
 
-        topPanel.Move(UI::Pixels(pad + leftW + gap, pad));
+        topPanel.Move(UI::Pixels(leftW + gap, 0));
         topPanel.Resize(UI::Pixels(rightAreaW, topH));
         hintLabel.Move(UI::Pixels(0, 0));
         hintLabel.SetWidth(UI::Pixels(rightAreaW - 24));
         statusLabel.Move(UI::Pixels(0, 26));
         statusLabel.SetWidth(UI::Pixels(rightAreaW - 24));
 
-        canvas.Move(UI::Pixels(pad + leftW + gap, pad + topH + gap));
+        canvas.Move(UI::Pixels(leftW + gap, topH + gap));
         canvas.Resize(UI::Pixels(midW, midH));
         canvas.Refresh();
         mouseLayer.Resize(canvas.GetLayer().GetSize());
 
-        rightPanel.Move(UI::Pixels(pad + leftW + gap + midW + gap, pad + topH + gap));
+        rightPanel.Move(UI::Pixels(leftW + gap + midW + gap, topH + gap));
         rightPanel.Resize(UI::Pixels(rightW, midH));
 
-        bottomPanel.Move(UI::Pixels(pad + leftW + gap, pad + topH + gap + midH + gap));
+        bottomPanel.Move(UI::Pixels(leftW + gap, topH + gap + midH + gap));
         bottomPanel.Resize(UI::Pixels(rightAreaW, bottomH));
 
         const int innerBottomW = std::max(400, rightAreaW - 24);
@@ -188,12 +188,12 @@ int Main(const std::vector<std::string> &) {
         const int defsW        = 148;
         const int feedbackW    = 72;
         const int quitX        = innerBottomW - quitW;
-        const int copyX        = quitX - 8 - copyW;
-        const int defsX        = copyX - 8 - defsW;
-        const int feedbackX    = defsX - 8 - feedbackW;
+        const int copyX        = quitX - bgap - copyW;
+        const int defsX        = copyX - bgap - defsW;
+        const int feedbackX    = defsX - bgap - feedbackW;
 
         codeTitle.Move(UI::Pixels(0, 0));
-        codeTitle.SetWidth(UI::Pixels(std::max(200, feedbackX - 8)));
+        codeTitle.SetWidth(UI::Pixels(std::max(200, feedbackX - bgap)));
         copyFeedback.Move(UI::Pixels(feedbackX, 0));
         copyFeedback.SetWidth(UI::Pixels(feedbackW));
         showDefsChk.Move(UI::Pixels(defsX, 0));
