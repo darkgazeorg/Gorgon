@@ -3,6 +3,7 @@
 #include"../Graphics/Layer.h"
 #include"Camera.h"
 #include"../Graphics/Shaders.h"
+#include<utility>
 namespace Gorgon::Gaming{
 
     /// Graphics layer that is drawn through a camera.
@@ -32,6 +33,8 @@ namespace Gorgon::Gaming{
         /// Swaps the contents of two layers.
         void Swap(Layer &other) {
             Graphics::Layer::Swap(other);
+            std::swap(camera, other.camera);
+            std::swap(TileSize, other.TileSize);
         }
         using TextureTarget::Draw;
 

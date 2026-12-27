@@ -76,7 +76,7 @@ namespace Gorgon::Gaming::ECS{
                 return static_cast<Pool<T>*>(componentPools[id].get());
             } 
 
-            /// Copies the component to the entity, ignored if it already has one.
+            /// Copies the component to the entity, throws if it already has one.
             template<class T>
             void AddComponent(const Entity& e,const T& component){
                 if(!entityAllocator.isValid(e)){
@@ -92,8 +92,8 @@ namespace Gorgon::Gaming::ECS{
                 if(!pool) return;
                 pool->Add(e,component);
             }
-            /// Moves the component to the entity, ignored if it already has one.
-            template<class T>
+            /// Moves the component to the entity, throws if it already has one.
+            template<class T, class = std::enable_if_t<!std::is_lvalue_reference_v<T>>>
             void AddComponent(const Entity& e,T&& component){
                 if(!entityAllocator.isValid(e)){
                     std::cerr<<"\nInvalid Entity : "<<e.id;

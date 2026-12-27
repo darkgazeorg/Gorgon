@@ -5,6 +5,7 @@
 #include<iterator>
 #include<string>
 #include<stdexcept>
+#include<type_traits>
 
 namespace Gorgon::Gaming{
 
@@ -66,14 +67,14 @@ namespace Gorgon::Gaming{
         bool HasComponent(){
             return GetComponent<T>()!=nullptr;
         }
-        /// Adds a copy of the component, ignored if the object already has one.
+        /// Adds a copy of the component, throws if the object already has one.
         template<class T>
         void AddComponent(const T& component){
             if(!scene->GetWorld().Has(e)) return;
             scene->GetWorld().AddComponent<T>(e,component);
         }
-        /// Adds the component by moving, ignored if the object already has one.
-        template<class T>
+        /// Adds the component by moving, throws if the object already has one.
+        template<class T, class = std::enable_if_t<!std::is_lvalue_reference_v<T>>>
         void AddComponent(T&& component){
             if(!scene->GetWorld().Has(e)) return;
             scene->GetWorld().AddComponent<T>(e,std::forward<T>(component));

@@ -19,9 +19,12 @@ struct AnimationPlayer: public ComponentBase{
     /// Controls the timing of the animation. Kept on the heap so its address is stable.
     std::unique_ptr<Gorgon::Animation::Controller> controller;
     
+    /// Clears the drawable of the owner if it is controlled by this player.
     void detach() {
         if(!controller) return;               
-        if(auto *sr = owner().GetComponent<RectangleDrawer>())
+        auto *sr = owner().GetComponent<RectangleDrawer>();
+        if(!sr || !sr->Drawable() || !sr->Drawable()->HasController()) return;
+        if(&sr->Drawable()->GetController() == controller.get())
             sr->ClearDrawable();
     }
     public:
@@ -38,6 +41,9 @@ struct AnimationPlayer: public ComponentBase{
         AnimationPlayer(AnimationPlayer &&) = default;
         AnimationPlayer &operator=(AnimationPlayer &&other) {
             if(this != &other) {
+                //drawable should not be left with a destroyed controller
+                detach();
+                ComponentBase::operator=(std::move(other));
                 controller  = std::move(other.controller);
             }
             return *this;
@@ -45,10 +51,11 @@ struct AnimationPlayer: public ComponentBase{
         AnimationPlayer(const AnimationPlayer &) = delete;
         AnimationPlayer &operator=(const AnimationPlayer &) = delete;
         ~AnimationPlayer() { detach(); }
-        /// Changes the clip 
+        /// Changes the clip. Throws and keeps the current clip if there is no animation with the given tag.
         void SetClip(const std::string& animationTag, bool loop = true) {
             auto sRenderer=owner().GetComponent<RectangleDrawer>();
-            if(!sRenderer || !controller) throw std::runtime_error("Invalid Clip Tag!");
+            if(!sRenderer || !controller) throw std::runtime_error("Animation player does not have a RectangleDrawer!");
+            if(!owner().GetScene()->assetManager.Get(animationTag)) throw std::runtime_error("Invalid Clip Tag: "+animationTag);
             controller->Reset();
             sRenderer->SetDrawable(animationTag,*controller);
             controller->SetLength(unsigned(std::max(0, sRenderer->Drawable()->GetDuration())));

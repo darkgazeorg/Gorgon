@@ -27,12 +27,13 @@ namespace Gorgon::Gaming{
             }
 
         public:
-            /// Loads a bitmap from a file.
-            void LoadBitmap(const std::string &tag, const std::string &filename) {
+            /// Loads a bitmap from a file. Returns false and does not change the assets if the file cannot be loaded.
+            bool LoadBitmap(const std::string &tag, const std::string &filename) {
                 auto b = std::make_unique<Gorgon::Graphics::Bitmap>();
-                b->Import(filename);
+                if(!b->Import(filename)) return false;
                 b->Prepare();
                 images[tag] = std::move(b);
+                return true;
             }
 
             /// Creates a bitmap from a tile of a loaded atlas.

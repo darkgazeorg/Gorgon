@@ -1,6 +1,7 @@
 #pragma once
 #include"BasePool.h"
 #include<vector>
+#include<stdexcept>
 
 
 
@@ -19,7 +20,7 @@ namespace Gorgon::Gaming::ECS{
             std::vector<uint32_t> sparse; 
 
 
-            /// Adds a copy of the component, ignored if the entity already has one.
+            /// Adds a copy of the component, throws if the entity already has one.
             void Add(const Entity& e,const T& data){
                 if(Has(e)) throw std::runtime_error("Entity already has added component!");
                 dense.push_back(data);
@@ -29,7 +30,7 @@ namespace Gorgon::Gaming::ECS{
                 }
                 sparse[ownerIds.back()]=dense.size()-1;
             }
-            /// Adds the component by moving, ignored if the entity already has one.
+            /// Adds the component by moving, throws if the entity already has one.
             void Add(const Entity& e,T&& data){
                 if(Has(e)) throw std::runtime_error("Entity already has added component!");
                 dense.push_back(std::forward<T>(data));

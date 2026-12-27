@@ -132,6 +132,9 @@ namespace Gorgon::Gaming{
 
     Object Scene::CreateAnimatedObject(const Geometry::Pointf &position, const Geometry::Sizef &scale,
                                     const std::string &animationTag, bool loop) {
+        //checked first, otherwise SetClip would throw after the entity is created
+        if(!assetManager.Get(animationTag)) throw std::runtime_error("Invalid Clip Tag: "+animationTag);
+
         Object obj(this);
         Component::Transform t(obj);
         t.position = position;
