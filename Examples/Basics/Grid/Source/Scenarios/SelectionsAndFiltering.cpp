@@ -1,6 +1,7 @@
 #include "Scenario.h"
 
 #include <Gorgon/Widgets/Button.h>
+#include <Gorgon/Widgets/Checkbox.h>
 #include <Gorgon/Widgets/Dropdown.h>
 #include <Gorgon/Widgets/Label.h>
 #include <Gorgon/Widgets/Numberbox.h>
@@ -340,6 +341,111 @@ namespace GridExplorer {
                     "}, MatchMode::Any);\n"
                     "// Convert selected rows into cell coordinates and highlight them\n"
                     "rows.ToGridSelection().On(highlighted).Fill(true);";
+            };
+            sc.operations.push_back(std::move(op));
+        }
+
+        // 6) NeighborMask (Autotiling)
+        {
+            auto formatMask = [](uint8_t mask, Connectivity conn) {
+                const int bits = (conn == Connectivity::Four) ? 4 : 8;
+                std::string bin = "0b";
+                for(int i = bits - 1; i >= 0; --i) {
+                    bin.push_back((mask & (1u << i)) ? '1' : '0');
+                }
+                static const char *names4[4] = {"N", "E", "S", "W"};
+                static const char *names8[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+                const char *const *names = (bits == 4) ? names4 : names8;
+                std::string active;
+                for(int i = 0; i < bits; ++i) {
+                    if(mask & (1u << i)) {
+                        if(!active.empty()) active += " ";
+                        active += names[i];
+                    }
+                }
+                if(active.empty()) active = "none";
+                return std::to_string(mask) + " (" + bin + ") [" + active + "]";
+            };
+
+            Operation op;
+            op.name = "NeighborMask (Autotile)";
+            op.hint = "Click to toggle Wall/Empty; hover any cell to inspect its clockwise bitmask.";
+            op.onActivate = [](AppState &s) {
+                s.ResetOverlays();
+                s.showAutoTile = true;
+                s.showOrigin = false;
+                s.showTarget = false;
+                s.infoText = "Autotile active (" + std::string(ConnectivityCode(s.connectivity)) +
+                             "). Click to toggle walls, hover to inspect mask.";
+            };
+            op.onHover = [formatMask](AppState &s, Point p) {
+                uint8_t mask = s.map.NeighborMask(p, s.connectivity, s.outOfBoundsMatches);
+                s.infoText = "NeighborMask(" + std::to_string(p.X) + "," + std::to_string(p.Y) +
+                             ") = " + formatMask(mask, s.connectivity);
+            };
+            op.onClick = [formatMask](AppState &s, Point p, Input::Mouse::Button) {
+                if(!s.map.IsInside(p)) return;
+                s.map(p) = (s.map(p).type == Tile::Wall) ? Tile::Empty : Tile::Wall;
+                uint8_t mask = s.map.NeighborMask(p, s.connectivity, s.outOfBoundsMatches);
+                s.infoText = "NeighborMask(" + std::to_string(p.X) + "," + std::to_string(p.Y) +
+                             ") = " + formatMask(mask, s.connectivity);
+            };
+            op.buildControls = [](DynamicPanelHost &h, AppState &s, std::function<void()> refresh) {
+                auto &oob = h.Make<Widgets::Checkbox>("Out-of-Bounds Matches");
+                oob = s.outOfBoundsMatches;
+                oob.ChangedEvent.Register([&s, &oob, refresh]() {
+                    s.outOfBoundsMatches = bool(oob);
+                    refresh();
+                });
+                h.panel.AddUnder(oob);
+
+                auto &tog = h.Make<Widgets::Button>("Toggle 4-Way / 8-Way");
+                tog.SetWidth(100_perc);
+                tog.ClickEvent.Register([&s, refresh]() {
+                    s.connectivity = (s.connectivity == Connectivity::Four)
+                        ? Connectivity::Eight
+                        : Connectivity::Four;
+                    s.infoText = "Switched to " + std::string(ConnectivityCode(s.connectivity));
+                    refresh();
+                });
+                h.panel.AddUnder(tog);
+
+                auto &maze = h.Make<Widgets::Button>("Build Sample Walls");
+                maze.SetWidth(100_perc);
+                maze.ClickEvent.Register([&s, refresh]() {
+                    s.map.Recreate(24, 16, Tile::Empty);
+                    for(int x = 0; x < s.map.GetWidth(); ++x) {
+                        s.map(x, 0) = Tile::Wall;
+                        s.map(x, s.map.GetHeight() - 1) = Tile::Wall;
+                    }
+                    for(int y = 0; y < s.map.GetHeight(); ++y) {
+                        s.map(0, y) = Tile::Wall;
+                        s.map(s.map.GetWidth() - 1, y) = Tile::Wall;
+                    }
+                    for(int x = 4; x <= 11; ++x) s.map(x, 4) = Tile::Wall;
+                    for(int y = 4; y <= 11; ++y) s.map(8, y) = Tile::Wall;
+                    for(int y = 6; y <= 10; ++y)
+                        for(int x = 14; x <= 18; ++x)
+                            s.map(x, y) = Tile::Wall;
+                    s.map(16, 8) = Tile::Empty;
+                    s.map(12, 10) = Tile::Wall;
+                    s.infoText = "Built sample walls — try toggling 4-way / 8-way and OOB match.";
+                    refresh();
+                });
+                h.panel.AddUnder(maze);
+            };
+            op.getCode = [](const AppState &s) {
+                const char *bits = (s.connectivity == Connectivity::Four)
+                    ? "0..15 (N,E,S,W)"
+                    : "0..255 (N,NE,E,SE,S,SW,W,NW)";
+                return
+                    "// LBP-style clockwise bitmask for autotiling corners/edges: " + std::string(bits) + "\n"
+                    "// Default matches neighbors equal to map(p); optional custom predicate supported\n"
+                    "uint8_t mask = map.NeighborMask(p, " + std::string(ConnectivityCode(s.connectivity)) + ", " +
+                    (s.outOfBoundsMatches ? "true" : "false") + ");\n"
+                    "// Compute the entire tile mask map in one call:\n"
+                    "Grid<uint8_t> masks = map.NeighborMasks(" + std::string(ConnectivityCode(s.connectivity)) + ", " +
+                    (s.outOfBoundsMatches ? "true" : "false") + ");";
             };
             sc.operations.push_back(std::move(op));
         }

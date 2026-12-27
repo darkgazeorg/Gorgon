@@ -195,7 +195,44 @@ namespace GridExplorer {
                 float t = (state.heatmap(x, y) - minH) / (maxH - minH);
                 col = HeatColor(t);
             }
-            layer.Draw(ox + x * cs, oy + y * cs, cs - 1, cs - 1, col);
+            if(state.showAutoTile && tile.type == Tile::Wall) {
+                // Draw light base tile, then connected autotile wall core + arms from NeighborMask
+                layer.Draw(ox + x * cs, oy + y * cs, cs - 1, cs - 1, TileColor(Tile::Empty));
+                const uint8_t mask = state.map.NeighborMask(x, y, state.connectivity, state.outOfBoundsMatches);
+                const int cx = ox + x * cs;
+                const int cy = oy + y * cs;
+                const int cellW = cs - 1;
+                const int third = std::max(3, cellW / 3);
+                const int midX = cx + (cellW - third) / 2;
+                const int midY = cy + (cellW - third) / 2;
+                const Graphics::RGBA wallCol{68, 78, 92, 255};
+                const Graphics::RGBA hiCol{116, 132, 152, 255};
+                // Core hub
+                layer.Draw(midX, midY, third, third, wallCol);
+                if(state.connectivity == Connectivity::Four) {
+                    using namespace Containers::NeighborBit::Four;
+                    if(mask & North) layer.Draw(midX, cy, third, midY - cy + third, wallCol);
+                    if(mask & East)  layer.Draw(midX, midY, cx + cellW - midX, third, wallCol);
+                    if(mask & South) layer.Draw(midX, midY, third, cy + cellW - midY, wallCol);
+                    if(mask & West)  layer.Draw(cx, midY, midX - cx + third, third, wallCol);
+                }
+                else {
+                    using namespace Containers::NeighborBit::Eight;
+                    if(mask & N) layer.Draw(midX, cy, third, midY - cy + third, wallCol);
+                    if(mask & E) layer.Draw(midX, midY, cx + cellW - midX, third, wallCol);
+                    if(mask & S) layer.Draw(midX, midY, third, cy + cellW - midY, wallCol);
+                    if(mask & W) layer.Draw(cx, midY, midX - cx + third, third, wallCol);
+                    // Diagonal corner connectors for 8-way bitmask
+                    if(mask & NE) layer.Draw(cx + cellW - third, cy, third, third, hiCol);
+                    if(mask & SE) layer.Draw(cx + cellW - third, cy + cellW - third, third, third, hiCol);
+                    if(mask & SW) layer.Draw(cx, cy + cellW - third, third, third, hiCol);
+                    if(mask & NW) layer.Draw(cx, cy, third, third, hiCol);
+                }
+                layer.Draw(midX + 1, midY + 1, std::max(1, third - 2), std::max(1, third - 2), hiCol);
+            }
+            else {
+                layer.Draw(ox + x * cs, oy + y * cs, cs - 1, cs - 1, col);
+            }
         });
 
         if(state.secondary.GetSize() == state.map.GetSize()) {
@@ -275,7 +312,38 @@ namespace GridExplorer {
             auto [cx, cy] = cellCenter(x, y);
             int dx = int(std::round(cx - bw * 0.5f));
             int dy = int(std::round(cy - bh * 0.5f));
-            hexFill.Draw(layer, dx, dy, TileColor(tile.type));
+            if(state.showAutoTile && tile.type == Tile::Wall) {
+                hexFill.Draw(layer, dx, dy, TileColor(Tile::Empty));
+                const uint8_t mask = state.map.NeighborMask(x, y, state.hexConnectivity, state.outOfBoundsMatches);
+                const float r = lay.hexRadius * 0.85f;
+                const int hub = std::max(6, int(lay.hexRadius * 0.45f));
+                const Graphics::RGBA wallCol{68, 78, 92, 255};
+                const Graphics::RGBA hiCol{116, 132, 152, 255};
+                // 6 clockwise angles matching NeighborBit::HexPointy / HexFlat
+                const float startDeg = state.isFlatHex ? -90.0f : -60.0f;
+                for(int i = 0; i < 6; ++i) {
+                    if(!(mask & (1u << i))) continue;
+                    const float ang = (startDeg + i * 60.0f) * 3.14159265f / 180.0f;
+                    const float ux = std::cos(ang);
+                    const float uy = std::sin(ang);
+                    const float hw = std::max(1.5f, lay.hexRadius * 0.14f);
+                    const float nx = -uy * hw;
+                    const float ny =  ux * hw;
+                    const float ex = cx + ux * r;
+                    const float ey = cy + uy * r;
+                    layer.Draw(
+                        Geometry::Pointf(cx + nx, cy + ny),
+                        Geometry::Pointf(ex + nx, ey + ny),
+                        Geometry::Pointf(ex - nx, ey - ny),
+                        Geometry::Pointf(cx - nx, cy - ny),
+                        wallCol
+                    );
+                }
+                layer.Draw(int(std::round(cx - hub * 0.5f)), int(std::round(cy - hub * 0.5f)), hub, hub, hiCol);
+            }
+            else {
+                hexFill.Draw(layer, dx, dy, TileColor(tile.type));
+            }
         });
 
         if(state.secondary.GetSize() == state.map.GetSize()) {

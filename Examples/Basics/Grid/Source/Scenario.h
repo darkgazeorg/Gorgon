@@ -47,6 +47,8 @@ namespace GridExplorer {
         FloatGrid heatmap{24, 16, 0.0f};
         bool      showHeatmap = false;
         bool      showSliceBox = false;
+        bool      showAutoTile = false;
+        bool      outOfBoundsMatches = false;
         Point     slicePos = {4, 3};
         Size      sliceSize = {10, 7};
 
@@ -84,6 +86,7 @@ namespace GridExplorer {
             secondary.Recreate(map.GetSize(), false);
             showHeatmap = false;
             showSliceBox = false;
+            showAutoTile = false;
             codeOverride.clear();
         }
     };

@@ -258,6 +258,61 @@ namespace GridExplorer {
             sc.operations.push_back(std::move(op));
         }
 
+        // 6) Hex NeighborMask (6-bit Autotile)
+        {
+            auto formatHexMask = [](uint8_t mask, bool flat) {
+                std::string bin = "0b";
+                for(int i = 5; i >= 0; --i) {
+                    bin.push_back((mask & (1u << i)) ? '1' : '0');
+                }
+                static const char *pointyNames[6] = {"NE", "E", "SE", "SW", "W", "NW"};
+                static const char *flatNames[6]   = {"N", "NE", "SE", "S", "SW", "NW"};
+                const char *const *names = flat ? flatNames : pointyNames;
+                std::string active;
+                for(int i = 0; i < 6; ++i) {
+                    if(mask & (1u << i)) {
+                        if(!active.empty()) active += " ";
+                        active += names[i];
+                    }
+                }
+                if(active.empty()) active = "none";
+                return std::to_string(mask) + " (" + bin + ") [" + active + "]";
+            };
+
+            Operation op;
+            op.name = "Hex NeighborMask";
+            op.hint = "Click to toggle Wall hexes; hover to inspect the 6-bit (0..63) clockwise mask.";
+            op.onActivate = [](AppState &s) {
+                s.isHexMode = true;
+                s.ResetOverlays();
+                s.showAutoTile = true;
+                s.showOrigin = false;
+                s.showTarget = false;
+                s.infoText = "Hex autotiling active (" + std::string(ConnectivityCode(s.hexConnectivity)) + ").";
+            };
+            op.onHover = [formatHexMask](AppState &s, Point p) {
+                uint8_t mask = s.map.NeighborMask(p, s.hexConnectivity, s.outOfBoundsMatches);
+                s.infoText = "Hex NeighborMask(" + std::to_string(p.X) + "," + std::to_string(p.Y) +
+                             ") = " + formatHexMask(mask, s.isFlatHex);
+            };
+            op.onClick = [formatHexMask](AppState &s, Point p, Input::Mouse::Button) {
+                if(!s.map.IsInside(p)) return;
+                s.map(p) = (s.map(p).type == Tile::Wall) ? Tile::Dirt : Tile::Wall;
+                uint8_t mask = s.map.NeighborMask(p, s.hexConnectivity, s.outOfBoundsMatches);
+                s.infoText = "Hex NeighborMask(" + std::to_string(p.X) + "," + std::to_string(p.Y) +
+                             ") = " + formatHexMask(mask, s.isFlatHex);
+            };
+            op.getCode = [](const AppState &s) {
+                return
+                    "// 6-bit clockwise hex neighbor mask (0..63) for autotiling walls/coasts\n"
+                    "// Bit order matches NeighborBit::HexPointy or NeighborBit::HexFlat\n"
+                    "uint8_t mask = map.NeighborMask(p, " + std::string(ConnectivityCode(s.hexConnectivity)) + ", " +
+                    (s.outOfBoundsMatches ? "true" : "false") + ");\n"
+                    "Grid<uint8_t> masks = map.NeighborMasks(" + std::string(ConnectivityCode(s.hexConnectivity)) + ");";
+            };
+            sc.operations.push_back(std::move(op));
+        }
+
         return sc;
     }
 
