@@ -33,12 +33,12 @@ namespace GridExplorer {
 
             std::vector<Connectivity> conns = {Connectivity::Four, Connectivity::Eight};
             auto &cdd = h.Make<Widgets::DropdownList<Connectivity>>(conns.begin(), conns.end());
+            h.panel.AddUnder(cdd);
             cdd.SetWidth(100_perc);
             cdd = s.connectivity;
             cdd.ChangedEvent.Register([&s, &cdd, refresh]() {
                 if(cdd.List.HasSelectedItem()) { s.connectivity = cdd.Get(); refresh(); }
             });
-            h.panel.AddUnder(cdd);
 
             auto &al = h.Make<Widgets::Label>("AP Budget:");
             al.SetWidth(100_perc);
@@ -69,12 +69,12 @@ namespace GridExplorer {
 
             std::vector<Tile::Type> tiles = {Tile::Wall, Tile::Dirt, Tile::Grass, Tile::Water};
             auto &tdd = h.Make<Widgets::DropdownList<Tile::Type>>(tiles.begin(), tiles.end());
+            h.panel.AddUnder(tdd);
             tdd.SetWidth(100_perc);
             tdd = s.paintTile;
             tdd.ChangedEvent.Register([&s, &tdd, refresh]() {
                 if(tdd.List.HasSelectedItem()) { s.paintTile = tdd.Get(); refresh(); }
             });
-            h.panel.AddUnder(tdd);
         };
 
         // 1) FindPath (Weighted)

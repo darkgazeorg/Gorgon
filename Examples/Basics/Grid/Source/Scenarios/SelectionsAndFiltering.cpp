@@ -62,6 +62,7 @@ namespace GridExplorer {
 
             std::vector<Connectivity> opts = {Connectivity::Four, Connectivity::Eight};
             auto &dd = h.Make<Widgets::DropdownList<Connectivity>>(opts.begin(), opts.end());
+            h.panel.AddUnder(dd);
             dd.SetWidth(100_perc);
             dd = s.connectivity;
             dd.ChangedEvent.Register([&s, &dd, refresh]() {
@@ -70,7 +71,6 @@ namespace GridExplorer {
                     refresh();
                 }
             });
-            h.panel.AddUnder(dd);
         };
 
         // 1) Filter & KeepEmpty

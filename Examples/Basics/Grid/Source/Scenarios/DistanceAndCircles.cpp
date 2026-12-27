@@ -58,6 +58,7 @@ namespace GridExplorer {
                 DistanceMetric::Walking
             };
             auto &mdd = h.Make<Widgets::DropdownList<DistanceMetric>>(metrics.begin(), metrics.end());
+            h.panel.AddUnder(mdd);
             mdd.SetWidth(100_perc);
             mdd = s.metric;
             mdd.ChangedEvent.Register([&s, &mdd, refresh]() {
@@ -66,7 +67,6 @@ namespace GridExplorer {
                     refresh();
                 }
             });
-            h.panel.AddUnder(mdd);
 
             auto &inc = h.Make<Widgets::Checkbox>("Include Origin");
             inc = s.includeOrigin;

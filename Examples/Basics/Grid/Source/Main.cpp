@@ -127,7 +127,8 @@ int Main(const std::vector<std::string> &) {
     leftPanel.AddUnder(opsTitle);
 
     Widgets::Panel opsPanel(Widgets::Registry::Panel_Blank);
-    opsPanel.EnableScroll(false, false);
+    opsPanel.EnableScroll(true, false);
+    opsPanel.SetHeight(UI::Pixels(210));
     leftPanel.AddUnder(opsPanel);
 
     Widgets::Checkbox settingsBtn("Scenario Settings", Widgets::Registry::Checkbox_Button);
@@ -151,39 +152,50 @@ int Main(const std::vector<std::string> &) {
 
         const int leftW   = 250;
         const int rightW  = 250;
-        const int topH    = 58;
+        const int topH    = 62;
         const int bottomH = 200;
         const int midW    = std::max(200, totalW - leftW - rightW);
         const int midH    = std::max(200, totalH - topH - bottomH);
 
-        leftPanel.Move(0, 0);
+        leftPanel.Move(UI::Pixels(0, 0));
         leftPanel.Resize(UI::Pixels(leftW, totalH));
 
-        topPanel.Move(leftW, 0);
+        topPanel.Move(UI::Pixels(leftW, 0));
         topPanel.Resize(UI::Pixels(midW + rightW, topH));
+        hintLabel.Move(UI::Pixels(0, 0));
         hintLabel.SetWidth(UI::Pixels(midW + rightW - 24));
+        statusLabel.Move(UI::Pixels(0, 26));
         statusLabel.SetWidth(UI::Pixels(midW + rightW - 24));
 
-        canvas.Move(leftW, topH);
+        canvas.Move(UI::Pixels(leftW, topH));
         canvas.Resize(UI::Pixels(midW, midH));
 
-        rightPanel.Move(leftW + midW, topH);
+        rightPanel.Move(UI::Pixels(leftW + midW, topH));
         rightPanel.Resize(UI::Pixels(rightW, midH));
 
-        bottomPanel.Move(leftW, topH + midH);
+        bottomPanel.Move(UI::Pixels(leftW, topH + midH));
         bottomPanel.Resize(UI::Pixels(midW + rightW, bottomH));
 
-        codeTitle.SetWidth(UI::Pixels(180));
+        int tx = 0;
+        codeTitle.Move(UI::Pixels(tx, 0));
+        codeTitle.SetWidth(UI::Pixels(260));
+        tx += 268;
+        showDefsChk.Move(UI::Pixels(tx, 0));
         showDefsChk.SetWidth(UI::Pixels(150));
+        tx += 158;
+        copyBtn.Move(UI::Pixels(tx, 0));
         copyBtn.SetWidth(UI::Pixels(110));
-        copyFeedback.SetWidth(UI::Pixels(140));
+        tx += 118;
+        copyFeedback.Move(UI::Pixels(tx, 0));
+        copyFeedback.SetWidth(UI::Pixels(120));
+        quitBtn.Move(UI::Pixels(std::max(tx + 128, midW + rightW - 104), 0));
         quitBtn.SetWidth(UI::Pixels(80));
-        codeArea.Resize(UI::Pixels(midW + rightW - 24, bottomH - 54));
+        codeArea.Move(UI::Pixels(0, 36));
+        codeArea.Resize(UI::Pixels(std::max(200, midW + rightW - 24), std::max(80, bottomH - 48)));
 
         // Size opsPanel inside leftPanel
         int innerLeftW = std::max(180, leftW - 24);
         opsPanel.SetWidth(UI::Pixels(innerLeftW));
-        opsPanel.SetHeight(UI::Pixels(std::max(120, int(scenarios[activeScenarioIdx].operations.size()) * 36 + 8)));
 
         renderer.Render(gridLayer, state, canvas.GetCurrentSize());
     };
@@ -237,7 +249,8 @@ int Main(const std::vector<std::string> &) {
             hdr.SetWidth(100_perc);
             rightHost.panel.Add(hdr);
             sc.buildSettings(rightHost, state, [&]() {
-                if(op.onActivate) op.onActivate(state);
+                auto &curOp = scenarios[activeScenarioIdx].operations[activeOpIdx];
+                if(curOp.onActivate) curOp.onActivate(state);
                 refreshView();
             });
         }
@@ -259,7 +272,8 @@ int Main(const std::vector<std::string> &) {
                 sh.SetWidth(100_perc);
                 rightHost.panel.AddUnder(sh);
                 sc.buildSettings(rightHost, state, [&]() {
-                    if(op.onActivate) op.onActivate(state);
+                    auto &curOp = scenarios[activeScenarioIdx].operations[activeOpIdx];
+                    if(curOp.onActivate) curOp.onActivate(state);
                     refreshView();
                 });
             }

@@ -27,6 +27,7 @@ namespace GridExplorer {
 
             std::vector<Connectivity> conns = {Connectivity::Four, Connectivity::Eight};
             auto &cdd = h.Make<Widgets::DropdownList<Connectivity>>(conns.begin(), conns.end());
+            h.panel.AddUnder(cdd);
             cdd.SetWidth(100_perc);
             cdd = s.connectivity;
             cdd.ChangedEvent.Register([&s, &cdd, refresh]() {
@@ -35,7 +36,6 @@ namespace GridExplorer {
                     refresh();
                 }
             });
-            h.panel.AddUnder(cdd);
 
             auto &tl = h.Make<Widgets::Label>("Fill Tile:");
             tl.SetWidth(100_perc);
@@ -43,6 +43,7 @@ namespace GridExplorer {
 
             std::vector<Tile::Type> tiles = {Tile::Grass, Tile::Dirt, Tile::Water, Tile::Wall, Tile::Empty};
             auto &tdd = h.Make<Widgets::DropdownList<Tile::Type>>(tiles.begin(), tiles.end());
+            h.panel.AddUnder(tdd);
             tdd.SetWidth(100_perc);
             tdd = s.paintTile;
             tdd.ChangedEvent.Register([&s, &tdd, refresh]() {
@@ -51,7 +52,6 @@ namespace GridExplorer {
                     refresh();
                 }
             });
-            h.panel.AddUnder(tdd);
         };
 
         // 1) FloodFind

@@ -76,12 +76,12 @@ namespace GridExplorer {
 
             std::vector<RayCastMode> rmodes = {RayCastMode::Minimal, RayCastMode::Dense};
             auto &rmdd = h.Make<Widgets::DropdownList<RayCastMode>>(rmodes.begin(), rmodes.end());
+            h.panel.AddUnder(rmdd);
             rmdd.SetWidth(100_perc);
             rmdd = s.rayCastMode;
             rmdd.ChangedEvent.Register([&s, &rmdd, refresh]() {
                 if(rmdd.List.HasSelectedItem()) { s.rayCastMode = rmdd.Get(); refresh(); }
             });
-            h.panel.AddUnder(rmdd);
 
             auto &pml = h.Make<Widgets::Label>("Ray Path Mode:");
             pml.SetWidth(100_perc);
@@ -95,12 +95,12 @@ namespace GridExplorer {
                 RayPathMode::None
             };
             auto &pmdd = h.Make<Widgets::DropdownList<RayPathMode>>(pmodes.begin(), pmodes.end());
+            h.panel.AddUnder(pmdd);
             pmdd.SetWidth(100_perc);
             pmdd = s.rayPathMode;
             pmdd.ChangedEvent.Register([&s, &pmdd, refresh]() {
                 if(pmdd.List.HasSelectedItem()) { s.rayPathMode = pmdd.Get(); refresh(); }
             });
-            h.panel.AddUnder(pmdd);
         };
 
         // 1) VisibleCells 360

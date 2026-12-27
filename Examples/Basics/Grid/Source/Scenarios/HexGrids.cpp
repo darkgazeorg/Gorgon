@@ -56,6 +56,7 @@ namespace GridExplorer {
                 Connectivity::HexFlatEven
             };
             auto &odd = h.Make<Widgets::DropdownList<Connectivity>>(hconns.begin(), hconns.end());
+            h.panel.AddUnder(odd);
             odd.SetWidth(100_perc);
             odd = s.hexConnectivity;
             odd.ChangedEvent.Register([&s, &odd, refresh]() {
@@ -66,7 +67,6 @@ namespace GridExplorer {
                     refresh();
                 }
             });
-            h.panel.AddUnder(odd);
 
             auto &rl = h.Make<Widgets::Label>("Radius:");
             rl.SetWidth(100_perc);
