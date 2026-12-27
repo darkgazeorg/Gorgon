@@ -21,7 +21,7 @@ namespace Gorgon :: Gaming{
         Scene(Gorgon::SceneManager &parent, Gorgon::SceneID id = Gorgon::NoSceneID, bool mouseinput = true);
         
         /// Returns the world that contains the entities.
-        Gorgon::ECS::World& GetWorld(){return world;}
+        ECS::World& GetWorld(){return world;}
         
         /// Game scenes always receive keyboard input.
         virtual bool RequiresKeyInput() const override;
@@ -36,12 +36,11 @@ namespace Gorgon :: Gaming{
         /// Keyboard shortcut and action key manager scoped to this scene
         Input::Shortcuts Shortcuts;
         
-        /// Returns the keyboard state.
-        InputManager& GetInputManager(){return inputManager;}
-        /// Returns the assets of the scene.
-        AssetManager& GetAssetManager(){return assetManager;}
-        
-        
+        /// Keyboard state, updated by keyevent.
+        InputManager inputManager;
+        /// Assets of the scene.
+        AssetManager assetManager;
+    
     protected:
         /// Called only for the first time this scene is activated.
         /// Allocate your resources here.
@@ -91,14 +90,13 @@ namespace Gorgon :: Gaming{
         /// Covers the entire window, widgets in it are displayed above the game
         UI::LayerAdapter ui;
         
-        /// Keyboard state, updated by keyevent.
-        InputManager inputManager;
-        /// Assets of the scene.
-        AssetManager assetManager;
         /// Layers that the components are drawn on, each can use camera ,.
         /// order inside of the Component::Transform specifies the layer order
+
+        /// Array based layer system will be removed after drawing with z value is added !!!  
         std::array<Gorgon::Gaming::Layer,16> gameLayers;
+
         /// Entities, components and scripts of the scene.
-        Gorgon::ECS::World world;
+        ECS::World world;
     };
 }

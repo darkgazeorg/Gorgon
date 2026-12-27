@@ -1,6 +1,6 @@
 #pragma once
 #include"../Object.h"
-namespace Gorgon::Component{
+namespace Gorgon::Gaming::Component{
     class ComponentBase{
         public:
             ComponentBase(Gorgon::Gaming::Object obj): owner_(obj){}

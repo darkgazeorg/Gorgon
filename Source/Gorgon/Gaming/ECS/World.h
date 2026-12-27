@@ -9,7 +9,7 @@
 #include<type_traits>
 
 
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     /// @brief this is for managing pool types with indices
     inline size_t __counter__=0;

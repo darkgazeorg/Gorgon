@@ -13,7 +13,7 @@ namespace Gorgon::Gaming{
     {
         private:
         /// Entity that this object refers to.
-        Gorgon::ECS::Entity e;
+        ECS::Entity e;
         /// Scene that contains the entity.
         Gorgon::Gaming::Scene* scene;
         /// User defined tag, stored only in this handle.
@@ -22,7 +22,7 @@ namespace Gorgon::Gaming{
         bool isActive=true;
         public:
         
-        Gorgon::Gaming::Scene* GetScene(){return scene;}
+        Scene* GetScene(){return scene;}
 
         /// Destroys the entity at the end of the frame.
         void Destroy(){scene->GetWorld().RemoveEntity(e);}
@@ -34,7 +34,7 @@ namespace Gorgon::Gaming{
         std::string GetTag() const{return tag;}
         
         /// Wraps an existing entity. Throws if the scene or the entity is invalid.
-        Object(Gorgon::Gaming::Scene* scene,Gorgon::ECS::Entity e):e(e),scene(scene){
+        Object(Scene* scene, ECS::Entity e):e(e),scene(scene){
             if(!scene) throw std::runtime_error("Invalid scene reference to object!");
             if(!scene->GetWorld().Has(e)) throw std::runtime_error("Invalid entity to object!");
         }

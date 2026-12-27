@@ -4,7 +4,7 @@
 
 
 
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     /// @brief Pool for Data Components
     /// @tparam T is a custom data holder class 

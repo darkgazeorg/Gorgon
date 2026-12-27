@@ -48,18 +48,18 @@ namespace Gorgon::Gaming{
     }
     
     void Scene::render(){
-        using Gorgon::Component::Transform;
-        using Gorgon::Component::Camera2D;
-        using Gorgon::Component::SpriteRenderer;
-        using Gorgon::Component::AnimationPlayer;
+        using Component::Transform;
+        using Component::Camera2D;
+        using Component::RectangleDrawer;
+        using Component::AnimationPlayer;
         using Gorgon::Geometry::Rectanglef;
         using Gorgon::Geometry::Pointf;
-        using Gorgon::ECS::ScriptStage;
+        using ECS::ScriptStage;
 
        for(auto &layer : gameLayers) layer.Clear();
 
 
-        world.Each<Transform, SpriteRenderer>([&](Transform &t, SpriteRenderer &sr) {
+        world.Each<Transform, RectangleDrawer>([&](Transform &t, RectangleDrawer &sr) {
             if(size_t(t.order) >= gameLayers.size()) return;
             auto *layer = (&gameLayers[t.order]);
             auto *d = sr.Drawable();
@@ -83,11 +83,11 @@ namespace Gorgon::Gaming{
     }
     void Scene::doframe(unsigned int delta) {
 
-        using Gorgon::Component::Camera2D;
-        using Gorgon::Component::Transform;
+        using Component::Camera2D;
+        using Component::Transform;
         using Gorgon::Geometry::Rectanglef;
         using Gorgon::Geometry::Pointf;
-        using Gorgon::ECS::ScriptStage;
+        using ECS::ScriptStage;
 
         world.RunScriptStage(ScriptStage::FRAME,delta);
         world.Step(delta);   
@@ -125,8 +125,8 @@ namespace Gorgon::Gaming{
         t.position = position;
         t.scale = scale;
         obj.AddComponent<Component::Transform>(std::move(t));
-        obj.AddComponent<Component::SpriteRenderer>(Component::SpriteRenderer(obj));
-        obj.GetComponent<Component::SpriteRenderer>()->SetDrawable(bitmapTag);
+        obj.AddComponent<Component::RectangleDrawer>(Component::RectangleDrawer(obj));
+        obj.GetComponent<Component::RectangleDrawer>()->SetDrawable(bitmapTag);
         return obj;
     }
 
@@ -138,7 +138,7 @@ namespace Gorgon::Gaming{
         t.scale = scale;
         t.order = 0;
         obj.AddComponent<Component::Transform>(std::move(t));
-        obj.AddComponent<Component::SpriteRenderer>(Component::SpriteRenderer(obj));
+        obj.AddComponent<Component::RectangleDrawer>(Component::RectangleDrawer(obj));
         obj.AddComponent<Component::AnimationPlayer>(Component::AnimationPlayer(obj));
         obj.GetComponent<Component::AnimationPlayer>()->SetClip(animationTag,loop);
         return obj;

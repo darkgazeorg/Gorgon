@@ -1,23 +1,22 @@
 #pragma once
 #include"../../Graphics/Bitmap.h"
 #include"ComponentBase.h"
-namespace Gorgon::Component{
+namespace Gorgon::Gaming::Component{
 
-    struct SpriteRenderer : public ComponentBase {
+    struct RectangleDrawer : public ComponentBase {
         using ComponentBase::ComponentBase;
         
         
-        // kopyalama yasak: iki nesne aynı animasyonu silmesin
-        SpriteRenderer(const SpriteRenderer &) = delete;
-        SpriteRenderer &operator=(const SpriteRenderer &) = delete;
+        RectangleDrawer(const RectangleDrawer &) = delete;
+        RectangleDrawer &operator=(const RectangleDrawer &) = delete;
         
-        SpriteRenderer(SpriteRenderer &&o) noexcept
+        RectangleDrawer(RectangleDrawer &&o) noexcept
         : ComponentBase(std::move(o)),
         drawable(o.drawable), size(o.size), tint(o.tint),
         flip(o.flip), isVisible(o.isVisible) {
             o.drawable = nullptr;
         }
-        SpriteRenderer &operator=(SpriteRenderer &&o) noexcept {
+        RectangleDrawer &operator=(RectangleDrawer &&o) noexcept {
             if(this != &o) {
                 release();
                 ComponentBase::operator=(std::move(o));
@@ -27,7 +26,7 @@ namespace Gorgon::Component{
             }
             return *this;
         }
-        ~SpriteRenderer(){release();}
+        ~RectangleDrawer(){release();}
         void SetFlip(bool flip){this->flip=flip;}
         bool Flip() const{return flip;}
         bool Visible() const {return isVisible;}
@@ -41,14 +40,14 @@ namespace Gorgon::Component{
         
         void SetDrawable(const std::string &spriteTag) {
             release();
-            if(auto *sprite = owner().GetScene()->GetAssetManager().Get(spriteTag)) {
+            if(auto *sprite = owner().GetScene()->assetManager.Get(spriteTag)) {
                 drawable = &sprite->CreateAnimation(true);
                 size = sprite->GetSize();
             }
         }
         void SetDrawable(const std::string &spriteTag, Gorgon::Animation::ControllerBase &ctrl) {
             release();
-            if(auto *p = owner().GetScene()->GetAssetManager().Get(spriteTag)) {
+            if(auto *p = owner().GetScene()->assetManager.Get(spriteTag)) {
                 drawable = &p->CreateAnimation(ctrl);   
                 size = p->GetSize();
             }

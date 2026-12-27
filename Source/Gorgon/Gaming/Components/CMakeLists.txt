@@ -7,5 +7,5 @@ target_sources(Gorgon
         Camera2D.h
         Transform.h
         ComponentBase.h
-        SpriteRenderer.h
+        RectangleDrawer.h
 )

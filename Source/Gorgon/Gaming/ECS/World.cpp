@@ -1,5 +1,5 @@
 #include"World.h"
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     void World::FlushEntities(){
         for (size_t i=0; i<toDestroy.size();i++)

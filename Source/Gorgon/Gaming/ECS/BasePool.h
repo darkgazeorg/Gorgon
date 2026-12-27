@@ -1,7 +1,7 @@
 #pragma once
 #include"Entity.h"
 #include<iostream>
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     /// Type independent interface of the component pools.
     class BasePool{

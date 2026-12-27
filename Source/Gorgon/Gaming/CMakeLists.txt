@@ -11,6 +11,8 @@ target_sources(Gorgon
         InputManager.hpp
         Layer.h
         Object.h
+        Components.h
+        ECS.h
 )
 
 target_sources(Gorgon

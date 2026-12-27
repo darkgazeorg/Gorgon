@@ -10,7 +10,7 @@ namespace Gorgon::Gaming{
     class Scene;
 }
 
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     template<class Derived>
     class Script;

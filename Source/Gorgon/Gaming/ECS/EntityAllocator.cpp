@@ -1,5 +1,5 @@
 #include"EntityAllocator.h"
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     Entity EntityAllocator::Create(){
         //reuse the last freed id

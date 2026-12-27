@@ -1,6 +1,6 @@
 #pragma once
 #include"../Object.h"
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     /// @brief CRTP base for scripts. There are no virtual functions: ScriptPool<Derived> calls the
     /// hooks directly on Derived. To implement a hook, declare a public function with the same name

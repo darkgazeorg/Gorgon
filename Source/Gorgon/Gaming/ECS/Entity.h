@@ -1,7 +1,7 @@
 #pragma once
 #include<cstdint>
 
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     /// Lightweight handle that identifies an entity.
     /// - same <entity_id-generation_id> combination cannot be used again ,

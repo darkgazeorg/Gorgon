@@ -1,8 +1,15 @@
 #pragma once
 
+#include<algorithm>
 #include<unordered_map>
 #include<cstdint>
 #include<memory>
+#include<string>
+#include<utility>
+#include<vector>
+#include<Gorgon/Filesystem.h>
+#include<Gorgon/Filesystem/Iterator.h>
+#include<Gorgon/String.h>
 #include<Gorgon/Graphics/TextureAnimation.h>
 #include<Gorgon/Graphics/Bitmap.h>
 
@@ -74,6 +81,53 @@ namespace Gorgon::Gaming{
 
                 anim->Prepare();
                 images[animTag] = std::move(anim);
+            }
+
+            /// Creates an animation from the numbered image files in a folder. Files should be named as animation name + id + extension
+            bool LoadAnimationFromFolder(const std::string &animTag, const std::string &folder,
+                            const std::string &name, uint32_t milliseconds,
+                            const std::string &extension = "png") {
+                namespace fs = Gorgon::Filesystem;
+
+                if(!fs::IsDirectory(folder)) return false;
+
+                const auto ext = Gorgon::String::ToLower(extension);
+                std::vector<std::pair<unsigned long long, std::string>> files; // frame number, path
+
+                for(fs::Iterator it(folder); it.IsValid(); it.Next()) {
+                    const std::string file = *it;
+
+                    if(fs::GetExtension(file) != ext || file.compare(0, name.length(), name) != 0)
+                        continue;
+
+                    const auto dot = file.find_last_of('.');
+                    if(dot == file.npos || dot <= name.length()) continue;
+
+                    const auto number = file.substr(name.length(), dot - name.length());
+                    if(number.length() > 18 || number.find_first_not_of("0123456789") != number.npos)
+                        continue;
+
+                    const auto path = fs::Join(folder, file);
+                    if(fs::IsFile(path))
+                        files.emplace_back(std::stoull(number), path);
+                }
+
+                if(files.empty()) return false;
+
+                std::sort(files.begin(), files.end());
+
+                auto anim = std::make_unique<Gorgon::Graphics::BitmapAnimationProvider>();
+
+                for(const auto &file : files) {
+                    Gorgon::Graphics::Bitmap frame;
+                    if(!frame.Import(file.second)) return false;
+
+                    frame.Prepare();
+                    anim->Add(std::move(frame), milliseconds);
+                }
+
+                images[animTag] = std::move(anim);
+                return true;
             }
 
             /// Returns the asset with the given tag, or nullptr.

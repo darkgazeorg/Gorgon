@@ -1,5 +1,5 @@
 #include"ScriptPool.h"
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     // Scripts can add new script types while running, which may reallocate pools. Therefore,
     // loops use indices and no reference to an entry is kept during a call. Pools that are added

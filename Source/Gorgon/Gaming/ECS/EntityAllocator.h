@@ -4,7 +4,7 @@
 #include<cstdint>
 #include"Entity.h"
 
-namespace Gorgon::ECS{
+namespace Gorgon::Gaming::ECS{
 
     /// Creates entities and recycles the ids of the removed ones.
     class EntityAllocator

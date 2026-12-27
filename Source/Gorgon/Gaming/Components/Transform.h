@@ -1,7 +1,7 @@
 #pragma once
 #include<Gorgon/Geometry.h>
 #include"ComponentBase.h"
-namespace Gorgon::Component{
+namespace Gorgon::Gaming::Component{
 
     /// Position and size of an entity in the world.
     struct Transform: public ComponentBase{

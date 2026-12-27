@@ -2,7 +2,7 @@
 
 #include<Gorgon/Geometry.h> 
 #include"ComponentBase.h"
-namespace Gorgon::Component{
+namespace Gorgon::Gaming::Component{
     /// Makes the scene camera follow the center of the Transform of the entity.
     struct Camera2D: public ComponentBase{
         using ComponentBase::ComponentBase;
