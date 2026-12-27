@@ -2,6 +2,7 @@
 
 #include "TwoStateControl.h"
 #include "../Containers/Hashmap.h"
+#include "../UI/Widget.h"
 
 namespace Gorgon :: UI {
     
@@ -91,6 +92,8 @@ namespace Gorgon :: UI {
         /// in the, it will be selected, if not, nothing will be selected.
         RadioControl &operator =(const T_ value) {
             Set(value);
+
+            return *this;
         }
         
         /// Returns the current value
@@ -140,6 +143,9 @@ namespace Gorgon :: UI {
             elements.Add(value, control);
 			reverse.insert({&control, value});
 			control.StateChangingEvent.Register(*this, &RadioControl::changing);
+            if(value == current) {
+                control.SetState(true, true);
+            }
         }        
         
         /// Changes the value of the given element

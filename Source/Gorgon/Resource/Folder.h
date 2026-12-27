@@ -42,7 +42,16 @@ namespace Gorgon :: Resource {
 		
 		/// Adds a the given resource to this folder
 		void Add(Base *resource) { 
-			children.Add(resource); }
+			children.Add(resource); 
+		}
+
+		/// Creates a new resource of the given type and adds it to this folder
+		template<class T_, class ...Args_>
+		T_ &CreateNew(Args_ &&...args) {
+			auto child = new T_(std::forward<Args_>(args)...);
+			children.Add(*child);
+			return *child;
+		}
 		
 		/// Inserts a the given resource to this folder before the given index
 		void Insert(Base &resource, long before) {

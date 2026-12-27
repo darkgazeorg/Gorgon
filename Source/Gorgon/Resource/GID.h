@@ -230,6 +230,11 @@ namespace Gorgon {
 			constexpr Type Blob_Props			{0x04020101};
 			constexpr Type Blob_Data			{0x04020801};
 			constexpr Type Blob_Cmp_Data		{0x04020802};
+
+			constexpr Type Grid					{0x04030000};
+			constexpr Type Grid_Props			{0x04030101};
+			constexpr Type Grid_Data			{0x04030801};
+			constexpr Type Grid_Cmp_Data		{0x04030802};
             /// @}
 
 			/// @name Basic Widget resources
@@ -363,6 +368,10 @@ namespace Gorgon {
 					case 0x04020101: return "Blob Props";
 					case 0x04020801: return "Blob Data";
 					case 0x04020802: return "Blob Cmp Data";
+					case 0x04030000: return "Grid";
+					case 0x04030101: return "Grid Props";
+					case 0x04030801: return "Grid Data";
+					case 0x04030802: return "Grid Cmp Data";
 					case 0x05110000: return "Line";
 					case 0x05110101: return "Line Props";
 					case 0x05110102: return "Line Props II";

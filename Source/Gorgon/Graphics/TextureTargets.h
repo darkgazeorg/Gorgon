@@ -6,6 +6,7 @@
 #include "../Geometry/Point.h"
 #include "../Geometry/Size.h"
 #include "../Geometry/Rectangle.h"
+#include "TextureSource.h"
 
 namespace Gorgon :: Graphics {
 
