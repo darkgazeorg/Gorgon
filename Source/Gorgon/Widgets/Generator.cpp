@@ -384,6 +384,9 @@ namespace Gorgon :: Widgets {
         
         infoprinter = printer;
         infoprinter.SetDefaultFont(Graphics::NamedFont::Info);
+
+        codeprinter = printer;
+        codeprinter.SetDefaultFont(Graphics::NamedFont::FixedWidth);
     }
     
     void SimpleGenerator::InitDimensions(float density, float bordersize, CornerStyle corners) {
@@ -2834,7 +2837,7 @@ namespace Gorgon :: Widgets {
         return temp;
     }
 
-    UI::Template SimpleGenerator::Textarea() {
+    UI::Template SimpleGenerator::makeTextarea(Graphics::AdvancedPrinter &textprinter) {
         UnitSize defsize = Units(6, 3);
 
         UI::Template temp = maketemplate();
@@ -2891,7 +2894,7 @@ namespace Gorgon :: Widgets {
         //Text
         auto setuptext = [&](Graphics::RGBA color, UI::ComponentCondition condition) {
             auto &txt = temp.AddTextholder(6, condition);
-            txt.SetRenderer(printer);
+            txt.SetRenderer(textprinter);
             txt.SetAnchor(UI::Anchor::TopRight, UI::Anchor::TopLeft, UI::Anchor::TopLeft);
             txt.SetDataEffect(UI::ComponentTemplate::Text);
             txt.SetSizing(UI::ComponentTemplate::Automatic);
@@ -2967,6 +2970,14 @@ namespace Gorgon :: Widgets {
 
 
         return temp;
+    }
+
+    UI::Template SimpleGenerator::Textarea() {
+        return makeTextarea(printer);
+    }
+
+    UI::Template SimpleGenerator::CodeTextarea() {
+        return makeTextarea(codeprinter);
     }
     
 }

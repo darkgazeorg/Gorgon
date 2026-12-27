@@ -1,4 +1,4 @@
-# Gorgon Library 4.3
+# Gorgon Library 4.4
 
 Gorgon is a cross-platform framework for games and visual applications. It provides a powerful, flexible, and easy to use set of tools for creating games, GUI, computer graphics and image processing applications. Gorgon abstracts OS, graphics, audio, and input handling natively on Windows and Linux. It has a built-in programming language called GScript which has a similar syntax to Basic/Fortran.
 
@@ -16,6 +16,7 @@ Gorgon is a cross-platform framework for games and visual applications. It provi
 * **Audio & Sound** (Multi-channel sound playback, 3D spatial audio environment, streaming audio controllers, built-in Synthesizer with Gorgon Music Macro [GMM] language & tool, PulseAudio and WASAPI backends, format loaders for WAV, OGG Vorbis, FLAC)
 * **Scripting Engine (GScript)** (Embedded language compiler & virtual machine, AST & intermediate bytecode generation, runtime scopes, reflection & C++ binding)
 * **Containers & Math** (Geometry primitives [Points, Sizes, Rectangles, Bounds], Collection, Hashmap, basic_Image, math utilities)
+* **2D Grid System** (Templated `Grid<T>` & 1-byte `Grid<bool>`, zero-copy `GridView` slices/rows/columns/transposed views, `GridSelection`/`RowSelection`/`ColumnSelection` with set operations & cross-grid rebinding, `GridTraits`, 4/8-way square & 6-way hexagonal connectivity, autotiling `NeighborMask`, flood fill, distance circles, 360°/cone FoV `VisibleCells`, Minimal/Dense `RayCast`, weighted A* `FindPath`, Dijkstra `ReachableCells`, sliding/gravity shifts, element-wise & bool operators, `Image`/`Bitmap` interop, opt-in JSON & auto-narrowing LZMA binary `Resource::Grid`)
 * **Filesystem & I/O** (Cross-platform file & directory abstraction, memory streams, URI parsing, JSON serialization with automatic resource loading)
 * **Network** (HTTP client with CURL backend)
 * **Resource Management** (Packaged binary resource files, embedded fonts & FreeType text rendering, image assets, sound blobs, GID typing)

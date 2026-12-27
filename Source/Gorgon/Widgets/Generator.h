@@ -102,6 +102,8 @@ namespace Gorgon :: Widgets {
         
         
         virtual UI::Template Textarea() = 0;
+
+        virtual UI::Template CodeTextarea() = 0;
         
     protected:
         
@@ -177,6 +179,8 @@ namespace Gorgon :: Widgets {
                 return *new UI::Template(TabPanel());
             case Textarea_Regular:
                 return *new UI::Template(Textarea());
+            case Textarea_Code:
+                return *new UI::Template(CodeTextarea());
             default:
                 return *new UI::Template();
             }
@@ -647,6 +651,8 @@ namespace Gorgon :: Widgets {
 
 
         virtual UI::Template Textarea() override;
+
+        virtual UI::Template CodeTextarea() override;
         
 
         virtual int GetSpacing() const override {
@@ -695,6 +701,7 @@ namespace Gorgon :: Widgets {
         Graphics::BitmapRectangleProvider *makecheckeredbg();
         Graphics::RectangleProvider *makefocusborder();
         UI::Template makepanel(SimpleGenerator::AssetID::BorderSide edge, bool scrollers, bool spacing = true, bool nobg = false);
+        UI::Template makeTextarea(Graphics::AdvancedPrinter &textprinter);
         //rotation 0 is up
         Graphics::Bitmap *arrow(Graphics::RGBA color, Geometry::Size size, float rotation);
         Graphics::Bitmap *cross(Graphics::RGBA color, Geometry::Size size);
@@ -789,6 +796,7 @@ namespace Gorgon :: Widgets {
         
         Graphics::AdvancedPrinter printer;
         Graphics::AdvancedPrinter infoprinter;
+        Graphics::AdvancedPrinter codeprinter;
         
         Containers::Collection<Graphics::Drawable> drawables;
         Containers::Collection<Graphics::AnimationProvider> providers;

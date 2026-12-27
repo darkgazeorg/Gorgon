@@ -757,6 +757,17 @@ DefineEnumStringsCM(JSON, Type,
 
 // --- Reflection helpers: converting member types to/from JSON ---
 /// @cond
+namespace internal {
+    using ::gorgon__enum_tr_loc;
+
+    template<class T_, bool = std::is_enum<T_>::value>
+    struct IsUpgradedEnum : std::false_type {};
+
+    template<class T_>
+    struct IsUpgradedEnum<T_, true> : std::integral_constant<bool,
+        decltype(gorgon__enum_tr_loc(std::declval<const T_ &>()))::isupgradedenum
+    > {};
+}
 
 template<class T_>
 typename std::enable_if<std::is_integral<T_>::value && !std::is_same<T_, bool>::value, JSON::Value>::type
@@ -769,6 +780,14 @@ ToValue(const T_ &v) { return JSON::Value((double)v); }
 inline JSON::Value ToValue(bool v) { return JSON::Value(v); }
 inline JSON::Value ToValue(const std::string &v) { return JSON::Value(v); }
 inline JSON::Value ToValue(const char *v) { return JSON::Value(std::string(v)); }
+
+template<class T_>
+typename std::enable_if<std::is_enum<T_>::value && internal::IsUpgradedEnum<T_>::value, JSON::Value>::type
+ToValue(const T_ &v) { return JSON::Value(Gorgon::String::From(v)); }
+
+template<class T_>
+typename std::enable_if<std::is_enum<T_>::value && !internal::IsUpgradedEnum<T_>::value, JSON::Value>::type
+ToValue(const T_ &v) { return JSON::Value(static_cast<int>(v)); }
 
 template<class T_>
 typename std::enable_if<std::is_integral<T_>::value && !std::is_same<T_, bool>::value, T_>::type
@@ -786,11 +805,27 @@ template<class T_>
 typename std::enable_if<std::is_same<T_, std::string>::value, T_>::type
 FromValue(const JSON::Value &v) { return v.Get<std::string>(); }
 
-/// Fallback FromValue for types not covered by the arithmetic/string overloads
+template<class T_>
+typename std::enable_if<std::is_enum<T_>::value && internal::IsUpgradedEnum<T_>::value, T_>::type
+FromValue(const JSON::Value &v) {
+    try {
+        return Gorgon::String::Parse<T_>(v.Get<std::string>());
+    }
+    catch(const Gorgon::String::ParseError &ex) {
+        throw JSON::Error(JSON::ErrorCode::TypeMismatch, ex.what());
+    }
+}
+
+template<class T_>
+typename std::enable_if<std::is_enum<T_>::value && !internal::IsUpgradedEnum<T_>::value, T_>::type
+FromValue(const JSON::Value &v) { return static_cast<T_>(v.Get<int>()); }
+
+/// Fallback FromValue for types not covered by the arithmetic/string/enum overloads
 /// (e.g. Geometry types). Delegates to Get<T_>() which must have a specialization.
 template<class T_>
 typename std::enable_if<
     !std::is_arithmetic<T_>::value &&
+    !std::is_enum<T_>::value &&
     !std::is_same<T_, std::string>::value,
     T_
 >::type

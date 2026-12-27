@@ -20,6 +20,13 @@ namespace Gorgon :: Utils {
 		explicit AssertationException(const std::string &what) : std::runtime_error(what) { }
 	};
 
+	/// Controls whether ASSERT failures resolve and print a stack trace.
+	/// Disable in unit tests to avoid slow symbol/addr2line resolution.
+	inline bool AssertBacktrace = true;
+
+	/// Controls whether ASSERT failures print diagnostic messages to std::cout.
+	inline bool AssertOutput = true;
+
 	/// @cond INTERNAL
 	class CrashHandler {
 		template<class T_>
@@ -58,33 +65,40 @@ namespace Gorgon :: Utils {
 		
 		
 		~CrashHandler() noexcept(false) {
-			auto console = Utils::StdConsole();
-			console.SetColor(console.Red);
-			console.SetBold();
-			
-			std::cout<<"Assertation failed: ";
-			console.SetColor(console.Default);
-			std::cout<<message<<std::endl;
-			console.Reset();
-			
-			if(show_original) {
-				std::cout<<"  "<<original;
+			if(AssertOutput) {
+				auto console = Utils::StdConsole();
 				console.SetColor(console.Red);
-				std::cout<<" evaluates to false"<<std::endl;
+				console.SetBold();
+				
+				std::cout<<"Assertation failed: ";
+				console.SetColor(console.Default);
+				std::cout<<message<<std::endl;
 				console.Reset();
-			}
-			
-			if(show_expanded) {
-				console.SetColor(console.Green);
-				std::cout<<"  "<<expanded;
-				console.SetColor(console.Red);
-				std::cout<<"  ==>  FALSE"<<std::endl;
-				console.Reset();
-			}
+				
+				if(show_original) {
+					std::cout<<"  "<<original;
+					console.SetColor(console.Red);
+					std::cout<<" evaluates to false"<<std::endl;
+					console.Reset();
+				}
+				
+				if(show_expanded) {
+					console.SetColor(console.Green);
+					std::cout<<"  "<<expanded;
+					console.SetColor(console.Red);
+					std::cout<<"  ==>  FALSE"<<std::endl;
+					console.Reset();
+				}
 
-			Backtrace();
-			
-			console.Reset();
+				if(AssertBacktrace) {
+					Backtrace();
+				}
+				
+				console.Reset();
+			}
+			else if(AssertBacktrace) {
+				Backtrace();
+			}
 			if(!dumponly) {
 #ifdef TEST
 #pragma GCC diagnostic push

@@ -221,7 +221,7 @@ namespace UI {
         /// this function will return false. Additionally, if the currently
         /// focused widget blocks focus transfer, this function will
         /// return false.
-        bool FocusPrevious(const Widget& widget) { return FocusNext(GetFocusOrder(widget)); }
+        bool FocusPrevious(const Widget& widget) { return FocusPrevious(GetFocusOrder(widget)); }
 
         /// Focuses the previous widget that accepts focus. If no widget 
         /// other than the currently focused widget accept focus then 
@@ -625,6 +625,7 @@ namespace UI {
     private:
         bool isenabled              = true;
         bool tabswitch              = true;
+        bool destroying             = false;
         Widget *def             = nullptr;
         Widget *cancel          = nullptr;
         Widget *focused         = nullptr;

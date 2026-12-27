@@ -97,10 +97,14 @@ namespace Gorgon :: UI {
         if(pos == widgets.end())
             return;
 
-        if(focusindex == pos - widgets.begin())
-            FocusNext();
+        int ind = (int)(pos - widgets.begin());
 
-        if(focusindex > pos - widgets.begin())
+        if(focusindex == ind) {
+            if(!FocusNext())
+                ForceRemoveFocus();
+        }
+
+        if(focusindex > ind)
             focusindex--;
 
         widget.removefrom(getlayer());
@@ -122,6 +126,12 @@ namespace Gorgon :: UI {
     
     void WidgetContainer::deleted(Widget *widget) {
         auto pos = widgets.Find(*widget);
+
+        if(destroying) {
+            if(pos != widgets.end())
+                widgets.Remove(pos);
+            return;
+        }
         
         if(widget == hovered)
             SetHoveredWidget(nullptr);
@@ -137,20 +147,30 @@ namespace Gorgon :: UI {
         if(pos == widgets.end())
             return;
 
-        if(focusindex == pos - widgets.begin())
-            FocusNext();
+        int ind = (int)(pos - widgets.begin());
+        bool wasfocused = (focused == widget || focusindex == ind);
 
-        if(focusindex > pos - widgets.begin())
+        if(wasfocused) {
+            focused = nullptr;
+            focusindex = -1;
+        }
+        else if(focusindex > ind) {
             focusindex--;
+        }
         
         if(def == widget)
-            RemoveDefault();
+            def = nullptr;
         
         if(cancel == widget)
-            RemoveCancel();
+            cancel = nullptr;
         
         widgets.Remove(pos);
         widgetremoved(*widget);
+
+        if(wasfocused) {
+            if(!FocusNext(ind - 1) && (ind <= 0 || !FocusNext(ind - 2)))
+                focuschanged();
+        }
     }
 
     void WidgetContainer::ChangeFocusOrder(Widget &widget, int order) {
@@ -557,9 +577,23 @@ namespace Gorgon :: UI {
         
     }
 
-    WidgetContainer::~WidgetContainer() { 
-        if(ownorganizer)
+    WidgetContainer::~WidgetContainer() {
+        destroying = true;
+        focused    = nullptr;
+        focusindex = -1;
+        hovered    = nullptr;
+        def        = nullptr;
+        cancel     = nullptr;
+
+        if(ownorganizer) {
             delete organizer;
+            organizer = nullptr;
+        }
+
+        for(auto &w : widgets) {
+            w.parent = nullptr;
+        }
+
         owned.Destroy();
     }
 

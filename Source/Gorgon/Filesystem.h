@@ -163,6 +163,13 @@ namespace Gorgon {
 			return path1;
 		}
 
+		/// Joins multiple paths together
+		template<class ...S_>
+		std::string Join(std::string path1, const std::string &path2, S_ ...paths) {
+			return Join(Join(path1, path2), paths...);
+		}
+
+
 		/// Returns the directory portion of a file path. If the file path does not contain any directory
 		/// related information, this method returns current directory. This function expects the input
 		/// to have / as directory separator.

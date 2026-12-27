@@ -6,9 +6,9 @@
 #include "../Geometry/Size.h"
 #include "../Geometry/Bounds.h"
 #include "../GL.h"
-#include "../Graphics.h"
 #include "../Containers/Image.h"
 #include "Drawables.h"
+#include "TextureSource.h"
 
 namespace Gorgon :: Graphics {
 

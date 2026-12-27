@@ -67,6 +67,7 @@ namespace Gorgon :: Widgets {
             TabPanel_Regular,
             
             Textarea_Regular,
+            Textarea_Code,
             
             ///Do not use this value
             Max 
