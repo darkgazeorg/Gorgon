@@ -23,7 +23,7 @@ namespace Gorgon::Containers {
             const Geometry::Size size = lhs.GetSize();
             const size_t total = lhs.GetTotalSize();
             Grid<ResultT, ResultTraits> result;
-            std::vector<ResultT> vec;
+            internal::GridStorage<ResultT> vec;
             vec.reserve(total);
 
             if(total > 0) {
@@ -84,7 +84,7 @@ namespace Gorgon::Containers {
 
                     if(!ptrLess(lMax, rMin) && !ptrLess(rMax, lMin)) {
                         // Same underlying type with overlapping non-identical regions: buffer rhs first
-                        std::vector<RawT> temp;
+                        internal::GridStorage<RawT> temp;
                         temp.reserve(total);
                         for(int y = 0; y < size.Height; ++y) {
                             const RawT *rRow = rBase + std::ptrdiff_t(y) * rStride.Height;
@@ -134,7 +134,7 @@ namespace Gorgon::Containers {
             const Geometry::Size size = lhs.GetSize();
             const size_t total = lhs.GetTotalSize();
             Grid<ResultT, ResultTraits> result;
-            std::vector<ResultT> vec;
+            internal::GridStorage<ResultT> vec;
             vec.reserve(total);
 
             if(total > 0) {
@@ -169,7 +169,7 @@ namespace Gorgon::Containers {
             const Geometry::Size size = rhs.GetSize();
             const size_t total = rhs.GetTotalSize();
             Grid<ResultT, ResultTraits> result;
-            std::vector<ResultT> vec;
+            internal::GridStorage<ResultT> vec;
             vec.reserve(total);
 
             if(total > 0) {
@@ -231,7 +231,7 @@ namespace Gorgon::Containers {
             const Geometry::Size size = view.GetSize();
             const size_t total = view.GetTotalSize();
             Grid<ResultT, ResultTraits> result;
-            std::vector<ResultT> vec;
+            internal::GridStorage<ResultT> vec;
             vec.reserve(total);
 
             if(total > 0) {
@@ -460,5 +460,191 @@ namespace Gorgon::Containers {
     auto operator-(const Grid<A_, ATraits_> &grid) {
         return internal::UnaryGridOp(grid.GetView(), [](const auto &a) { return -a; });
     }
+
+    // =========================================================================
+    // Element-Wise Logical / Bitwise Operators for bool Grids & Views
+    // =========================================================================
+
+    /// Element-wise logical NOT applied to a bool GridView, returning a new Grid<bool>.
+    template<class A_, class ATraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool>, int> = 0>
+    auto operator!(GridView<A_, ATraits_> view) {
+        return internal::UnaryGridOp(GridView<const bool, ATraits_>(view),
+                                     [](bool a) -> bool { return !a; });
+    }
+
+    /// Element-wise logical NOT applied to a bool Grid, returning a new Grid<bool>.
+    template<class A_, class ATraits_,
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool>, int> = 0>
+    auto operator!(const Grid<A_, ATraits_> &grid) {
+        return internal::UnaryGridOp(grid.GetView(), [](bool a) -> bool { return !a; });
+    }
+
+#define GORGON_GRID_DEFINE_BOOL_BINARY_OP(OP, EXPR)                                                          \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool> &&                               \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    auto operator OP(GridView<A_, ATraits_> lhs, GridView<B_, BTraits_> rhs) {                               \
+        return internal::BinaryGridOp(GridView<const bool, ATraits_>(lhs),                                   \
+                                      GridView<const bool, BTraits_>(rhs),                                   \
+                                      [](bool a, bool b) -> bool { return (EXPR); });                        \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool> &&                               \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    auto operator OP(const Grid<A_, ATraits_> &lhs, const Grid<B_, BTraits_> &rhs) {                         \
+        return internal::BinaryGridOp(lhs.GetView(), rhs.GetView(),                                          \
+                                      [](bool a, bool b) -> bool { return (EXPR); });                        \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool> &&                               \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    auto operator OP(const Grid<A_, ATraits_> &lhs, GridView<B_, BTraits_> rhs) {                            \
+        return internal::BinaryGridOp(lhs.GetView(), GridView<const bool, BTraits_>(rhs),                    \
+                                      [](bool a, bool b) -> bool { return (EXPR); });                        \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool> &&                               \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    auto operator OP(GridView<A_, ATraits_> lhs, const Grid<B_, BTraits_> &rhs) {                            \
+        return internal::BinaryGridOp(GridView<const bool, ATraits_>(lhs), rhs.GetView(),                    \
+                                      [](bool a, bool b) -> bool { return (EXPR); });                        \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool> &&                               \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    auto operator OP(GridView<A_, ATraits_> lhs, S_ scalar) {                                                \
+        return internal::ScalarRightGridOp(GridView<const bool, ATraits_>(lhs), scalar,                      \
+                                           [](bool a, bool b) -> bool { return (EXPR); });                   \
+    }                                                                                                        \
+    template<class S_, class A_, class ATraits_,                                                             \
+             std::enable_if_t<std::is_same_v<std::decay_t<S_>, bool> &&                                      \
+                              std::is_same_v<std::remove_const_t<A_>, bool>, int> = 0>                       \
+    auto operator OP(S_ scalar, GridView<A_, ATraits_> rhs) {                                                \
+        return internal::ScalarLeftGridOp(scalar, GridView<const bool, ATraits_>(rhs),                       \
+                                          [](bool a, bool b) -> bool { return (EXPR); });                    \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<std::remove_const_t<A_>, bool> &&                               \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    auto operator OP(const Grid<A_, ATraits_> &lhs, S_ scalar) {                                             \
+        return internal::ScalarRightGridOp(lhs.GetView(), scalar,                                            \
+                                           [](bool a, bool b) -> bool { return (EXPR); });                   \
+    }                                                                                                        \
+    template<class S_, class A_, class ATraits_,                                                             \
+             std::enable_if_t<std::is_same_v<std::decay_t<S_>, bool> &&                                      \
+                              std::is_same_v<std::remove_const_t<A_>, bool>, int> = 0>                       \
+    auto operator OP(S_ scalar, const Grid<A_, ATraits_> &rhs) {                                             \
+        return internal::ScalarLeftGridOp(scalar, rhs.GetView(),                                             \
+                                          [](bool a, bool b) -> bool { return (EXPR); });                    \
+    }
+
+#define GORGON_GRID_DEFINE_BOOL_ASSIGN_OP(OP, EXPR)                                                          \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    Grid<A_, ATraits_> &operator OP(Grid<A_, ATraits_> &lhs, const Grid<B_, BTraits_> &rhs) {                \
+        internal::BinaryGridAssignOp(lhs.GetView(), rhs.GetView(),                                           \
+                                     [](bool &a, bool b) { a = (EXPR); });                                   \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    Grid<A_, ATraits_> &operator OP(Grid<A_, ATraits_> &lhs, GridView<B_, BTraits_> rhs) {                   \
+        internal::BinaryGridAssignOp(lhs.GetView(), GridView<const bool, BTraits_>(rhs),                     \
+                                     [](bool &a, bool b) { a = (EXPR); });                                   \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    GridView<A_, ATraits_> operator OP(GridView<A_, ATraits_> lhs, const Grid<B_, BTraits_> &rhs) {          \
+        internal::BinaryGridAssignOp(lhs, rhs.GetView(),                                                     \
+                                     [](bool &a, bool b) { a = (EXPR); });                                   \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class B_, class BTraits_,                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::remove_const_t<B_>, bool>, int> = 0>                       \
+    GridView<A_, ATraits_> operator OP(GridView<A_, ATraits_> lhs, GridView<B_, BTraits_> rhs) {             \
+        internal::BinaryGridAssignOp(lhs, GridView<const bool, BTraits_>(rhs),                               \
+                                     [](bool &a, bool b) { a = (EXPR); });                                   \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    Grid<A_, ATraits_> &operator OP(Grid<A_, ATraits_> &lhs, S_ scalar) {                                    \
+        internal::ScalarGridAssignOp(lhs.GetView(), scalar,                                                  \
+                                     [](bool &a, bool b) { a = (EXPR); });                                   \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    GridView<A_, ATraits_> operator OP(GridView<A_, ATraits_> lhs, S_ scalar) {                              \
+        internal::ScalarGridAssignOp(lhs, scalar,                                                            \
+                                     [](bool &a, bool b) { a = (EXPR); });                                   \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    GridSelection<A_, ATraits_> &operator OP(GridSelection<A_, ATraits_> &lhs, S_ b) {                       \
+        for(bool &a : lhs) { a = (EXPR); }                                                                   \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    void operator OP(GridSelection<A_, ATraits_> &&lhs, S_ b) {                                              \
+        for(bool &a : lhs) { a = (EXPR); }                                                                   \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    RowSelection<A_, ATraits_> &operator OP(RowSelection<A_, ATraits_> &lhs, S_ scalar) {                    \
+        for(auto row : lhs) {                                                                                \
+            internal::ScalarGridAssignOp(row, scalar, [](bool &a, bool b) { a = (EXPR); });                  \
+        }                                                                                                    \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    void operator OP(RowSelection<A_, ATraits_> &&lhs, S_ scalar) {                                          \
+        for(auto row : lhs) {                                                                                \
+            internal::ScalarGridAssignOp(row, scalar, [](bool &a, bool b) { a = (EXPR); });                  \
+        }                                                                                                    \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    ColumnSelection<A_, ATraits_> &operator OP(ColumnSelection<A_, ATraits_> &lhs, S_ scalar) {              \
+        for(auto col : lhs) {                                                                                \
+            internal::ScalarGridAssignOp(col, scalar, [](bool &a, bool b) { a = (EXPR); });                  \
+        }                                                                                                    \
+        return lhs;                                                                                          \
+    }                                                                                                        \
+    template<class A_, class ATraits_, class S_,                                                             \
+             std::enable_if_t<std::is_same_v<A_, bool> &&                                                    \
+                              std::is_same_v<std::decay_t<S_>, bool>, int> = 0>                              \
+    void operator OP(ColumnSelection<A_, ATraits_> &&lhs, S_ scalar) {                                       \
+        for(auto col : lhs) {                                                                                \
+            internal::ScalarGridAssignOp(col, scalar, [](bool &a, bool b) { a = (EXPR); });                  \
+        }                                                                                                    \
+    }
+
+    GORGON_GRID_DEFINE_BOOL_BINARY_OP(&, a && b)
+    GORGON_GRID_DEFINE_BOOL_BINARY_OP(|, a || b)
+    GORGON_GRID_DEFINE_BOOL_BINARY_OP(^, a != b)
+
+    GORGON_GRID_DEFINE_BOOL_ASSIGN_OP(&=, a && b)
+    GORGON_GRID_DEFINE_BOOL_ASSIGN_OP(|=, a || b)
+    GORGON_GRID_DEFINE_BOOL_ASSIGN_OP(^=, a != b)
+
+#undef GORGON_GRID_DEFINE_BOOL_BINARY_OP
+#undef GORGON_GRID_DEFINE_BOOL_ASSIGN_OP
 
 }

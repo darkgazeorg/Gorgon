@@ -778,7 +778,7 @@ namespace Gorgon::Containers {
                 const RawT *dstMax = ptrLess(dstBase, dstLast) ? dstLast : dstBase;
 
                 if(!ptrLess(srcMax, dstMin) && !ptrLess(dstMax, srcMin)) {
-                    std::vector<RawT> temp;
+                    internal::GridStorage<RawT> temp;
                     temp.reserve(size_t(copyW) * copyH);
                     for(int y = 0; y < copyH; ++y) {
                         const RawT *sRow = srcBase + y * srcStride.Height;
@@ -884,7 +884,7 @@ namespace Gorgon::Containers {
                 const RawT *dstMax = ptrLess(dstBase, dstLast) ? dstLast : dstBase;
 
                 if(!ptrLess(srcMax, dstMin) && !ptrLess(dstMax, srcMin)) {
-                    std::vector<RawT> temp;
+                    internal::GridStorage<RawT> temp;
                     temp.reserve(size_t(copyW) * copyH);
                     for(int y = 0; y < copyH; ++y) {
                         const RawO *sRow = srcBase + y * srcStride.Height;

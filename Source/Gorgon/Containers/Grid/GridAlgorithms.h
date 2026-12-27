@@ -357,14 +357,14 @@ namespace Gorgon::Containers {
 
     /// Fills a GridView with uniformly distributed random values in [minVal, maxVal].
     template<class T_, class Traits_, class URBG_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(GridView<T_, Traits_> view, const T_ &minVal, const T_ &maxVal, URBG_ &&rng) {
         internal::RandomFillRangeImpl(view.begin(), view.end(), minVal, maxVal, std::forward<URBG_>(rng));
     }
 
     /// Fills a GridView with uniformly distributed random values in [minVal, maxVal] using the default RNG.
     template<class T_, class Traits_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(GridView<T_, Traits_> view, const T_ &minVal, const T_ &maxVal) {
         internal::RandomFillRangeImpl(view.begin(), view.end(), minVal, maxVal, internal::DefaultGridRng());
     }
@@ -411,14 +411,14 @@ namespace Gorgon::Containers {
 
     /// Fills a GridSelection with uniformly distributed random values in [minVal, maxVal].
     template<class T_, class Traits_, class URBG_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(GridSelection<T_, Traits_> &selection, const T_ &minVal, const T_ &maxVal, URBG_ &&rng) {
         internal::RandomFillRangeImpl(selection.begin(), selection.end(), minVal, maxVal, std::forward<URBG_>(rng));
     }
 
     /// Fills a GridSelection with uniformly distributed random values in [minVal, maxVal] using the default RNG.
     template<class T_, class Traits_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(GridSelection<T_, Traits_> &selection, const T_ &minVal, const T_ &maxVal) {
         internal::RandomFillRangeImpl(selection.begin(), selection.end(), minVal, maxVal, internal::DefaultGridRng());
     }
@@ -460,7 +460,7 @@ namespace Gorgon::Containers {
 
     /// Fills all cells in selected rows with uniformly distributed random values in [minVal, maxVal].
     template<class T_, class Traits_, class URBG_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(RowSelection<T_, Traits_> &selection, const T_ &minVal, const T_ &maxVal, URBG_ &&rng) {
         for(auto row : selection) {
             internal::RandomFillRangeImpl(row.begin(), row.end(), minVal, maxVal, rng);
@@ -469,7 +469,7 @@ namespace Gorgon::Containers {
 
     /// Fills all cells in selected rows with uniformly distributed random values in [minVal, maxVal] using default RNG.
     template<class T_, class Traits_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(RowSelection<T_, Traits_> &selection, const T_ &minVal, const T_ &maxVal) {
         RandomFill(selection, minVal, maxVal, internal::DefaultGridRng());
     }
@@ -513,7 +513,7 @@ namespace Gorgon::Containers {
 
     /// Fills all cells in selected columns with uniformly distributed random values in [minVal, maxVal].
     template<class T_, class Traits_, class URBG_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(ColumnSelection<T_, Traits_> &selection, const T_ &minVal, const T_ &maxVal, URBG_ &&rng) {
         for(auto col : selection) {
             internal::RandomFillRangeImpl(col.begin(), col.end(), minVal, maxVal, rng);
@@ -522,7 +522,7 @@ namespace Gorgon::Containers {
 
     /// Fills all cells in selected columns with uniformly distributed random values in [minVal, maxVal] using default RNG.
     template<class T_, class Traits_,
-             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_> && !std::is_same_v<T_, bool>, int> = 0>
+             std::enable_if_t<!std::is_const_v<T_> && std::is_arithmetic_v<T_>, int> = 0>
     void RandomFill(ColumnSelection<T_, Traits_> &selection, const T_ &minVal, const T_ &maxVal) {
         RandomFill(selection, minVal, maxVal, internal::DefaultGridRng());
     }

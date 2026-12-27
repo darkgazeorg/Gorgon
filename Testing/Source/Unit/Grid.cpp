@@ -4319,3 +4319,212 @@ TEST_CASE("Grid::ToSelection, Remove filters, FilterRandomly fix, and Grid free-
         REQUIRE(FindPath(cg, Point(0, 0), Point(4, 0)).GetCount() == 5);
     }
 }
+
+TEST_CASE("Grid<bool> 1-byte storage, views, selections, algorithms, and logical operators",
+          "[Grid][GridView][GridSelection][Bool]") {
+    SECTION("Real 1-byte bool storage, references, construction, and lifecycle") {
+        Grid<bool> empty;
+        REQUIRE(empty.GetTotalSize() == 0);
+
+        Grid<bool> g = {
+            {true,  false, true},
+            {false, true,  false}
+        };
+        REQUIRE(g.GetSize() == Size(3, 2));
+        REQUIRE(sizeof(decltype(*g.GetData().data())) == 1);
+
+        // Real bool& reference and pointer access (no std::vector<bool> proxy)
+        static_assert(std::is_same_v<decltype(g(0, 0)), bool &>);
+        static_assert(std::is_same_v<decltype(g.GetData().data()), bool *>);
+        bool &cellRef = g(1, 0);
+        cellRef = true;
+        REQUIRE(g(1, 0) == true);
+        for(bool &b : g) { b = !b; }
+        REQUIRE(g(0, 0) == false);
+        REQUIRE(g(1, 0) == false);
+        REQUIRE(g(0, 1) == true);
+
+        auto copy = g.Duplicate();
+        REQUIRE(copy == g);
+
+        g.Recreate(2, 2, true);
+        REQUIRE(g.GetTotalSize() == 4);
+        REQUIRE(g.KeepNotEmpty().GetCount() == 4);
+
+        g.Resize(3, 3, false);
+        REQUIRE(g(0, 0) == true);
+        REQUIRE(g(2, 2) == false);
+
+        g.ResizeCanvas(4, 4, Placement::BottomRight, false);
+        REQUIRE(g(3, 3) == false);
+        REQUIRE(g(1, 1) == true);
+
+        // Assign from std::vector<bool>
+        std::vector<bool> bits = {true, false, false, true};
+        g.Assign(bits, 2, 2);
+        REQUIRE(g.GetSize() == Size(2, 2));
+        REQUIRE(g(0, 0) == true);
+        REQUIRE(g(1, 0) == false);
+        REQUIRE(g(1, 1) == true);
+
+        // Assign cross-type from Grid<int> with converter
+        Grid<int> ints = {{0, 5}, {3, 0}};
+        g.Assign(ints, [](int v) { return v != 0; });
+        REQUIRE(g(0, 0) == false);
+        REQUIRE(g(1, 0) == true);
+        REQUIRE(g(0, 1) == true);
+        REQUIRE(g(1, 1) == false);
+    }
+
+    SECTION("Views, slices, transforms, overlapping CopyFrom, and fog-of-war rebinding") {
+        Grid<bool> g = {
+            {true,  false, false},
+            {false, true,  false},
+            {false, false, true}
+        };
+        REQUIRE(g.Slice(0, 0, 2, 2).ToGrid().GetSize() == Size(2, 2));
+        REQUIRE(g.GetRow(1)(1, 0) == true);
+        REQUIRE(g.GetColumn(2)(0, 2) == true);
+        REQUIRE(g.Rows().KeepNotEmpty().GetCount() == 3);
+        REQUIRE(g.Columns().KeepEmpty().IsEmpty());
+        REQUIRE(g.ToSelection().GetCount() == 9);
+
+        // Overlapping CopyFrom
+        auto src = g.Slice(0, 0, 2, 2);
+        auto dst = g.Slice(1, 1, 2, 2);
+        dst.CopyFrom(src);
+        REQUIRE(g(1, 1) == true);
+        REQUIRE(g(2, 2) == true);
+        REQUIRE(g(2, 1) == false);
+
+        // Transforms
+        Grid<bool> r = {
+            {true,  false, false},
+            {false, false, true}
+        };
+        r.Transpose();
+        REQUIRE(r.GetSize() == Size(2, 3));
+        REQUIRE(r(0, 0) == true);
+        REQUIRE(r(1, 2) == true);
+        r.Rotate90();
+        REQUIRE(r.GetSize() == Size(3, 2));
+        r.Rotate270();
+        REQUIRE(r.GetSize() == Size(2, 3));
+        r.FlipHorizontal();
+        r.FlipVertical();
+        r.Rotate180();
+
+        // Cross-type On() onto Grid<bool> fog-of-war layer
+        Grid<int> map(5, 5, 0);
+        map(2, 1) = 1;
+        Grid<bool> fogOfWar(5, 5, false);
+        map.VisibleCells(Point(2, 2), 2.0f).On(fogOfWar).Fill(true);
+        REQUIRE(fogOfWar(2, 2) == true);
+        REQUIRE(fogOfWar(2, 1) == true);
+        REQUIRE(fogOfWar(2, 0) == false); // occluded by wall at (2, 1)
+    }
+
+    SECTION("Algorithms on Grid<bool>") {
+        Grid<bool> g(5, 5, false);
+        std::mt19937 rng(42);
+        g.RandomFill(false, true, rng);
+        g.RandomFill({false, true}, rng);
+        g.Shuffle(rng);
+        g.Clear();
+        REQUIRE(g.KeepEmpty().GetCount() == 25);
+
+        g.Generate([](int x, int y) { return (x == 2 && y >= 1 && y <= 3); });
+        REQUIRE(g.KeepNotEmpty().GetCount() == 3);
+        REQUIRE(g.RemoveEmpty().GetCount() == 3);
+        REQUIRE(g.FloodFind(0, 0).GetCount() == 22);
+        REQUIRE(g.FloodFill(0, 0, true) == 22);
+        REQUIRE(g.KeepEmpty().IsEmpty());
+
+        // Restore 3-cell vertical wall at x = 2, y = 1..3 for Circle / FOV / RayCast / FindPath
+        g.Generate([](int x, int y) { return (x == 2 && y >= 1 && y <= 3); });
+
+        // False is empty/walkable/transparent, true is solid/opaque
+        REQUIRE(g.Circle(2, 2, 1.0f, DistanceMetric::Manhattan).GetCount() == 5);
+        REQUIRE(g.VisibleCells(Point(0, 2), 5.0f).Contains(2, 2));
+        REQUIRE_FALSE(g.VisibleCells(Point(0, 2), 5.0f).Contains(3, 2));
+        REQUIRE(g.RayCast(Point(0, 2), Point(4, 2)).Hit);
+        auto path = g.FindPath(Point(0, 2), Point(4, 2));
+        REQUIRE_FALSE(path.IsEmpty());
+        REQUIRE_FALSE(path.Contains(2, 2));
+
+        g.ShiftDown(1);
+        g.RotateRight(1);
+        g.RemoveRowWithShift(0, ShiftDirection::Up);
+        REQUIRE(g.GetSize() == Size(5, 5));
+    }
+
+    SECTION("Element-wise logical/bitwise operators (!, &, |, ^, &=, |=, ^=)") {
+        Grid<bool> a = {
+            {true,  false},
+            {true,  false}
+        };
+        Grid<bool> b = {
+            {true,  true},
+            {false, false}
+        };
+
+        auto neg = !a;
+        static_assert(std::is_same_v<decltype(neg), Grid<bool>>);
+        REQUIRE(neg(0, 0) == false);
+        REQUIRE(neg(1, 0) == true);
+
+        auto andG = a & b;
+        REQUIRE(andG == Grid<bool>{{true, false}, {false, false}});
+
+        auto orG = a | b;
+        REQUIRE(orG == Grid<bool>{{true, true}, {true, false}});
+
+        auto xorG = a ^ b;
+        REQUIRE(xorG == Grid<bool>{{false, true}, {true, false}});
+
+        // Scalar L/R
+        REQUIRE((a & false) == Grid<bool>{{false, false}, {false, false}});
+        REQUIRE((false | a) == a);
+        REQUIRE((true ^ a) == !a);
+
+        // Compound ops on Grid<bool>
+        auto c = a.Duplicate();
+        c &= b;
+        REQUIRE(c == andG);
+        c |= b;
+        REQUIRE(c == b);
+        c ^= a;
+        REQUIRE(c == xorG);
+
+        // Compound ops on overlapping GridView<bool>
+        Grid<bool> overlap = {
+            {true,  false, true},
+            {false, true,  false}
+        };
+        overlap.Slice(1, 0, 2, 2) |= overlap.Slice(0, 0, 2, 2);
+        REQUIRE(overlap(1, 0) == true);
+        REQUIRE(overlap(2, 0) == true);
+        REQUIRE(overlap(1, 1) == true);
+        REQUIRE(overlap(2, 1) == true);
+
+        // Compound scalar ops on bool selections
+        Grid<bool> mask(3, 2, false);
+        mask.Rows()[0].ToSelection() |= true;
+        REQUIRE(mask(0, 0) == true);
+        REQUIRE(mask(2, 0) == true);
+        REQUIRE(mask(0, 1) == false);
+
+        auto sel = mask.ToSelection();
+        sel ^= true;
+        REQUIRE(mask(0, 0) == false);
+        REQUIRE(mask(0, 1) == true);
+
+        auto rowSel = mask.Rows().Filter([](GridView<const bool>) { return true; });
+        rowSel &= false;
+        REQUIRE(mask.KeepNotEmpty().IsEmpty());
+
+        auto colSel = mask.Columns().Filter([](GridView<const bool>) { return true; });
+        colSel |= true;
+        REQUIRE(mask.KeepEmpty().IsEmpty());
+    }
+}

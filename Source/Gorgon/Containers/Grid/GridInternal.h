@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <memory>
 #include <random>
 #include <type_traits>
 #include <utility>
@@ -24,6 +25,202 @@ namespace Gorgon::Containers {
 
     /// @cond INTERNAL
     namespace internal {
+
+        // =====================================================================
+        // 1-Byte Real bool Storage (avoids std::vector<bool> bit-packing proxy)
+        // =====================================================================
+
+        /**
+         * Contiguous heap-allocated buffer of real 1-byte `bool` elements with the
+         * `std::vector`-compatible interface required by Grid, GridView, and GridOperators.
+         * Provides genuine `bool *` and `bool &` access (no proxy references).
+         */
+        class BoolBuffer {
+        public:
+            using value_type      = bool;
+            using size_type       = size_t;
+            using difference_type = std::ptrdiff_t;
+            using reference       = bool &;
+            using const_reference = const bool &;
+            using pointer         = bool *;
+            using const_pointer   = const bool *;
+            using iterator        = bool *;
+            using const_iterator  = const bool *;
+
+            BoolBuffer() noexcept = default;
+
+            explicit BoolBuffer(size_t n, bool value = false) {
+                assign(n, value);
+            }
+
+            BoolBuffer(const BoolBuffer &other) {
+                if(other.count > 0) {
+                    ptr = std::make_unique<bool[]>(other.count);
+                    std::copy_n(other.ptr.get(), other.count, ptr.get());
+                    count = other.count;
+                    cap = other.count;
+                }
+            }
+
+            BoolBuffer(BoolBuffer &&other) noexcept :
+                ptr(std::move(other.ptr)), count(other.count), cap(other.cap) {
+                other.count = 0;
+                other.cap = 0;
+            }
+
+            BoolBuffer &operator=(const BoolBuffer &other) {
+                if(this != &other) {
+                    assign(other.data(), other.data() + other.count);
+                }
+                return *this;
+            }
+
+            BoolBuffer &operator=(BoolBuffer &&other) noexcept {
+                if(this != &other) {
+                    ptr = std::move(other.ptr);
+                    count = other.count;
+                    cap = other.cap;
+                    other.count = 0;
+                    other.cap = 0;
+                }
+                return *this;
+            }
+
+            bool *data() noexcept { return ptr.get(); }
+            const bool *data() const noexcept { return ptr.get(); }
+            size_t size() const noexcept { return count; }
+            size_t capacity() const noexcept { return cap; }
+            bool empty() const noexcept { return count == 0; }
+            void clear() noexcept { count = 0; }
+
+            bool *begin() noexcept { return ptr.get(); }
+            const bool *begin() const noexcept { return ptr.get(); }
+            bool *end() noexcept { return ptr.get() + count; }
+            const bool *end() const noexcept { return ptr.get() + count; }
+
+            bool &operator[](size_t index) noexcept { return ptr[index]; }
+            const bool &operator[](size_t index) const noexcept { return ptr[index]; }
+
+            void reserve(size_t newCap) {
+                if(newCap <= cap) {
+                    return;
+                }
+                auto newPtr = std::make_unique<bool[]>(newCap);
+                if(count > 0) {
+                    const size_t copyCount = std::min(count, newCap);
+                    std::copy_n(ptr.get(), copyCount, newPtr.get());
+                }
+                ptr = std::move(newPtr);
+                cap = newCap;
+            }
+
+            void resize(size_t newSize, bool value = false) {
+                if(newSize > cap) {
+                    reserve(newSize);
+                }
+                if(newSize > count) {
+                    std::fill(ptr.get() + count, ptr.get() + newSize, value);
+                }
+                count = newSize;
+            }
+
+            void assign(size_t n, bool value) {
+                if(n > cap) {
+                    ptr = std::make_unique<bool[]>(n);
+                    cap = n;
+                }
+                if(n > 0) {
+                    std::fill_n(ptr.get(), n, value);
+                }
+                count = n;
+            }
+
+            void assign(const bool *first, const bool *last) {
+                const size_t n = size_t(last - first);
+                if(n == 0) {
+                    count = 0;
+                    return;
+                }
+                if(n > cap) {
+                    auto newPtr = std::make_unique<bool[]>(n);
+                    std::copy_n(first, n, newPtr.get());
+                    ptr = std::move(newPtr);
+                    cap = n;
+                }
+                else {
+                    std::copy_n(first, n, ptr.get());
+                }
+                count = n;
+            }
+
+            void push_back(bool value) {
+                if(count == cap) {
+                    reserve(cap == 0 ? size_t(16) : cap * 2);
+                }
+                ptr[count++] = value;
+            }
+
+            void emplace_back(bool value) {
+                push_back(value);
+            }
+
+            bool *insert(bool *pos, const bool *first, const bool *last) {
+                const size_t offset = ptr ? size_t(pos - ptr.get()) : 0;
+                const size_t n = size_t(last - first);
+                if(n == 0) {
+                    return ptr.get() + offset;
+                }
+                if(count + n > cap) {
+                    const size_t newCap = std::max(count + n, cap == 0 ? size_t(16) : cap * 2);
+                    auto newPtr = std::make_unique<bool[]>(newCap);
+                    if(offset > 0) {
+                        std::copy_n(ptr.get(), offset, newPtr.get());
+                    }
+                    std::copy_n(first, n, newPtr.get() + offset);
+                    if(offset < count) {
+                        std::copy(ptr.get() + offset, ptr.get() + count, newPtr.get() + offset + n);
+                    }
+                    ptr = std::move(newPtr);
+                    cap = newCap;
+                }
+                else {
+                    if(offset < count) {
+                        std::move_backward(ptr.get() + offset, ptr.get() + count, ptr.get() + count + n);
+                    }
+                    std::copy_n(first, n, ptr.get() + offset);
+                }
+                count += n;
+                return ptr.get() + offset;
+            }
+
+            void swap(BoolBuffer &other) noexcept {
+                using std::swap;
+                swap(ptr, other.ptr);
+                swap(count, other.count);
+                swap(cap, other.cap);
+            }
+
+            friend void swap(BoolBuffer &a, BoolBuffer &b) noexcept {
+                a.swap(b);
+            }
+
+            bool operator==(const BoolBuffer &other) const noexcept {
+                return count == other.count && (count == 0 || std::equal(ptr.get(), ptr.get() + count, other.ptr.get()));
+            }
+
+            bool operator!=(const BoolBuffer &other) const noexcept {
+                return !(*this == other);
+            }
+
+        private:
+            std::unique_ptr<bool[]> ptr;
+            size_t count = 0;
+            size_t cap = 0;
+        };
+
+        /// Contiguous storage container used by Grid: real 1-byte BoolBuffer for bool, std::vector otherwise.
+        template<class T_>
+        using GridStorage = std::conditional_t<std::is_same_v<T_, bool>, BoolBuffer, std::vector<T_>>;
 
         // =====================================================================
         // Equality & Cell Converter Traits
@@ -624,7 +821,12 @@ namespace Gorgon::Containers {
                 using DistT = GridUniformIntType<RawT_>;
                 std::uniform_int_distribution<DistT> dist{DistT(minVal), DistT(maxVal)};
                 for(auto it = begin; it != end; ++it) {
-                    *it = RawT_(dist(rng));
+                    if constexpr (std::is_same_v<RawT_, bool>) {
+                        *it = (dist(rng) != 0);
+                    }
+                    else {
+                        *it = RawT_(dist(rng));
+                    }
                 }
             }
         }

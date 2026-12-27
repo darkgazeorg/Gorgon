@@ -30,6 +30,8 @@ namespace Gorgon::Containers {
     public:
         /// The type of the values in the grid.
         using ValueType = T_;
+        /// Contiguous backing storage type (1-byte BoolBuffer for bool, std::vector<T_> otherwise).
+        using StorageType = internal::GridStorage<T_>;
         /// Traits controlling empty value, walkability, opacity, and default connectivity.
         using Traits = Traits_;
 
@@ -195,7 +197,7 @@ namespace Gorgon::Containers {
                 return;
             }
 
-            std::vector<T_> newData(total, newValue);
+            StorageType newData(total, newValue);
 
             const int srcStartX = std::max(0, -location.X);
             const int srcStartY = std::max(0, -location.Y);
@@ -766,9 +768,9 @@ namespace Gorgon::Containers {
         template<class... Args_>
         size_t RemoveWithShift(Args_ &&...args);
 
-        /// Replaces the grid's internal data and size with the given vector.
+        /// Replaces the grid's internal data and size with the given storage buffer.
         /// Throws std::invalid_argument if newData.size() does not match newSize.Width * newSize.Height.
-        void Assign(std::vector<T_> newData, Geometry::Size newSize) {
+        void Assign(StorageType newData, Geometry::Size newSize) {
             ASSERT(newSize.Width >= 0 && newSize.Height >= 0, "Grid size cannot be negative");
 
             const size_t expected = size_t(newSize.Width) * newSize.Height;
@@ -780,10 +782,37 @@ namespace Gorgon::Containers {
             size = newSize;
         }
 
-        /// Replaces the grid's internal data and size with the given vector.
+        /// Replaces the grid's internal data and size with the given storage buffer.
         /// Throws std::invalid_argument if newData.size() does not match width * height.
-        void Assign(std::vector<T_> newData, int width, int height) {
+        void Assign(StorageType newData, int width, int height) {
             Assign(std::move(newData), Geometry::Size{width, height});
+        }
+
+        /// Replaces a Grid<bool>'s internal data and size by unpacking a std::vector<bool>.
+        /// Throws std::invalid_argument if newData.size() does not match newSize.Width * newSize.Height.
+        template<class U_ = T_, std::enable_if_t<std::is_same_v<U_, bool>, int> = 0>
+        void Assign(const std::vector<bool> &newData, Geometry::Size newSize) {
+            ASSERT(newSize.Width >= 0 && newSize.Height >= 0, "Grid size cannot be negative");
+
+            const size_t expected = size_t(newSize.Width) * newSize.Height;
+            if(newData.size() != expected) {
+                throw std::invalid_argument("Data size does not match grid dimensions");
+            }
+
+            StorageType unpacked;
+            unpacked.reserve(expected);
+            for(bool v : newData) {
+                unpacked.push_back(v);
+            }
+            data = std::move(unpacked);
+            size = newSize;
+        }
+
+        /// Replaces a Grid<bool>'s internal data and size by unpacking a std::vector<bool>.
+        /// Throws std::invalid_argument if newData.size() does not match width * height.
+        template<class U_ = T_, std::enable_if_t<std::is_same_v<U_, bool>, int> = 0>
+        void Assign(const std::vector<bool> &newData, int width, int height) {
+            Assign(newData, Geometry::Size{width, height});
         }
 
         /// Replaces this grid's contents and dimensions by copying/converting all elements from the given view.
@@ -819,7 +848,7 @@ namespace Gorgon::Containers {
                 data.assign(view.GetData(), view.GetData() + total);
             }
             else {
-                std::vector<T_> newData;
+                StorageType newData;
                 newData.reserve(total);
                 for(int y = 0; y < newSize.Height; ++y) {
                     const O_ *rowPtr = view.GetData() + y * vStride.Height;
@@ -853,7 +882,7 @@ namespace Gorgon::Containers {
             }
 
             const auto vStride = view.GetStride();
-            std::vector<T_> newData;
+            StorageType newData;
             newData.reserve(total);
             for(int y = 0; y < newSize.Height; ++y) {
                 const O_ *rowPtr = view.GetData() + y * vStride.Height;
@@ -1045,7 +1074,7 @@ namespace Gorgon::Containers {
                 return;
             }
 
-            std::vector<T_> newData(data.size());
+            StorageType newData(data.size());
             const int oldW = size.Width;
             const int oldH = size.Height;
             for(int y = 0; y < oldH; ++y) {
@@ -1096,7 +1125,7 @@ namespace Gorgon::Containers {
 
             const int oldW = size.Width;
             const int oldH = size.Height;
-            std::vector<T_> newData(data.size());
+            StorageType newData(data.size());
             for(int y = 0; y < oldH; ++y) {
                 for(int x = 0; x < oldW; ++x) {
                     newData[size_t(x) * oldH + (oldH - 1 - y)] = std::move(data[size_t(y) * oldW + x]);
@@ -1135,7 +1164,7 @@ namespace Gorgon::Containers {
 
             const int oldW = size.Width;
             const int oldH = size.Height;
-            std::vector<T_> newData(data.size());
+            StorageType newData(data.size());
             for(int y = 0; y < oldH; ++y) {
                 for(int x = 0; x < oldW; ++x) {
                     newData[size_t(oldW - 1 - x) * oldH + y] = std::move(data[size_t(y) * oldW + x]);
@@ -1145,13 +1174,13 @@ namespace Gorgon::Containers {
             size = {oldH, oldW};
         }
 
-        /// Allows access to the underlying data of the grid. 
-        std::vector<T_> &GetData() {
+        /// Allows access to the underlying storage buffer of the grid.
+        StorageType &GetData() {
             return data;
         }
 
-        /// Allows access to the underlying data of the grid.
-        std::vector<T_> const &GetData() const {
+        /// Allows access to the underlying storage buffer of the grid.
+        StorageType const &GetData() const {
             return data;
         }
 
@@ -1168,7 +1197,7 @@ namespace Gorgon::Containers {
         GridIterator<const T_> end() const { return {data.data(), size, {1, size.Width}, {0, size.Width == 0 ? 0: size.Height}}; }
 
     private:
-        std::vector<T_> data;
+        StorageType data;
         Geometry::Size size = {0, 0};
     };
 
