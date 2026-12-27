@@ -31,6 +31,19 @@ add_executable(${PROJECT_NAME} WIN32 ${APP_SOURCES})
 target_link_libraries(${PROJECT_NAME} PRIVATE Gorgon::Gorgon)
 target_include_directories(${PROJECT_NAME} PRIVATE Source)
 
+get_filename_component(GRID_DOC_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../Source/Gorgon/Containers/Grid/Grid.md"
+    ABSOLUTE
+)
+target_compile_definitions(${PROJECT_NAME} PRIVATE GRID_DOC_PATH="${GRID_DOC_PATH}")
+
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${GRID_DOC_PATH}"
+        "$<TARGET_FILE_DIR:${PROJECT_NAME}>/Grid.md"
+    COMMENT "Copying Grid.md alongside ${PROJECT_NAME}"
+)
+
 set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Bin"
     RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/Bin"

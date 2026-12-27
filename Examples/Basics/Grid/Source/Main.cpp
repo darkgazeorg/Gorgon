@@ -2,9 +2,11 @@
 #include "Scenario.h"
 
 #include <Gorgon/EntryPoint.h>
+#include <Gorgon/Filesystem.h>
 #include <Gorgon/Graphics/Layer.h>
 #include <Gorgon/Input/Layer.h>
 #include <Gorgon/Input/Mouse.h>
+#include <Gorgon/OS.h>
 #include <Gorgon/UI.h>
 #include <Gorgon/UI/Dimension.h>
 #include <Gorgon/UI/RadioControl.h>
@@ -99,6 +101,9 @@ int Main(const std::vector<std::string> &) {
     Widgets::Button copyBtn("Copy Code");
     bottomPanel.AddNextTo(copyBtn);
 
+    Widgets::Button docsBtn("Docs");
+    bottomPanel.AddNextTo(docsBtn);
+
     Widgets::Label copyFeedback("");
     bottomPanel.AddNextTo(copyFeedback);
 
@@ -185,11 +190,13 @@ int Main(const std::vector<std::string> &) {
 
         const int innerBottomW = std::max(400, rightAreaW - 24);
         const int quitW        = 76;
+        const int docsW        = 76;
         const int copyW        = 104;
         const int defsW        = 148;
-        const int feedbackW    = 72;
+        const int feedbackW    = 84;
         const int quitX        = innerBottomW - quitW;
-        const int copyX        = quitX - bgap - copyW;
+        const int docsX        = quitX - bgap - docsW;
+        const int copyX        = docsX - bgap - copyW;
         const int defsX        = copyX - bgap - defsW;
         const int feedbackX    = defsX - bgap - feedbackW;
 
@@ -201,6 +208,8 @@ int Main(const std::vector<std::string> &) {
         showDefsChk.SetWidth(UI::Pixels(defsW));
         copyBtn.Move(UI::Pixels(copyX, 0));
         copyBtn.SetWidth(UI::Pixels(copyW));
+        docsBtn.Move(UI::Pixels(docsX, 0));
+        docsBtn.SetWidth(UI::Pixels(docsW));
         quitBtn.Move(UI::Pixels(quitX, 0));
         quitBtn.SetWidth(UI::Pixels(quitW));
 
@@ -367,6 +376,23 @@ int Main(const std::vector<std::string> &) {
     copyBtn.ClickEvent.Register([&]() {
         Gorgon::WindowManager::SetClipboardText(codeArea.GetText());
         copyFeedback.SetText("Copied!");
+    });
+
+    docsBtn.ClickEvent.Register([&]() {
+        std::vector<std::string> candidates = {
+            Gorgon::Filesystem::Join(Gorgon::Filesystem::ExeDirectory(), "Grid.md"),
+#ifdef GRID_DOC_PATH
+            GRID_DOC_PATH,
+#endif
+            "Grid.md"
+        };
+        for(const auto &path : candidates) {
+            if(Gorgon::Filesystem::IsFile(path)) {
+                copyFeedback.SetText(Gorgon::OS::Open(path) ? "Opened!" : "Open err");
+                return;
+            }
+        }
+        copyFeedback.SetText("Not found");
     });
 
     quitBtn.ClickEvent.Register([&]() {
