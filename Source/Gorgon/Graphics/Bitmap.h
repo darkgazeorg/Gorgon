@@ -424,6 +424,35 @@ namespace Gorgon :: Graphics {
 		/// otherwise height of the bitmap is returned
 		int GetHeight() const { return GetSize().Height; }
 
+		/// Returns total number of channel values (width * height * channels per pixel).
+		size_t GetTotalSize() const {
+			return HasData() ? data->GetTotalSize() : size_t(GetSize().Area()) * Graphics::GetChannelsPerPixel(GetMode());
+		}
+
+		/// Returns a pointer to the first raw channel byte in the bitmap buffer.
+		Byte *begin() {
+			ASSERT(data, "Data is not set");
+			return data->begin();
+		}
+
+		/// Returns a pointer one past the last raw channel byte in the bitmap buffer.
+		Byte *end() {
+			ASSERT(data, "Data is not set");
+			return data->end();
+		}
+
+		/// Returns a const pointer to the first raw channel byte in the bitmap buffer.
+		const Byte *begin() const {
+			ASSERT(data, "Data is not set");
+			return data->begin();
+		}
+
+		/// Returns a const pointer one past the last raw channel byte in the bitmap buffer.
+		const Byte *end() const {
+			ASSERT(data, "Data is not set");
+			return data->end();
+		}
+
 		/// This function prepares image for drawing
 		virtual void Prepare();
 

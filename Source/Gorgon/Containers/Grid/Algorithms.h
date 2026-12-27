@@ -2309,6 +2309,218 @@ namespace Gorgon::Containers {
         return FilterRandomly(view, count, internal::DefaultGridRng());
     }
 
+    // ---- Free-function filter overloads for GridSelection / RowSelection / ColumnSelection ----
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Filter(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Filter(GridSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepEmpty(const GridSelection<T_, Traits_> &sel) {
+        return sel.KeepEmpty();
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepEmpty(GridSelection<T_, Traits_> &&sel) {
+        return std::move(sel).KeepEmpty();
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepNotEmpty(const GridSelection<T_, Traits_> &sel) {
+        return sel.KeepNotEmpty();
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> KeepNotEmpty(GridSelection<T_, Traits_> &&sel) {
+        return std::move(sel).KeepNotEmpty();
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Remove(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Remove(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Remove(GridSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Remove(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveEmpty(const GridSelection<T_, Traits_> &sel) {
+        return sel.RemoveEmpty();
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveEmpty(GridSelection<T_, Traits_> &&sel) {
+        return std::move(sel).RemoveEmpty();
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveNotEmpty(const GridSelection<T_, Traits_> &sel) {
+        return sel.RemoveNotEmpty();
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RemoveNotEmpty(GridSelection<T_, Traits_> &&sel) {
+        return std::move(sel).RemoveNotEmpty();
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> FilterRandomly(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.FilterRandomly(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> FilterRandomly(GridSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).FilterRandomly(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Filter(const RowSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Filter(RowSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> KeepEmpty(const RowSelection<T_, Traits_> &sel) {
+        return sel.KeepEmpty();
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> KeepEmpty(RowSelection<T_, Traits_> &&sel) {
+        return std::move(sel).KeepEmpty();
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> KeepNotEmpty(const RowSelection<T_, Traits_> &sel) {
+        return sel.KeepNotEmpty();
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> KeepNotEmpty(RowSelection<T_, Traits_> &&sel) {
+        return std::move(sel).KeepNotEmpty();
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Remove(const RowSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Remove(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Remove(RowSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Remove(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RemoveEmpty(const RowSelection<T_, Traits_> &sel) {
+        return sel.RemoveEmpty();
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RemoveEmpty(RowSelection<T_, Traits_> &&sel) {
+        return std::move(sel).RemoveEmpty();
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RemoveNotEmpty(const RowSelection<T_, Traits_> &sel) {
+        return sel.RemoveNotEmpty();
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RemoveNotEmpty(RowSelection<T_, Traits_> &&sel) {
+        return std::move(sel).RemoveNotEmpty();
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> FilterRandomly(const RowSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.FilterRandomly(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> FilterRandomly(RowSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).FilterRandomly(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Filter(const ColumnSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Filter(ColumnSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Filter(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> KeepEmpty(const ColumnSelection<T_, Traits_> &sel) {
+        return sel.KeepEmpty();
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> KeepEmpty(ColumnSelection<T_, Traits_> &&sel) {
+        return std::move(sel).KeepEmpty();
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> KeepNotEmpty(const ColumnSelection<T_, Traits_> &sel) {
+        return sel.KeepNotEmpty();
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> KeepNotEmpty(ColumnSelection<T_, Traits_> &&sel) {
+        return std::move(sel).KeepNotEmpty();
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Remove(const ColumnSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Remove(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Remove(ColumnSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Remove(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RemoveEmpty(const ColumnSelection<T_, Traits_> &sel) {
+        return sel.RemoveEmpty();
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RemoveEmpty(ColumnSelection<T_, Traits_> &&sel) {
+        return std::move(sel).RemoveEmpty();
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RemoveNotEmpty(const ColumnSelection<T_, Traits_> &sel) {
+        return sel.RemoveNotEmpty();
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RemoveNotEmpty(ColumnSelection<T_, Traits_> &&sel) {
+        return std::move(sel).RemoveNotEmpty();
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> FilterRandomly(const ColumnSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.FilterRandomly(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> FilterRandomly(ColumnSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).FilterRandomly(std::forward<Args_>(args)...);
+    }
+
     // ---- Member Forwarders for Generate & Filtering ----
 
     template<class T_, class Traits_>

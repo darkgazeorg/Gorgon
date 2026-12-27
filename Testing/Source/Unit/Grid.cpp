@@ -5817,3 +5817,69 @@ TEST_CASE("Grid NeighborMask and NeighborMasks autotiling", "[Grid][NeighborMask
         REQUIRE(NeighborMask(g, 1, 1, Connectivity::Four) == NeighborBit::Four::East);
     }
 }
+
+TEST_CASE("Free-function selection filters and Bitmap range/size helpers", "[Grid][Filters][Bitmap]") {
+    SECTION("Free-function filters on GridSelection, RowSelection, and ColumnSelection") {
+        Grid<int> g(4, 3, 0);
+        g(0, 0) = 1; g(1, 0) = 2;
+        g(2, 1) = 3;
+        // row 2 is all 0; col 3 is all 0
+
+        // GridSelection (lvalue and rvalue)
+        auto all = g.ToSelection();
+        REQUIRE(KeepEmpty(all).GetCount() == 9);
+        REQUIRE(KeepNotEmpty(all).GetCount() == 3);
+        REQUIRE(RemoveEmpty(all).GetCount() == 3);
+        REQUIRE(RemoveNotEmpty(all).GetCount() == 9);
+        REQUIRE(Filter(all, [](int v) { return v >= 2; }).GetCount() == 2);
+        REQUIRE(Remove(all, [](int v) { return v >= 2; }).GetCount() == 10);
+        REQUIRE(FilterRandomly(all, 4).GetCount() == 4);
+        REQUIRE(KeepNotEmpty(g.ToSelection()).GetCount() == 3);
+        REQUIRE(RemoveEmpty(g.ToSelection()).GetCount() == 3);
+        REQUIRE(Filter(g.ToSelection(), 2).GetCount() == 1);
+        REQUIRE(Remove(g.ToSelection(), 0).GetCount() == 3);
+        REQUIRE(FilterRandomly(g.ToSelection(), 2).GetCount() == 2);
+
+        // RowSelection (lvalue and rvalue)
+        auto rows = g.FindRows([](int) { return true; }, MatchMode::Any);
+        REQUIRE(KeepEmpty(rows).GetCount() == 1);
+        REQUIRE(KeepNotEmpty(rows).GetCount() == 2);
+        REQUIRE(RemoveEmpty(rows).GetCount() == 2);
+        REQUIRE(RemoveNotEmpty(rows).GetCount() == 1);
+        REQUIRE(Filter(rows, [](int v) { return v == 3; }, MatchMode::Any).GetCount() == 1);
+        REQUIRE(Remove(rows, [](int v) { return v == 3; }, MatchMode::Any).GetCount() == 2);
+        REQUIRE(FilterRandomly(rows, 2).GetCount() == 2);
+        REQUIRE(KeepNotEmpty(g.FindRows([](int) { return true; }, MatchMode::Any)).GetCount() == 2);
+
+        // ColumnSelection (lvalue and rvalue)
+        auto cols = g.FindColumns([](int) { return true; }, MatchMode::Any);
+        REQUIRE(KeepEmpty(cols).GetCount() == 1);
+        REQUIRE(KeepNotEmpty(cols).GetCount() == 3);
+        REQUIRE(RemoveEmpty(cols).GetCount() == 3);
+        REQUIRE(RemoveNotEmpty(cols).GetCount() == 1);
+        REQUIRE(Filter(cols, [](int v) { return v == 2; }, MatchMode::Any).GetCount() == 1);
+        REQUIRE(Remove(cols, [](int v) { return v == 2; }, MatchMode::Any).GetCount() == 3);
+        REQUIRE(FilterRandomly(cols, 2).GetCount() == 2);
+        REQUIRE(KeepEmpty(g.FindColumns([](int) { return true; }, MatchMode::Any)).GetCount() == 1);
+    }
+
+    SECTION("Image and Bitmap GetTotalSize/begin/end") {
+        Image img({3, 2}, Gorgon::Graphics::ColorMode::RGBA);
+        REQUIRE(img.GetTotalSize() == 24);
+        size_t imgCount = 0;
+        for(auto &b : img) {
+            b = static_cast<Byte>(imgCount++);
+        }
+        REQUIRE(imgCount == 24);
+        const Image &cimg = img;
+        REQUIRE(cimg.end() - cimg.begin() == 24);
+        REQUIRE(cimg.begin()[5] == 5);
+
+        Gorgon::Graphics::Bitmap bmp({4, 2}, Gorgon::Graphics::ColorMode::RGBA);
+        REQUIRE(bmp.GetTotalSize() == 32);
+        std::fill(bmp.begin(), bmp.end(), Byte(42));
+        const Gorgon::Graphics::Bitmap &cbmp = bmp;
+        REQUIRE(cbmp.end() - cbmp.begin() == 32);
+        REQUIRE(std::all_of(cbmp.begin(), cbmp.end(), [](Byte b) { return b == 42; }));
+    }
+}

@@ -2085,6 +2085,26 @@ namespace Gorgon :: Containers {
                 return size.Area()*cpp;
             }
 
+            /// Returns a pointer to the first element in the image buffer.
+            T_ *begin() {
+                return data;
+            }
+
+            /// Returns a pointer one past the last element in the image buffer.
+            T_ *end() {
+                return data ? data + GetTotalSize() : nullptr;
+            }
+
+            /// Returns a const pointer to the first element in the image buffer.
+            const T_ *begin() const {
+                return data;
+            }
+
+            /// Returns a const pointer one past the last element in the image buffer.
+            const T_ *end() const {
+                return data ? data + GetTotalSize() : nullptr;
+            }
+
             /// Returns the color mode of the image
             Graphics::ColorMode GetMode() const {
                 return mode;
