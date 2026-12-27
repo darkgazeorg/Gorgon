@@ -19,4 +19,7 @@ void main()
 		}
 	}
 	output_color = texture(diffuse, uv) * tint;
+
+	// Invisible pixels should not write depth, otherwise they hide what is drawn behind them later
+	if(output_color.a <= 0.0) discard;
 }

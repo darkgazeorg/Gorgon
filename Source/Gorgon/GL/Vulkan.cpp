@@ -34,6 +34,9 @@ namespace Gorgon :: GL {
 
 	enum BlendMode { DefaultBlend, MaskBlend, BlendModeCount };
 
+	/// Only the screen has a depth buffer, thus its render pass is not compatible with the one for textures
+	enum TargetType { ScreenTarget, TextureTarget, TargetTypeCount };
+
 	constexpr uint32_t FramesInFlight = 2;
 	constexpr uint32_t DescriptorsPerPool = 1024;
 	constexpr int TextureUnits = 2;
@@ -73,10 +76,10 @@ namespace Gorgon :: GL {
 		uint64_t lastuse = 0; //use tick of the last draw that sampled this texture, 0 if not used
 	};
 
-	/// Pipelines depend on blending and are created when they are first used
+	/// Pipelines depend on blending and the type of the target. They are created when they are first used
 	struct Program {
 		std::vector<char> vertex, fragment;
-		std::unique_ptr<VF::VulkanGraphicsPipeline> pipelines[BlendModeCount];
+		std::unique_ptr<VF::VulkanGraphicsPipeline> pipelines[TargetTypeCount][BlendModeCount];
 	};
 
 	struct Frame {
@@ -89,6 +92,10 @@ namespace Gorgon :: GL {
 		VkSurfaceKHR surface = VK_NULL_HANDLE;
 		VF::VulkanPresenter presenter{};
 		std::vector<VkFramebuffer> framebuffers;
+
+		//Depth is cleared in every frame and frames are executed in order, a single image is enough
+		VF::Image depth{};
+		VkImageView depthview = VK_NULL_HANDLE;
 
 		//Presenting has no fence, thus a semaphore waited by it can only be reused with the same image
 		std::vector<VkSemaphore> renderfinished;
@@ -140,6 +147,7 @@ namespace Gorgon :: GL {
 		VkCommandPool commandpool = VK_NULL_HANDLE;
 
 		VkFormat targetformat = VK_FORMAT_UNDEFINED;
+		VkFormat depthformat = VK_FORMAT_UNDEFINED;
 		VkRenderPass screenpass = VK_NULL_HANDLE;
 		VkRenderPass texturepass = VK_NULL_HANDLE;
 
@@ -265,10 +273,10 @@ namespace Gorgon :: GL {
 			vk->allocator = VF::CreateAllocator(vk->instance, device);
 			vk->commandpool = VF::CreateCommandPool(device, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
 
-			//Textures that are rendered to and the screen use the same format so that the same
-			//pipelines can be used for both. Compatible render passes can only differ in layout.
+			//Textures that are rendered to and the screen use the same color format. Only the screen has depth.
 			vk->targetformat = VF::SwapchainHelpers::ChooseSurfaceFormats(device.physicalDevice, surface, surfaceformats).format;
-			vk->screenpass = VF::CreateColorRenderpass(device.logicalDevice, vk->targetformat, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			vk->depthformat = VF::DepthHelpers::findDepthFormat(device.physicalDevice);
+			vk->screenpass = VF::CreateColorRenderpass(device.logicalDevice, vk->targetformat, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, vk->depthformat);
 			vk->texturepass = VF::CreateColorRenderpass(device.logicalDevice, vk->targetformat, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
 			vk->linearsampler = VF::CreateTextureSampler(device, VK_FILTER_LINEAR);
@@ -479,7 +487,8 @@ namespace Gorgon :: GL {
 
 		void imagebarrier(
 			VkCommandBuffer commandbuffer, VkImage image, VkImageLayout from, VkImageLayout to,
-			VkPipelineStageFlags srcstage, VkAccessFlags srcaccess, VkPipelineStageFlags dststage, VkAccessFlags dstaccess
+			VkPipelineStageFlags srcstage, VkAccessFlags srcaccess, VkPipelineStageFlags dststage, VkAccessFlags dstaccess,
+			VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT
 		) {
 			VkImageMemoryBarrier barrier{};
 			barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -488,7 +497,7 @@ namespace Gorgon :: GL {
 			barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			barrier.image = image;
-			barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+			barrier.subresourceRange = {aspect, 0, 1, 0, 1};
 			barrier.srcAccessMask = srcaccess;
 			barrier.dstAccessMask = dstaccess;
 
@@ -924,6 +933,13 @@ namespace Gorgon :: GL {
 			}
 			ctx.presenter.swapChainImageViews.clear();
 
+			if(ctx.depth.image) {
+				vkDestroyImageView(device, ctx.depthview, nullptr);
+				vmaDestroyImage(vk->allocator, ctx.depth.image, ctx.depth.deviceMemory);
+				ctx.depth = {};
+				ctx.depthview = VK_NULL_HANDLE;
+			}
+
 			if(destroyhandle && ctx.presenter.swapChain) {
 				vkDestroySwapchainKHR(device, ctx.presenter.swapChain, nullptr);
 				ctx.presenter.swapChain = VK_NULL_HANDLE;
@@ -958,8 +974,15 @@ namespace Gorgon :: GL {
 			}
 
 			extent = ctx.presenter.swapchainProperties.imageExtent;
+
+			ctx.depth = VF::Memory::CreateImage(
+				vk->allocator, extent.width, extent.height, vk->depthformat, VK_IMAGE_TILING_OPTIMAL,
+				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VMA_MEMORY_USAGE_GPU_ONLY, 0
+			);
+			ctx.depthview = VF::SwapchainHelpers::CreateImageView(vk->device.logicalDevice, ctx.depth.image, vk->depthformat, VK_IMAGE_ASPECT_DEPTH_BIT);
+
 			for(auto view : ctx.presenter.swapChainImageViews) {
-				ctx.framebuffers.push_back(VF::CreateColorFramebuffer(vk->device.logicalDevice, vk->screenpass, view, extent));
+				ctx.framebuffers.push_back(VF::CreateColorFramebuffer(vk->device.logicalDevice, vk->screenpass, view, extent, ctx.depthview));
 				ctx.renderfinished.push_back(VF::CreateBinarySemaphore(vk->device));
 			}
 
@@ -1023,6 +1046,20 @@ namespace Gorgon :: GL {
 			SC::recordTransitionImageLayout(
 				frame.commandbuffer, ctx.presenter.swapChainImages[ctx.imageindex],
 				VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+			);
+
+			//Depth of the previous frame is discarded, but it could still be in use by that frame
+			constexpr VkPipelineStageFlags depthstages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+			VkImageAspectFlags depthaspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+			if(VF::DepthHelpers::hasStencilComponent(vk->depthformat)) {
+				depthaspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
+			}
+
+			imagebarrier(
+				frame.commandbuffer, ctx.depth.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+				depthstages, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+				depthstages, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+				depthaspect
 			);
 
 			ctx.recording = true;
@@ -1115,21 +1152,24 @@ namespace Gorgon :: GL {
 			vk->target = target;
 		}
 
-		VF::VulkanGraphicsPipeline &getpipeline(Program &program, BlendMode blend) {
-			auto &pipeline = program.pipelines[blend];
+		VF::VulkanGraphicsPipeline &getpipeline(Program &program, TargetType target, BlendMode blend) {
+			auto &pipeline = program.pipelines[target][blend];
 
 			if(pipeline) return *pipeline;
 
 			pipeline = std::make_unique<VF::VulkanGraphicsPipeline>();
 
 			VF::VulkanRenderPass renderpass{};
-			renderpass.renderPass = vk->screenpass;
+			renderpass.renderPass = target == ScreenTarget ? vk->screenpass : vk->texturepass;
 			pipeline->InitDefaultPipeline(vk->current->presenter, renderpass);
 
-			//Quads are flat and drawn in order, they can also be rotated to face any direction
+			//Smaller z is closer. Quads with the same z are drawn in order, which requires equal depth to pass.
 			auto &states = pipeline->__States;
-			states.DepthStencilState.depthTestEnable = VK_FALSE;
-			states.DepthStencilState.depthWriteEnable = VK_FALSE;
+			states.DepthStencilState.depthTestEnable = target == ScreenTarget ? VK_TRUE : VK_FALSE;
+			states.DepthStencilState.depthWriteEnable = target == ScreenTarget ? VK_TRUE : VK_FALSE;
+			states.DepthStencilState.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+
+			//Quads can be rotated to face any direction
 			states.RasterizationState.cullMode = VK_CULL_MODE_NONE;
 
 			auto &colorblend = states.colorBlendAttachement;
@@ -1178,10 +1218,12 @@ namespace Gorgon :: GL {
 		}
 
 		void destroyprogram(Program &program) {
-			for(auto &pipeline : program.pipelines) {
-				if(pipeline) {
-					vkDestroyPipeline(vk->device.logicalDevice, pipeline->pipeline, nullptr);
-					pipeline.reset();
+			for(auto &pipelines : program.pipelines) {
+				for(auto &pipeline : pipelines) {
+					if(pipeline) {
+						vkDestroyPipeline(vk->device.logicalDevice, pipeline->pipeline, nullptr);
+						pipeline.reset();
+					}
 				}
 			}
 		}
@@ -1523,7 +1565,26 @@ namespace Gorgon :: GL {
 
 		if(scissor.extent.width && scissor.extent.height) {
 			RC::ClearColorAttachment(commandbuffer, vk->clearcolor, scissor);
+
+			if(!istargetvalid()) {
+				RC::ClearDepthAttachment(commandbuffer, 1.0f, scissor);
+			}
 		}
+	}
+
+	void ClearDepth() {
+		//textures have no depth
+		if(!vk || istargetvalid()) return;
+
+		auto commandbuffer = beginframe();
+
+		if(!commandbuffer) return;
+
+		auto &ctx = *vk->current;
+
+		beginpass(ctx, commandbuffer);
+
+		RC::ClearDepthAttachment(commandbuffer, 1.0f, {{0, 0}, gettargetextent(ctx)});
 	}
 
 	void SetDefaultClear() {
@@ -1585,7 +1646,7 @@ namespace Gorgon :: GL {
 
 		beginpass(ctx, commandbuffer);
 
-		auto &pipeline = getpipeline(*vk->program, vk->blend);
+		auto &pipeline = getpipeline(*vk->program, istargetvalid() ? TextureTarget : ScreenTarget, vk->blend);
 
 		if(ctx.pipeline != &pipeline) {
 			RC::BindPipeline(pipeline, commandbuffer);
@@ -1635,8 +1696,8 @@ namespace Gorgon :: GL {
 		texture = allocatetexture();
 		createimage(vk->textures[texture], Window::GetMinimumRequiredSize(), Graphics::ColorMode::RGBA, VK_FILTER_NEAREST, true);
 
-		//Texture name is enough to identify the render target. Depth is not created: it has no effect as all
-		//surfaces are coplanar, Gorgon draws them in order.
+		//Texture name is enough to identify the render target. Depth is not created: frame buffers are used for
+		//masks, which are multiplied together and every surface should have an effect regardless of its depth.
 		buffer = texture;
 
 		log << "Frame buffer texture name " << texture << ", size " << vk->textures[texture].size;

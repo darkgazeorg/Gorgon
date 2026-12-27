@@ -59,6 +59,25 @@ namespace Graphics {
         }
     }
 
+    void Layer::preparedepth() {
+        if(surfaces.empty()) return;
+
+        bool hasdepth = false;
+        for(auto &surface : surfaces) {
+            if(surface.HasDepth()) {
+                hasdepth = true;
+                break;
+            }
+        }
+
+        //if z is always 0, drawing order is enough
+        if(hasdepth || depthused) {
+            GL::ClearDepth();
+        }
+
+        depthused = hasdepth;
+    }
+
     void Layer::Render() {
         using namespace internal;
 
@@ -84,6 +103,8 @@ namespace Graphics {
             cliprectangle = {Clip.Left, (ScreenSize.Height-Clip.Top)-Clip.Height(), Clip.Width(), Clip.Height()};
             GL::SetClipRectangle(cliprectangle);
         }
+
+        preparedepth();
 
         ActivateQuadVertices();
         
@@ -223,6 +244,7 @@ namespace Graphics {
     }
 
     GL::FrameBuffer Layer::mask;
+    bool Layer::depthused = false;
     Geometry::Rectangle Layer::cliprectangle;
 
 } }

@@ -70,6 +70,10 @@ namespace Gorgon {
 		/// Clears the window pointed by the active context
 		void Clear();
 
+		/// Clears only the depth of the screen, so that anything drawn afterwards is over the existing contents.
+		/// Clip rectangle is ignored. Has no effect while rendering to a texture that has no depth.
+		void ClearDepth();
+
 		/// Called by Gorgon::SetVSync when the mode is changed. Use Gorgon::SetVSync instead.
 		void VSyncChanged();
 

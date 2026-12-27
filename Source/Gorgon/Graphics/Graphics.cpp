@@ -24,7 +24,8 @@ namespace Gorgon :: Graphics {
 			initialized=true;
 			GL::Initialize();
 
-			Layer::mask.Generate(true);
+			//surfaces of a mask are multiplied together, depth would discard some of them
+			Layer::mask.Generate(false);
 		}
 
 		GL::SetupQuadVertices();

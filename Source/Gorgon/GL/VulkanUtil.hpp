@@ -284,8 +284,10 @@ namespace VulkanAbstraction {
         VkRenderPass CreateRenderpass(VkPhysicalDevice phy, VkDevice log, VkFormat format,VkSampleCountFlagBits samples=VK_SAMPLE_COUNT_1_BIT);
         // Color only render pass that keeps the contents of its attachment, which stays in the given layout
         // before and after the pass. Render passes that differ only in layout are compatible with each other.
-        VkRenderPass CreateColorRenderpass(VkDevice device, VkFormat format, VkImageLayout layout);
-        VkFramebuffer CreateColorFramebuffer(VkDevice device, VkRenderPass renderPass, VkImageView imageView, VkExtent2D extent);
+        // If a depth format is given, a depth attachment that also keeps its contents is added.
+        VkRenderPass CreateColorRenderpass(VkDevice device, VkFormat format, VkImageLayout layout, VkFormat depthFormat = VK_FORMAT_UNDEFINED);
+        // Depth view should be given if and only if the render pass has a depth attachment
+        VkFramebuffer CreateColorFramebuffer(VkDevice device, VkRenderPass renderPass, VkImageView imageView, VkExtent2D extent, VkImageView depthImageView = VK_NULL_HANDLE);
         std::vector<VkFramebuffer> CreateFramebuffers(VkDevice device, VkRenderPass renderPass, const std::vector<VkImageView>& imageViews, VkImageView depthImageView, size_t count, uint32_t width, uint32_t height);
         Image CreateDepthImage(VulkanDevice& device, VulkanPresenter presenter, VmaAllocator allocator);
         VkImageView CreateDepthImageView(VulkanDevice& device, Image depthImage);
@@ -344,6 +346,8 @@ namespace VulkanAbstraction {
             void Draw(VkCommandBuffer& commandBuffer, uint32_t vertexCount, uint32_t instanceCount = 1);
             // Clears the given part of the first color attachment of the active render pass
             void ClearColorAttachment(VkCommandBuffer& commandBuffer, const VkClearColorValue& color, const VkRect2D& rect);
+            // Clears the given part of the depth attachment of the active render pass
+            void ClearDepthAttachment(VkCommandBuffer& commandBuffer, float depth, const VkRect2D& rect);
         }
 
         FrameSyncObjects CreateSyncObjects(VulkanDevice& device, bool createSignaled = true);
@@ -1356,7 +1360,7 @@ namespace VulkanAbstraction {
         }
 #endif
 
-        VkRenderPass CreateColorRenderpass(VkDevice device, VkFormat format, VkImageLayout layout) {
+        VkRenderPass CreateColorRenderpass(VkDevice device, VkFormat format, VkImageLayout layout, VkFormat depthFormat) {
             VkAttachmentDescription colorAttachment{};
             colorAttachment.format = format;
             colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -1374,6 +1378,23 @@ namespace VulkanAbstraction {
             subpass.colorAttachmentCount = 1;
             subpass.pColorAttachments = &colorAttachmentRef;
 
+            const bool hasDepth = depthFormat != VK_FORMAT_UNDEFINED;
+
+            VkAttachmentDescription depthAttachment{};
+            depthAttachment.format = depthFormat;
+            depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+            depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            depthAttachment.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+            VkAttachmentReference depthAttachmentRef{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+            if (hasDepth) {
+                subpass.pDepthStencilAttachment = &depthAttachmentRef;
+            }
+
             // The attachment could have been written or sampled by earlier passes, and it could be sampled by later ones
             std::array<VkSubpassDependency, 2> dependencies{};
             dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -1389,10 +1410,21 @@ namespace VulkanAbstraction {
             dependencies[1].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
             dependencies[1].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
 
+            if (hasDepth) {
+                // Depth written by earlier passes is tested by this one
+                const VkPipelineStageFlags depthStages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+                dependencies[0].srcStageMask |= depthStages;
+                dependencies[0].srcAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+                dependencies[0].dstStageMask |= depthStages;
+                dependencies[0].dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            }
+
+            std::array<VkAttachmentDescription, 2> attachments = {colorAttachment, depthAttachment};
+
             VkRenderPassCreateInfo renderPassInfo{};
             renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-            renderPassInfo.attachmentCount = 1;
-            renderPassInfo.pAttachments = &colorAttachment;
+            renderPassInfo.attachmentCount = hasDepth ? 2 : 1;
+            renderPassInfo.pAttachments = attachments.data();
             renderPassInfo.subpassCount = 1;
             renderPassInfo.pSubpasses = &subpass;
             renderPassInfo.dependencyCount = static_cast<uint32_t>(dependencies.size());
@@ -1405,12 +1437,13 @@ namespace VulkanAbstraction {
             return renderPass;
         }
 
-        VkFramebuffer CreateColorFramebuffer(VkDevice device, VkRenderPass renderPass, VkImageView imageView, VkExtent2D extent) {
+        VkFramebuffer CreateColorFramebuffer(VkDevice device, VkRenderPass renderPass, VkImageView imageView, VkExtent2D extent, VkImageView depthImageView) {
+            VkImageView attachments[] = {imageView, depthImageView};
             VkFramebufferCreateInfo framebufferInfo{};
             framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
             framebufferInfo.renderPass = renderPass;
-            framebufferInfo.attachmentCount = 1;
-            framebufferInfo.pAttachments = &imageView;
+            framebufferInfo.attachmentCount = depthImageView ? 2 : 1;
+            framebufferInfo.pAttachments = attachments;
             framebufferInfo.width = extent.width;
             framebufferInfo.height = extent.height;
             framebufferInfo.layers = 1;
@@ -1902,6 +1935,16 @@ namespace VulkanAbstraction {
                 attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
                 attachment.colorAttachment = 0;
                 attachment.clearValue.color = color;
+                VkClearRect clearRect{};
+                clearRect.rect = rect;
+                clearRect.baseArrayLayer = 0;
+                clearRect.layerCount = 1;
+                vkCmdClearAttachments(commandBuffer, 1, &attachment, 1, &clearRect);
+            }
+            void ClearDepthAttachment(VkCommandBuffer& commandBuffer, float depth, const VkRect2D& rect) {
+                VkClearAttachment attachment{};
+                attachment.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+                attachment.clearValue.depthStencil = {depth, 0};
                 VkClearRect clearRect{};
                 clearRect.rect = rect;
                 clearRect.baseArrayLayer = 0;

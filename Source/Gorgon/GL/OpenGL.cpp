@@ -301,4 +301,12 @@ namespace Gorgon :: GL {
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	}
 
+	void ClearDepth() {
+		bool clip = IsClipEnabled();
+
+		if(clip) SetClipEnabled(false);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		if(clip) SetClipEnabled(true);
+	}
+
 }
