@@ -4528,3 +4528,175 @@ TEST_CASE("Grid<bool> 1-byte storage, views, selections, algorithms, and logical
         REQUIRE(mask.KeepEmpty().IsEmpty());
     }
 }
+
+TEST_CASE("ForEachTrue walks truthy cells across Grid, views, and selections", "[Grid][GridView][GridSelection][Bool]") {
+    Grid<bool> g = {
+        {false, true,  false, true },
+        {false, false, false, false},
+        {true,  false, true,  false},
+    };
+    const Grid<bool> &cg = g;
+
+    SECTION("Callback signatures on Grid and const Grid") {
+        std::vector<Point> byXY;
+        cg.ForEachTrue([&](int x, int y) { byXY.push_back({x, y}); });
+        REQUIRE(byXY == std::vector<Point>{{1, 0}, {3, 0}, {0, 2}, {2, 2}});
+
+        std::vector<Point> byPt;
+        cg.ForEachTrue([&](Point p) { byPt.push_back(p); });
+        REQUIRE(byPt == byXY);
+
+        std::vector<Point> byAutoXY;
+        cg.ForEachTrue([&](auto x, auto y) { byAutoXY.push_back({x, y}); });
+        REQUIRE(byAutoXY == byXY);
+
+        std::vector<Point> byAutoPt;
+        cg.ForEachTrue([&](auto p) { byAutoPt.push_back(p); });
+        REQUIRE(byAutoPt == byXY);
+
+        std::vector<Point> byPtVal;
+        cg.ForEachTrue([&](Point p, const bool &v) {
+            REQUIRE(v == true);
+            byPtVal.push_back(p);
+        });
+        REQUIRE(byPtVal == byXY);
+
+        std::vector<Point> byXYVal;
+        cg.ForEachTrue([&](int x, int y, const bool &v) {
+            REQUIRE(v == true);
+            byXYVal.push_back({x, y});
+        });
+        REQUIRE(byXYVal == byXY);
+
+        int countOnly = 0;
+        cg.ForEachTrue([&](const bool &v) {
+            REQUIRE(v == true);
+            ++countOnly;
+        });
+        REQUIRE(countOnly == 4);
+
+        // Mutating via (int, int, bool &)
+        Grid<bool> mut = g.Duplicate();
+        mut.ForEachTrue([](int x, int y, bool &v) {
+            if(y == 0 && x == 1) {
+                v = false;
+            }
+        });
+        REQUIRE(mut(1, 0) == false);
+        REQUIRE(mut(3, 0) == true);
+        REQUIRE(mut(0, 2) == true);
+        REQUIRE(mut(2, 2) == true);
+    }
+
+    SECTION("GridView and Slice local coordinates") {
+        auto view = g.GetView();
+        std::vector<Point> fromView;
+        view.ForEachTrue([&](int x, int y) { fromView.push_back({x, y}); });
+        REQUIRE(fromView == std::vector<Point>{{1, 0}, {3, 0}, {0, 2}, {2, 2}});
+
+        const auto cview = cg.Slice(1, 0, 3, 3);
+        std::vector<Point> fromSlice;
+        cview.ForEachTrue([&](int x, int y) { fromSlice.push_back({x, y}); });
+        REQUIRE(fromSlice == std::vector<Point>{{0, 0}, {2, 0}, {1, 2}});
+
+        auto mutSlice = g.Slice(1, 0, 3, 3);
+        mutSlice.ForEachTrue([](int x, int y, bool &v) {
+            if(x == 2 && y == 0) {
+                v = false;
+            }
+        });
+        REQUIRE(g(3, 0) == false);
+        g(3, 0) = true;
+    }
+
+    SECTION("GridSelection, RowSelection, and ColumnSelection") {
+        GridSelection<bool> sel(g, {{0, 0}, {1, 0}, {2, 1}, {2, 2}});
+        const auto &csel = sel;
+        std::vector<Point> fromSel;
+        csel.ForEachTrue([&](Point p) { fromSel.push_back(p); });
+        REQUIRE(fromSel == std::vector<Point>{{1, 0}, {2, 2}});
+
+        sel.ForEachTrue([](int x, int y, bool &v) {
+            if(x == 2 && y == 2) {
+                v = false;
+            }
+        });
+        REQUIRE(g(2, 2) == false);
+        g(2, 2) = true;
+
+        RowSelection<bool> rsel(g, {0, 1});
+        const auto &crsel = rsel;
+        std::vector<Point> fromRows;
+        crsel.ForEachTrue([&](int x, int y) { fromRows.push_back({x, y}); });
+        REQUIRE(fromRows == std::vector<Point>{{1, 0}, {3, 0}});
+
+        rsel.ForEachTrue([](int x, int y, bool &v) {
+            if(x == 1 && y == 0) {
+                v = false;
+            }
+        });
+        REQUIRE(g(1, 0) == false);
+        g(1, 0) = true;
+
+        ColumnSelection<bool> colsel(g, {0, 2});
+        const auto &ccols = colsel;
+        std::vector<Point> fromCols;
+        ccols.ForEachTrue([&](int x, int y) { fromCols.push_back({x, y}); });
+        REQUIRE(fromCols == std::vector<Point>{{0, 2}, {2, 2}});
+
+        colsel.ForEachTrue([](int x, int y, bool &v) {
+            if(x == 0 && y == 2) {
+                v = false;
+            }
+        });
+        REQUIRE(g(0, 2) == false);
+        g(0, 2) = true;
+    }
+
+    SECTION("Free function Gorgon::Containers::ForEachTrue") {
+        std::vector<Point> out;
+        Gorgon::Containers::ForEachTrue(g, [&](Point p) { out.push_back(p); });
+        REQUIRE(out == std::vector<Point>{{1, 0}, {3, 0}, {0, 2}, {2, 2}});
+
+        out.clear();
+        Gorgon::Containers::ForEachTrue(cg, [&](int x, int y) { out.push_back({x, y}); });
+        REQUIRE(out == std::vector<Point>{{1, 0}, {3, 0}, {0, 2}, {2, 2}});
+
+        out.clear();
+        Gorgon::Containers::ForEachTrue(g.GetView(), [&](int x, int y) { out.push_back({x, y}); });
+        REQUIRE(out == std::vector<Point>{{1, 0}, {3, 0}, {0, 2}, {2, 2}});
+
+        GridSelection<bool> sel(g, {{0, 0}, {1, 0}, {2, 2}});
+        out.clear();
+        Gorgon::Containers::ForEachTrue(sel, [&](Point p) { out.push_back(p); });
+        REQUIRE(out == std::vector<Point>{{1, 0}, {2, 2}});
+
+        RowSelection<bool> rsel(g, {2});
+        out.clear();
+        Gorgon::Containers::ForEachTrue(rsel, [&](int x, int y) { out.push_back({x, y}); });
+        REQUIRE(out == std::vector<Point>{{0, 2}, {2, 2}});
+
+        ColumnSelection<bool> colsel(g, {3});
+        out.clear();
+        Gorgon::Containers::ForEachTrue(colsel, [&](int x, int y) { out.push_back({x, y}); });
+        REQUIRE(out == std::vector<Point>{{3, 0}});
+    }
+
+    SECTION("Truthy non-bool grid (Grid<int>)") {
+        Grid<int> ints = {
+            {0, 5, 0},
+            {-2, 0, 9},
+        };
+        std::vector<std::pair<Point, int>> visited;
+        ints.ForEachTrue([&](int x, int y, int &v) {
+            visited.push_back({{x, y}, v});
+        });
+        REQUIRE(visited.size() == 3);
+        REQUIRE(visited[0].first == Point{1, 0});
+        REQUIRE(visited[0].second == 5);
+        REQUIRE(visited[1].first == Point{0, 1});
+        REQUIRE(visited[1].second == -2);
+        REQUIRE(visited[2].first == Point{2, 1});
+        REQUIRE(visited[2].second == 9);
+    }
+}

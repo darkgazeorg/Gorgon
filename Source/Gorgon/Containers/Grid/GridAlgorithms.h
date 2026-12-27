@@ -263,6 +263,138 @@ namespace Gorgon::Containers {
     }
 
     // =========================================================================
+    // ForEachTrue
+    // =========================================================================
+
+    /// Calls fn for every truthy (set) element in view. Supports `(int x, int y)`, `(Point)`, `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(GridView<T_, Traits_> view, Fn_ &&fn) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                auto &v = view(x, y);
+                if(static_cast<bool>(v)) {
+                    internal::InvokeForEachTrue(fn, Geometry::Point{x, y}, v);
+                }
+            }
+        }
+    }
+
+    /// Calls fn for every truthy (set) element in grid. Supports `(int x, int y)`, `(Point)`, `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(Grid<T_, Traits_> &grid, Fn_ &&fn) {
+        ForEachTrue(grid.GetView(), std::forward<Fn_>(fn));
+    }
+
+    /// Calls fn for every truthy (set) element in a const grid.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(const Grid<T_, Traits_> &grid, Fn_ &&fn) {
+        ForEachTrue(grid.GetView(), std::forward<Fn_>(fn));
+    }
+
+    /// Calls fn for every truthy (set) selected element in selection.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(GridSelection<T_, Traits_> &selection, Fn_ &&fn) {
+        const auto &pts = selection.GetPoints();
+        for(size_t i = 0; i < pts.GetSize(); ++i) {
+            auto &v = selection[i];
+            if(static_cast<bool>(v)) {
+                internal::InvokeForEachTrue(fn, pts[i], v);
+            }
+        }
+    }
+
+    /// Calls fn for every truthy (set) selected element in a const selection.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(const GridSelection<T_, Traits_> &selection, Fn_ &&fn) {
+        const auto &pts = selection.GetPoints();
+        for(size_t i = 0; i < pts.GetSize(); ++i) {
+            const auto &v = selection[i];
+            if(static_cast<bool>(v)) {
+                internal::InvokeForEachTrue(fn, pts[i], v);
+            }
+        }
+    }
+
+    /// Calls fn for every truthy (set) cell in all rows referenced by selection.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(RowSelection<T_, Traits_> &selection, Fn_ &&fn) {
+        const int w = selection.GetGridSize().Width;
+        for(int r : selection.GetIndices()) {
+            auto row = GridView<T_, Traits_>(selection.GetData() + std::ptrdiff_t(r) * selection.GetStride().Height,
+                                             {w, 1}, selection.GetStride(),
+                                             {selection.GetOrigin().X, selection.GetOrigin().Y + r});
+            for(int x = 0; x < w; ++x) {
+                auto &v = row(x, 0);
+                if(static_cast<bool>(v)) {
+                    internal::InvokeForEachTrue(fn, Geometry::Point{x, r}, v);
+                }
+            }
+        }
+    }
+
+    /// Calls fn for every truthy (set) cell in all rows referenced by a const RowSelection.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(const RowSelection<T_, Traits_> &selection, Fn_ &&fn) {
+        const int w = selection.GetGridSize().Width;
+        for(int r : selection.GetIndices()) {
+            auto row = GridView<const T_, Traits_>(selection.GetData() + std::ptrdiff_t(r) * selection.GetStride().Height,
+                                                   {w, 1}, selection.GetStride(),
+                                                   {selection.GetOrigin().X, selection.GetOrigin().Y + r});
+            for(int x = 0; x < w; ++x) {
+                const auto &v = row(x, 0);
+                if(static_cast<bool>(v)) {
+                    internal::InvokeForEachTrue(fn, Geometry::Point{x, r}, v);
+                }
+            }
+        }
+    }
+
+    /// Calls fn for every truthy (set) cell in all columns referenced by selection.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(ColumnSelection<T_, Traits_> &selection, Fn_ &&fn) {
+        const int h = selection.GetGridSize().Height;
+        for(int c : selection.GetIndices()) {
+            auto col = GridView<T_, Traits_>(selection.GetData() + std::ptrdiff_t(c) * selection.GetStride().Width,
+                                             {1, h}, selection.GetStride(),
+                                             {selection.GetOrigin().X + c, selection.GetOrigin().Y});
+            for(int y = 0; y < h; ++y) {
+                auto &v = col(0, y);
+                if(static_cast<bool>(v)) {
+                    internal::InvokeForEachTrue(fn, Geometry::Point{c, y}, v);
+                }
+            }
+        }
+    }
+
+    /// Calls fn for every truthy (set) cell in all columns referenced by a const ColumnSelection.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<T_> &>, int> = 0>
+    void ForEachTrue(const ColumnSelection<T_, Traits_> &selection, Fn_ &&fn) {
+        const int h = selection.GetGridSize().Height;
+        for(int c : selection.GetIndices()) {
+            auto col = GridView<const T_, Traits_>(selection.GetData() + std::ptrdiff_t(c) * selection.GetStride().Width,
+                                                   {1, h}, selection.GetStride(),
+                                                   {selection.GetOrigin().X + c, selection.GetOrigin().Y});
+            for(int y = 0; y < h; ++y) {
+                const auto &v = col(0, y);
+                if(static_cast<bool>(v)) {
+                    internal::InvokeForEachTrue(fn, Geometry::Point{c, y}, v);
+                }
+            }
+        }
+    }
+
+    // =========================================================================
     // FindRows / FindColumns
     // =========================================================================
 
@@ -1351,6 +1483,18 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void GridSelection<T_, Traits_>::ForEachTrue(Fn_ &&fn) {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void GridSelection<T_, Traits_>::ForEachTrue(Fn_ &&fn) const {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
     template<class Fn_>
     void RowSelection<T_, Traits_>::ForEach(Fn_ &&fn) {
         Containers::ForEach(*this, std::forward<Fn_>(fn));
@@ -1360,6 +1504,18 @@ namespace Gorgon::Containers {
     template<class Fn_>
     void RowSelection<T_, Traits_>::ForEach(Fn_ &&fn) const {
         Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void RowSelection<T_, Traits_>::ForEachTrue(Fn_ &&fn) {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void RowSelection<T_, Traits_>::ForEachTrue(Fn_ &&fn) const {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
     }
 
     template<class T_, class Traits_>
@@ -1402,6 +1558,18 @@ namespace Gorgon::Containers {
     template<class Fn_>
     void ColumnSelection<T_, Traits_>::ForEach(Fn_ &&fn) const {
         Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void ColumnSelection<T_, Traits_>::ForEachTrue(Fn_ &&fn) {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void ColumnSelection<T_, Traits_>::ForEachTrue(Fn_ &&fn) const {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
     }
 
     template<class T_, class Traits_>
@@ -1483,6 +1651,18 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void GridView<T_, Traits_>::ForEachTrue(Fn_ &&fn) {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void GridView<T_, Traits_>::ForEachTrue(Fn_ &&fn) const {
+        Containers::ForEachTrue(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
     template<class URBG_, class U_, std::enable_if_t<!std::is_const_v<U_>, int>>
     void GridView<T_, Traits_>::Shuffle(URBG_ &&rng) {
         Containers::Shuffle(*this, std::forward<URBG_>(rng));
@@ -1504,6 +1684,18 @@ namespace Gorgon::Containers {
     template<class Fn_>
     void Grid<T_, Traits_>::ForEach(Fn_ &&fn) const {
         Containers::ForEach(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void Grid<T_, Traits_>::ForEachTrue(Fn_ &&fn) {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int>>
+    void Grid<T_, Traits_>::ForEachTrue(Fn_ &&fn) const {
+        Containers::ForEachTrue(*this, std::forward<Fn_>(fn));
     }
 
     template<class T_, class Traits_>

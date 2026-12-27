@@ -636,6 +636,14 @@ namespace Gorgon::Containers {
         template<class Fn_>
         void ForEach(Fn_ &&fn) const;
 
+        /// Calls fn for every truthy (set) selected element. Supports `(int x, int y)`, `(Point)`, `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn);
+
+        /// Calls fn for every truthy (set) selected element in a const selection.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn) const;
+
         /// Randomly shuffles the values at the selected coordinates using the given RNG.
         template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle(URBG_ &&rng);
@@ -1354,6 +1362,14 @@ namespace Gorgon::Containers {
         template<class Fn_>
         void ForEach(Fn_ &&fn) const;
 
+        /// Calls fn for every truthy (set) cell in all selected rows. Supports `(int x, int y)`, `(Point)`, `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn);
+
+        /// Calls fn for every truthy (set) cell in all selected rows of a const selection.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn) const;
+
         /// Randomly shuffles the selected rows (swapping entire rows) using the given RNG.
         template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>
         void Shuffle(URBG_ &&rng);
@@ -1715,6 +1731,14 @@ namespace Gorgon::Containers {
         /// Calls fn for every cell in all selected columns of a const selection.
         template<class Fn_>
         void ForEach(Fn_ &&fn) const;
+
+        /// Calls fn for every truthy (set) cell in all selected columns. Supports `(int x, int y)`, `(Point)`, `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn);
+
+        /// Calls fn for every truthy (set) cell in all selected columns of a const selection.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn) const;
 
         /// Randomly shuffles the selected columns (swapping entire columns) using the given RNG.
         template<class URBG_, class U_ = T_, std::enable_if_t<!std::is_const_v<U_>, int> = 0>

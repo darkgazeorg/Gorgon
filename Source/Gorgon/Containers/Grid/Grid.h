@@ -543,6 +543,14 @@ namespace Gorgon::Containers {
         template<class Fn_>
         void ForEach(Fn_ &&fn) const;
 
+        /// Calls fn for every truthy (set) element in this grid. Supports `(int x, int y)`, `(Point)`, `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn);
+
+        /// Calls fn for every truthy (set) element in this const grid.
+        template<class Fn_, class U_ = T_, std::enable_if_t<std::is_constructible_v<bool, const std::remove_const_t<U_> &>, int> = 0>
+        void ForEachTrue(Fn_ &&fn) const;
+
         /// Randomly shuffles all elements in this grid using the given RNG.
         template<class URBG_>
         void Shuffle(URBG_ &&rng);

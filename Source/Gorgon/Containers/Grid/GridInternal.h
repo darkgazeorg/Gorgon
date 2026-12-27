@@ -771,6 +771,26 @@ namespace Gorgon::Containers {
             }
         }
 
+        /// Dispatches a ForEachTrue callback accepting `(int, int)`, `(Point)`, `(Point, T&)`, `(int, int, T&)`, or `(T&)`.
+        template<class Fn_, class ElemT_>
+        void InvokeForEachTrue(Fn_ &&fn, Geometry::Point p, ElemT_ &value) {
+            if constexpr (std::is_invocable_v<Fn_ &, int, int>) {
+                fn(p.X, p.Y);
+            }
+            else if constexpr (std::is_invocable_v<Fn_ &, Geometry::Point>) {
+                fn(p);
+            }
+            else if constexpr (std::is_invocable_v<Fn_ &, Geometry::Point, ElemT_ &>) {
+                fn(p, value);
+            }
+            else if constexpr (std::is_invocable_v<Fn_ &, int, int, ElemT_ &>) {
+                fn(p.X, p.Y, value);
+            }
+            else {
+                fn(value);
+            }
+        }
+
         /// Dispatches a FloodFind / FloodFill predicate accepting (Point, const T&) or (const T&).
         template<class Pred_, class RawT_>
         bool InvokeCellPred(Pred_ &&pred, Geometry::Point p, const RawT_ &value) {
