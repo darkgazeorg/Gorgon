@@ -1,6 +1,7 @@
 #include "Gorgon/Enum.h"
 #include "Gorgon/Graphics/Color.h"
 #include "Gorgon/Input/Mouse.h"
+#include "Gorgon/Types.h"
 #include "Gorgon/UI/Dimension.h"
 #include "Gorgon/UI/RadioControl.h"
 #include "Gorgon/Widgets/Numberbox.h"
@@ -56,7 +57,14 @@ struct Tile {
         return type == Wall;
     }
 
-    bool Highlighted = false;
+    float MoveCost() const {
+        switch(type) {
+            case Grass: return 1.5f;
+            case Dirt: return 1.0f;
+            case Water: return -1.0f;
+            default: return -1.0f;
+        }
+    }
 };
 
 struct TileTraits : Gorgon::Containers::GridTraits<Tile, TileTraits> {
@@ -82,23 +90,31 @@ DefineEnumStringsCM(Tile, Type, {
 enum class Operation {
     SetTile,
     FloodFill,
-    Visible
+    Visible,
+    Cone, //same as visible but uses a 90 degree cone instead of a circle, uses `to` determine the direction of the cone.
+    PathFind,
 };
 
 DefineEnumStrings(Operation, {
     {Operation::SetTile, "Set"},
     {Operation::FloodFill, "Fill"},
     {Operation::Visible, "Visible"},
+    {Operation::Cone, "Cone"},
+    {Operation::PathFind, "Path"},
 });
 
 int Main(const std::vector<std::string> &args) {
+    using Gorgon::PI;
     Gorgon::Initialize("gridtest");
     UI::Window window({1135, 880}, "Grid Test");
     UI::Initialize(8);
 
     const int W = 32, H = 32;
+    Point from = {16, 32};
+    Point to = {32, 16};
     
     Grid<Tile, TileTraits> map(35, 25);
+    Grid<bool> highlighted(map.GetSize());
 
 
     Widgets::Panel tools(Gorgon::Widgets::Registry::Panel_Top);
@@ -133,14 +149,6 @@ int Main(const std::vector<std::string> &args) {
         operation.Add(e, chk);
     }
 
-    operation.ChangedEvent.Register([&](Operation e) {
-        if(e != Operation::Visible) {
-            map.ForEach([](auto &t) {
-                t.Highlighted = false;
-            });
-        }
-    });
-
     window.ClosingEvent.Register([&]() {
         window.Quit();
     });
@@ -149,9 +157,6 @@ int Main(const std::vector<std::string> &args) {
     window.AddUnder(layerbox);
 
     layerbox.Resize(100_perc, UI::Pixels(window.GetHeight() - layerbox.GetCurrentLocation().Y));
-
-
-
 
 
     Graphics::Layer layer;
@@ -170,25 +175,40 @@ int Main(const std::vector<std::string> &args) {
     auto render = [&]() {
         layer.Clear();
 
-        for(int y = 0; y < map.GetHeight(); ++y) {
-            for(int x = 0; x < map.GetWidth(); ++x) {
-                auto &tile = map(x, y);
-
-                Graphics::RGBA color;
-                
-                switch(tile.type) {
-                    case Tile::Empty: color = {Color::Black, Color::Blue, 0.2}; break;
-                    case Tile::Grass: color = Color::GrassGreen; break;
-                    case Tile::Dirt: color = Color::LightBrown; break;
-                    case Tile::Wall: color = Color::DarkGrey; break;
-                    case Tile::Water: color = Color::SeaBlue; break;
-                }
-                
-                layer.Draw(x * W, y * H, W - 1, H - 1, color);
-                if(tile.Highlighted) highlight.Draw(layer, x * W-1, y * H-1);
+        map.ForEach([&](int x, int y, const Tile &tile) {
+            Graphics::RGBA color;
+            
+            switch(tile.type) {
+                case Tile::Empty: color = {Color::Black, Color::Blue, 0.2}; break;
+                case Tile::Grass: color = Color::GrassGreen; break;
+                case Tile::Dirt: color = Color::LightBrown; break;
+                case Tile::Wall: color = Color::DarkGrey; break;
+                case Tile::Water: color = Color::SeaBlue; break;
             }
-        }
+            
+            layer.Draw(x * W, y * H, W - 1, H - 1, color);
+        });
+
+        highlighted.ForEachTrue([&](int x, int y){
+            highlight.Draw(layer, x * W-1, y * H-1);
+        });
     };
+
+    operation.ChangedEvent.Register([&](Operation e) {
+        if(e != Operation::Visible && e != Operation::PathFind && e != Operation::Cone) {
+            highlighted.Clear();
+            render();
+        }
+        else if(e == Operation::PathFind) {
+            highlighted.Clear();
+            map.FindPath(from, to).On(highlighted).Fill(true);
+            render();
+        }
+        else {
+            highlighted.Clear();
+            render();
+        }
+    });
 
     Input::Layer mouse;
     layerbox.GetLayer().Add(mouse);
@@ -214,9 +234,28 @@ int Main(const std::vector<std::string> &args) {
             if(!tiletype.List.HasSelectedItem()) return true;
 
             map.FloodFill(p, tiletype.Get());
-            render();
+        }
+        else if(operation == Operation::Cone) {
+            if(btn == Input::Mouse::Button::Right) {
+                to = p;
+            }
+
+            highlighted.Clear();
+            map.VisibleCells(p, to.Angle(p), PI/3, radius.Get()).On(highlighted).Fill(true);
+        }
+        else if(operation == Operation::PathFind) {
+            if(btn == Input::Mouse::Button::Left) {
+                from = p;
+            }
+            else if(btn == Input::Mouse::Button::Right) {
+                to = p;
+            }
+
+            highlighted.Clear();
+            map.FindPath(from, to).On(highlighted).Fill(true);
         }
 
+        render();
         return false;
     });
     mouse.SetMove([&](Point p) {
@@ -229,17 +268,31 @@ int Main(const std::vector<std::string> &args) {
             render();
         }
         else if(operation == Operation::Visible) {
-            map.ForEach([](auto &t) {
-                t.Highlighted = false;
-            });
-            map.VisibleCells(p, radius.Get()).ForEach([](auto &t) {
-                t.Highlighted = true;
-            });
+            highlighted.Clear();
+            
+            map.VisibleCells(p, radius.Get()).On(highlighted).Fill(true);
             render();
         }
+        else if(operation == Operation::Cone) {
+            highlighted.Clear();
+            map.VisibleCells(p, to.Angle(p), PI/3, radius.Get()).On(highlighted).Fill(true);
+            render();
+        }
+        
 
         return true;
     });
+
+    mouse.SetOver([&]() {
+        //nothing, just to catch out event.
+    });
+
+    mouse.SetOut([&]() {
+        if(operation == Operation::Visible) {
+            highlighted.Clear();
+            render();
+        }
+    });    
 
 
     render();
