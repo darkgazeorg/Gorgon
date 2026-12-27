@@ -1,11 +1,11 @@
-#include "Gorgon/Enum.h"
-#include "Gorgon/Graphics/Color.h"
-#include "Gorgon/Input/Mouse.h"
-#include "Gorgon/Types.h"
-#include "Gorgon/UI/Dimension.h"
-#include "Gorgon/UI/RadioControl.h"
-#include "Gorgon/Widgets/Numberbox.h"
-#include "Gorgon/Widgets/Registry.h"
+#include <Gorgon/Enum.h>
+#include <Gorgon/Graphics/Color.h>
+#include <Gorgon/Input/Mouse.h>
+#include <Gorgon/Types.h>
+#include <Gorgon/UI/Dimension.h>
+#include <Gorgon/UI/RadioControl.h>
+#include <Gorgon/Widgets/Numberbox.h>
+#include <Gorgon/Widgets/Registry.h>
 #include <Gorgon/EntryPoint.h>
 #include <Gorgon/UI/Window.h>
 #include <Gorgon/UI.h>
@@ -21,6 +21,7 @@
 #include <Gorgon/Widgets/Label.h>
 #include <Gorgon/Input/Layer.h>
 
+#include <chrono>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -46,6 +47,10 @@ struct Tile {
     };
 
     Tile(Type type = Empty) : type(type) { }
+
+    operator Type() const {
+        return type;
+    }
 
     Type type = Empty;
 
@@ -106,8 +111,9 @@ enum class Operation {
     SetTile,
     FloodFill,
     Visible,
-    Cone, //same as visible but uses a 90 degree cone instead of a circle, uses `to` determine the direction of the cone.
+    Cone, //same as visible but uses a 60 degree cone instead of a circle, uses `to` determine the direction of the cone.
     PathFind,
+    Circle, //using pathing distance
 };
 
 DefineEnumStrings(Operation, {
@@ -116,6 +122,7 @@ DefineEnumStrings(Operation, {
     {Operation::Visible, "Visible"},
     {Operation::Cone, "Cone"},
     {Operation::PathFind, "Path"},
+    {Operation::Circle, "Circle"},
 });
 
 int Main(const std::vector<std::string> &args) {
@@ -144,6 +151,13 @@ int Main(const std::vector<std::string> &args) {
         }
     }
     Grid<bool> highlighted(map.GetSize());
+
+    struct UndoState {
+        Grid<Tile::Type> grid;
+        std::chrono::time_point<std::chrono::steady_clock> first, last;
+    };
+
+    std::vector<UndoState> undoStack;
 
 
     Widgets::Panel tools(Gorgon::Widgets::Registry::Panel_Top);
@@ -177,6 +191,7 @@ int Main(const std::vector<std::string> &args) {
         tools.AddNextTo(chk);
         operation.Add(e, chk);
     }
+    operation = Operation::Circle;
 
     window.ClosingEvent.Register([&]() {
         window.Quit();
@@ -196,8 +211,8 @@ int Main(const std::vector<std::string> &args) {
     highlight.Clear();
     highlight.ForAllPixels([&](int x, int y) {
         if(x == 0 || y == 0 || x == W || y == H) highlight.SetRGBAAt(x, y, Color::Black);
-        else if((x + y) % 2) highlight.SetRGBAAt(x, y, {Color::DarkGrey, 128});
-        else highlight.SetRGBAAt(x, y, {Color::LightGrey, 128});
+        else if((x + y) % 2) highlight.SetRGBAAt(x, y, {Color::Black, 128});
+        else highlight.SetRGBAAt(x, y, {Color::White, 128});
     });
     highlight.Prepare();
 
@@ -224,11 +239,7 @@ int Main(const std::vector<std::string> &args) {
     };
 
     operation.ChangedEvent.Register([&](Operation e) {
-        if(e != Operation::Visible && e != Operation::PathFind && e != Operation::Cone) {
-            highlighted.Clear();
-            render();
-        }
-        else if(e == Operation::PathFind) {
+        if(e == Operation::PathFind) {
             highlighted.Clear();
             map.FindPath(from, to).On(highlighted).Fill(true);
             render();
@@ -242,6 +253,55 @@ int Main(const std::vector<std::string> &args) {
     Input::Layer mouse;
     layerbox.GetLayer().Add(mouse);
     mouse.Move(1, 1);
+
+    auto push_undo = [&]() {
+        bool createNew = true;
+        if(!undoStack.empty()) {
+            auto &last = undoStack.back();
+            auto now = std::chrono::steady_clock::now();
+            if(
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - last.last).count() < 750 &&
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - last.first).count() < 5000
+            ) {
+                createNew = false;
+                last.last = now;
+            }
+        }
+        if(createNew) {
+            undoStack.push_back({map.ToGrid<Tile::Type>(), std::chrono::steady_clock::now(), std::chrono::steady_clock::now()});
+
+            if(undoStack.size() > 10) {
+                undoStack.erase(begin(undoStack), begin(undoStack) + (undoStack.size() - 10));
+            }
+        }
+    };
+
+    auto undo = [&]() {
+        if(undoStack.empty()) return;
+
+        auto &last = undoStack.back();
+        map.CopyFrom(last.grid, 0, 0);
+        undoStack.pop_back();
+        render();
+    };
+
+    tools.AddNextTo(" ", radius).Resize(1, 1);
+
+    Widgets::Button undobtn;
+    undobtn.SetText("Undo");
+    undobtn.SetWidth(2);
+    undobtn.ClickEvent.Register(undo);
+    tools.AddNextTo(undobtn);
+
+    Widgets::Button clear;
+    clear.SetText("Clear");
+    clear.SetWidth(2);
+    clear.ClickEvent.Register([&]() {
+        push_undo();
+        map.Clear();
+        render();
+    });
+    tools.AddNextTo(clear);
 
     bool button_down = false;
     mouse.SetDown([&](Point p, auto btn) {
@@ -261,6 +321,8 @@ int Main(const std::vector<std::string> &args) {
         }
         else if(operation == Operation::FloodFill) {
             if(!tiletype.List.HasSelectedItem()) return true;
+
+            push_undo();
 
             map.FloodFill(p, tiletype.Get());
         }
@@ -290,9 +352,12 @@ int Main(const std::vector<std::string> &args) {
     mouse.SetMove([&](Point p) {
         p = p / Gorgon::Geometry::Size(W, H);
 
+        if(!map.IsInside(p)) return true;
+
         if(button_down && operation == Operation::SetTile) {
             if(!tiletype.List.HasSelectedItem()) return true;
 
+            push_undo();
             map(p.X, p.Y).type = tiletype;
             render();
         }
@@ -305,6 +370,20 @@ int Main(const std::vector<std::string> &args) {
         else if(operation == Operation::Cone) {
             highlighted.Clear();
             map.VisibleCells(p, to.Angle(p), PI/3, radius.Get()).On(highlighted).Fill(true);
+            render();
+        }
+        else if(operation == Operation::Circle) {
+            highlighted.Clear();
+            
+            // Find all the tiles that are accessible within the number of steps specified by the radius.
+            map.Circle(p, radius.Get()+1, Gorgon::Containers::DistanceMetric::Walking).Filter([&](Point t, const Tile &tile) {
+                if(!tile.IsWalkable()) return false;
+
+                float cost;
+                map.FindPath(p, t, cost);
+
+                return cost <= radius.Get();
+            }).On(highlighted).Fill(true);
             render();
         }
         

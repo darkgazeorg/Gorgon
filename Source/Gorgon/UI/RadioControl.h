@@ -92,6 +92,8 @@ namespace Gorgon :: UI {
         /// in the, it will be selected, if not, nothing will be selected.
         RadioControl &operator =(const T_ value) {
             Set(value);
+
+            return *this;
         }
         
         /// Returns the current value
