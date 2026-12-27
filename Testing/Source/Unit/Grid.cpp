@@ -5044,3 +5044,157 @@ TEST_CASE("FindPath totalCost output parameter", "[Grid][FindPath]") {
         REQUIRE(hl(3, 0) == true);
     }
 }
+
+TEST_CASE("ReachableCells single-pass Dijkstra movement range", "[Grid][ReachableCells]") {
+    SECTION("4-way, 8-way diagonal cost, and corner cutting") {
+        Grid<int> open(5, 5, 0);
+        const Grid<int> &copen = open;
+
+        auto r4 = open.ReachableCells(Point{2, 2}, 1.0f, Connectivity::Four);
+        REQUIRE(r4.GetCount() == 5);
+        REQUIRE(r4.Contains({2, 2}));
+        REQUIRE(r4.Contains({1, 2}));
+        REQUIRE(r4.Contains({3, 2}));
+        REQUIRE(r4.Contains({2, 1}));
+        REQUIRE(r4.Contains({2, 3}));
+
+        auto r4NoOrigin = copen.ReachableCells(2, 2, 1.0f, Connectivity::Four, false);
+        REQUIRE(r4NoOrigin.GetCount() == 4);
+        REQUIRE_FALSE(r4NoOrigin.Contains({2, 2}));
+
+        // Diagonal cost is sqrt(2) > 1.0, so budget 1.0 only reaches orthogonal neighbors
+        auto r8Budget1 = open.ReachableCells(Point{2, 2}, 1.0f, Connectivity::Eight);
+        REQUIRE(r8Budget1.GetCount() == 5);
+
+        // Budget 1.5 includes all 4 diagonals too (9 cells total)
+        auto r8Budget15 = open.ReachableCells(Point{2, 2}, 1.5f, Connectivity::Eight);
+        REQUIRE(r8Budget15.GetCount() == 9);
+
+        // Corner cutting blocked vs allowed
+        Grid<int> corner = {
+            {0, 1, 0},
+            {1, 0, 0},
+            {0, 0, 0},
+        };
+        auto noCut = corner.ReachableCells(Point{1, 1}, 2.0f, Connectivity::Eight, true, false);
+        REQUIRE_FALSE(noCut.Contains({0, 0}));
+        auto cut = corner.ReachableCells(Point{1, 1}, 2.0f, Connectivity::Eight, true, true);
+        REQUIRE(cut.Contains({0, 0}));
+    }
+
+    SECTION("Weighted, fractional road (< 1.0), and negative blocking MoveCost") {
+        // 0 = normal (1.0), 2 = road (0.5), 3 = mud (2.0), -1 = impassable
+        Grid<int> terrain = {
+            {0, 2, 2, 2, 2, 2},
+            {0, 3, -1, 0, 0, 0},
+        };
+        auto isWalk = [](int v) { return v >= 0; };
+        auto costFn = [](int, int to) {
+            if(to == 2) return 0.5f;
+            if(to == 3) return 2.0f;
+            return 1.0f;
+        };
+
+        // With budget 2.0, road reaches (4, 0) at cost 2.0 (4 steps!), mud at (1, 1) costs 0.5 + 2.0 = 2.5
+        auto reachable = terrain.ReachableCells(Point{0, 0}, 2.0f, isWalk, costFn, Connectivity::Four);
+        REQUIRE(reachable.Contains({0, 0}));
+        REQUIRE(reachable.Contains({1, 0}));
+        REQUIRE(reachable.Contains({2, 0}));
+        REQUIRE(reachable.Contains({3, 0}));
+        REQUIRE(reachable.Contains({4, 0}));
+        REQUIRE_FALSE(reachable.Contains({5, 0}));
+        REQUIRE(reachable.Contains({0, 1}));
+        REQUIRE_FALSE(reachable.Contains({1, 1}));
+        REQUIRE_FALSE(reachable.Contains({2, 1}));
+
+        auto reachable25 = terrain.ReachableCells(Point{0, 0}, 2.5f, isWalk, costFn, Connectivity::Four);
+        REQUIRE(reachable25.Contains({5, 0}));
+        REQUIRE(reachable25.Contains({1, 1}));
+        REQUIRE_FALSE(reachable25.Contains({2, 1}));
+
+        // Negative MoveCost blocks movement even if isWalkable returns true
+        auto blockedByCost = terrain.ReachableCells(
+            Point{0, 0}, 5.0f,
+            [](int) { return true; },
+            [](int, int to) { return to == -1 ? -1.0f : (to == 2 ? 0.5f : 1.0f); },
+            Connectivity::Four
+        );
+        REQUIRE_FALSE(blockedByCost.Contains({2, 1}));
+    }
+
+    SECTION("Edge cases, unwalkable origin, Slice, hex connectivity, and chaining") {
+        Grid<int> map = {
+            {1, 0, 0},
+            {0, 0, 1},
+            {0, 0, 0},
+        };
+        // Unwalkable origin still expands to walkable neighbors
+        auto fromBlocked = map.ReachableCells(Point{0, 0}, 1.0f, Connectivity::Four);
+        REQUIRE(fromBlocked.Contains({0, 0}));
+        REQUIRE(fromBlocked.Contains({1, 0}));
+        REQUIRE(fromBlocked.Contains({0, 1}));
+
+        // maxCost == 0
+        auto zeroBudget = map.ReachableCells(Point{1, 0}, 0.0f, Connectivity::Four, true);
+        REQUIRE(zeroBudget.GetCount() == 1);
+        REQUIRE(zeroBudget.Contains({1, 0}));
+        auto zeroNoOrigin = map.ReachableCells(Point{1, 0}, 0.0f, Connectivity::Four, false);
+        REQUIRE(zeroNoOrigin.IsEmpty());
+
+        // maxCost < 0 and out of bounds
+        REQUIRE(map.ReachableCells(Point{1, 0}, -1.0f).IsEmpty());
+        REQUIRE(map.ReachableCells(Point{9, 9}, 5.0f).IsEmpty());
+
+        // Free function on Grid & GridView Slice
+        Grid<int> big(6, 6, 0);
+        auto slice = big.Slice(2, 2, 3, 3);
+        auto sliceReach = ReachableCells(slice, Point{0, 0}, 1.0f, Connectivity::Four);
+        REQUIRE(sliceReach.GetCount() == 3);
+        REQUIRE(sliceReach.Contains({0, 0}));
+        REQUIRE(sliceReach.Contains({1, 0}));
+        REQUIRE(sliceReach.Contains({0, 1}));
+
+        auto hexReach = ReachableCells(big, Point{2, 2}, 1.0f, Connectivity::HexPointyOdd);
+        REQUIRE(hexReach.GetCount() == 7); // origin + 6 hex neighbors
+
+        // Chaining
+        Grid<bool> hl(map.GetSize(), false);
+        map.ReachableCells(Point{1, 0}, 1.0f, Connectivity::Four).On(hl).Fill(true);
+        REQUIRE(hl(1, 0) == true);
+        REQUIRE(hl(2, 0) == true);
+        REQUIRE(hl(1, 1) == true);
+        REQUIRE(hl(0, 0) == false);
+    }
+
+    SECTION("Matches FindPath cost <= maxCost across every cell of a weighted obstacle map") {
+        // 0 = blocked, 1 = normal, 2 = heavy, 3 = road (0.5)
+        Grid<int> map = {
+            {1, 1, 0, 1, 1, 1},
+            {1, 3, 3, 3, 2, 1},
+            {0, 2, 0, 1, 0, 1},
+            {1, 1, 1, 1, 1, 1},
+            {1, 0, 2, 2, 1, 1},
+        };
+        auto isWalk = [](int v) { return v > 0; };
+        auto costFn = [](int, int to) {
+            if(to == 3) return 0.5f;
+            if(to == 2) return 2.0f;
+            return 1.0f;
+        };
+        const Point origin{0, 0};
+        const float maxCost = 3.5f;
+
+        for(auto conn : {Connectivity::Four, Connectivity::Eight}) {
+            auto reachable = map.ReachableCells(origin, maxCost, isWalk, costFn, conn, true, false);
+            for(int y = 0; y < map.GetHeight(); ++y) {
+                for(int x = 0; x < map.GetWidth(); ++x) {
+                    const Point p{x, y};
+                    float cost = 0.0f;
+                    map.FindPath(origin, p, isWalk, costFn, cost, conn, false);
+                    const bool expected = (p == origin) || (cost <= maxCost + 1e-5f);
+                    REQUIRE(reachable.Contains(p) == expected);
+                }
+            }
+        }
+    }
+}

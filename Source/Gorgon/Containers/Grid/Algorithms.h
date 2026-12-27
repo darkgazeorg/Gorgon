@@ -4079,6 +4079,189 @@ namespace Gorgon::Containers {
     }
 
     // =========================================================================
+    // ReachableCells (single-pass Dijkstra)
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        template<class T_, class Traits_, class WalkPred_, class CostFn_>
+        GridSelection<T_, Traits_> ReachableCellsImpl(GridView<T_, Traits_> view,
+                                                      Geometry::Point origin, float maxCost,
+                                                      WalkPred_ &&isWalkable, CostFn_ &&moveCost,
+                                                      Connectivity connectivity,
+                                                      bool includeOrigin, bool allowCornerCutting) {
+            using RawT = std::remove_const_t<T_>;
+            if(!view.IsInside(origin) || maxCost < 0.0f || std::isnan(maxCost)) {
+                return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride());
+            }
+
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            const size_t total = size_t(w) * size_t(h);
+            const Geometry::Point viewOrigin = view.GetOrigin();
+            const float inf = std::numeric_limits<float>::infinity();
+            static constexpr float Sqrt2 = 1.4142135623730950488f;
+
+            std::vector<float> gScore(total, inf);
+            std::vector<uint8_t> closed(total, 0);
+
+            struct Node {
+                float G;
+                Geometry::Point Pos;
+                bool operator>(const Node &other) const noexcept { return G > other.G; }
+            };
+            std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+
+            const size_t startIdx = size_t(origin.Y) * size_t(w) + size_t(origin.X);
+            gScore[startIdx] = 0.0f;
+            open.push({0.0f, origin});
+
+            std::vector<Geometry::Point> result;
+            while(!open.empty()) {
+                const Node top = open.top();
+                open.pop();
+                const Geometry::Point curr = top.Pos;
+                const size_t currIdx = size_t(curr.Y) * size_t(w) + size_t(curr.X);
+                if(closed[currIdx]) {
+                    continue;
+                }
+                closed[currIdx] = 1;
+                if(includeOrigin || currIdx != startIdx) {
+                    result.push_back(curr);
+                }
+
+                const RawT &currVal = static_cast<const RawT &>(view(curr));
+                int dirCount = 0;
+                const auto *dirs = GetNeighborOffsets(connectivity, curr, viewOrigin, dirCount);
+                for(int i = 0; i < dirCount; ++i) {
+                    const int dx = dirs[i].X;
+                    const int dy = dirs[i].Y;
+                    const Geometry::Point next{curr.X + dx, curr.Y + dy};
+                    if(next.X < 0 || next.Y < 0 || next.X >= w || next.Y >= h) {
+                        continue;
+                    }
+                    const size_t nextIdx = size_t(next.Y) * size_t(w) + size_t(next.X);
+                    if(closed[nextIdx]) {
+                        continue;
+                    }
+                    const RawT &nextVal = static_cast<const RawT &>(view(next));
+                    if(!InvokeCellPred(isWalkable, next, nextVal)) {
+                        continue;
+                    }
+                    if(connectivity == Connectivity::Eight && !allowCornerCutting && dx != 0 && dy != 0) {
+                        // Prevent squeezing diagonally between two blocked orthogonal shoulder tiles
+                        const Geometry::Point sideX{curr.X + dx, curr.Y};
+                        const Geometry::Point sideY{curr.X, curr.Y + dy};
+                        if(!InvokeCellPred(isWalkable, sideX, static_cast<const RawT &>(view(sideX))) ||
+                           !InvokeCellPred(isWalkable, sideY, static_cast<const RawT &>(view(sideY)))) {
+                            continue;
+                        }
+                    }
+
+                    const float tileCost = InvokeMoveCost(moveCost, curr, currVal, next, nextVal);
+                    if(tileCost < 0.0f || !std::isfinite(tileCost)) {
+                        continue; // Negative or non-finite move cost blocks movement completely
+                    }
+                    const float stepScale = (connectivity == Connectivity::Eight && dx != 0 && dy != 0) ? Sqrt2 : 1.0f;
+                    const float tentativeG = gScore[currIdx] + tileCost * stepScale;
+                    if(tentativeG <= maxCost && tentativeG < gScore[nextIdx]) {
+                        gScore[nextIdx] = tentativeG;
+                        open.push({tentativeG, next});
+                    }
+                }
+            }
+
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(result));
+        }
+
+    }
+    /// @endcond
+
+    /// Returns a GridSelection containing all cells reachable from origin within maxCost using single-pass Dijkstra
+    /// with Traits::IsWalkable and Traits::MoveCost(from, to). Negative or non-finite move costs block movement.
+    /// Does not require the origin tile itself to be walkable so an occupied starting tile still expands.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> ReachableCells(GridView<T_, Traits_> view, Geometry::Point origin, float maxCost,
+                                              Connectivity connectivity = Traits_::DefaultConnectivity,
+                                              bool includeOrigin = true,
+                                              bool allowCornerCutting = false) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::ReachableCellsImpl(view, origin, maxCost,
+                                            [](const RawT &cell) { return Traits_::IsWalkable(cell); },
+                                            [](const RawT &from, const RawT &to) { return internal::DefaultTraitsMoveCost<Traits_>(from, to); },
+                                            connectivity, includeOrigin, allowCornerCutting);
+    }
+
+    /// Returns a GridSelection containing all cells reachable from (x, y) within maxCost using single-pass Dijkstra.
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> ReachableCells(GridView<T_, Traits_> view, int x, int y, float maxCost,
+                                              Connectivity connectivity = Traits_::DefaultConnectivity,
+                                              bool includeOrigin = true,
+                                              bool allowCornerCutting = false) {
+        return ReachableCells(view, Geometry::Point{x, y}, maxCost,
+                              connectivity, includeOrigin, allowCornerCutting);
+    }
+
+    /// Returns a GridSelection containing all cells reachable from origin within maxCost using a custom walkability predicate.
+    template<class T_, class Traits_, class WalkPred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                              std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>, int> = 0>
+    GridSelection<T_, Traits_> ReachableCells(GridView<T_, Traits_> view, Geometry::Point origin, float maxCost,
+                                              WalkPred_ &&isWalkable,
+                                              Connectivity connectivity = Traits_::DefaultConnectivity,
+                                              bool includeOrigin = true,
+                                              bool allowCornerCutting = false) {
+        using RawT = std::remove_const_t<T_>;
+        return internal::ReachableCellsImpl(view, origin, maxCost,
+                                            std::forward<WalkPred_>(isWalkable),
+                                            [](const RawT &from, const RawT &to) { return internal::DefaultTraitsMoveCost<Traits_>(from, to); },
+                                            connectivity, includeOrigin, allowCornerCutting);
+    }
+
+    /// Returns a GridSelection containing all cells reachable from origin within maxCost using custom walkability and (from, to) move cost callables.
+    /// moveCost may accept `(fromPos, fromVal, toPos, toVal)`, `(fromVal, toVal)`, or `(fromPos, toPos)`.
+    /// Returning a negative or non-finite value blocks traversal along that edge.
+    template<class T_, class Traits_, class WalkPred_, class CostFn_,
+             std::enable_if_t<(std::is_invocable_r_v<bool, WalkPred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, WalkPred_ &, const std::remove_const_t<T_> &>) &&
+                              !std::is_same_v<std::decay_t<CostFn_>, Connectivity>, int> = 0>
+    GridSelection<T_, Traits_> ReachableCells(GridView<T_, Traits_> view, Geometry::Point origin, float maxCost,
+                                              WalkPred_ &&isWalkable, CostFn_ &&moveCost,
+                                              Connectivity connectivity = Traits_::DefaultConnectivity,
+                                              bool includeOrigin = true,
+                                              bool allowCornerCutting = false) {
+        return internal::ReachableCellsImpl(view, origin, maxCost,
+                                            std::forward<WalkPred_>(isWalkable),
+                                            std::forward<CostFn_>(moveCost),
+                                            connectivity, includeOrigin, allowCornerCutting);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::ReachableCells(Args_ &&...args) {
+        return Containers::ReachableCells(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::ReachableCells(Args_ &&...args) const {
+        return Containers::ReachableCells(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::ReachableCells(Args_ &&...args) {
+        return Containers::ReachableCells(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::ReachableCells(Args_ &&...args) const {
+        return Containers::ReachableCells(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // =========================================================================
     // Free-Function Overloads for Grid<T_, Traits_> (template deduction convenience)
     // =========================================================================
 
@@ -4251,6 +4434,16 @@ namespace Gorgon::Containers {
     template<class T_, class Traits_, class... Args_>
     GridSelection<const T_, Traits_> FindPath(const Grid<T_, Traits_> &grid, Args_ &&...args) {
         return FindPath(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> ReachableCells(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return ReachableCells(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> ReachableCells(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return ReachableCells(grid.GetView(), std::forward<Args_>(args)...);
     }
 
 }

@@ -540,6 +540,23 @@ namespace Gorgon::Containers {
         template<class... Args_>
         GridSelection<const T_, Traits_> FindPath(Args_ &&...args) const;
 
+        /**
+         * Returns a GridSelection containing all cells reachable from origin within maxCost using single-pass Dijkstra.
+         * Handles weighted and fractional movement costs accurately (negative or non-finite costs block movement).
+         *
+         * Overloads:
+         * - `(Point origin, float maxCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool includeOrigin = true, bool allowCornerCutting = false)`
+         * - `(int x, int y, float maxCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool includeOrigin = true, bool allowCornerCutting = false)`
+         * - `(Point origin, float maxCost, WalkPred &&isWalkable, Connectivity connectivity = Traits_::DefaultConnectivity, bool includeOrigin = true, bool allowCornerCutting = false)`
+         * - `(Point origin, float maxCost, WalkPred &&isWalkable, CostFn &&moveCost, Connectivity connectivity = Traits_::DefaultConnectivity, bool includeOrigin = true, bool allowCornerCutting = false)`
+         */
+        template<class... Args_>
+        GridSelection<T_, Traits_> ReachableCells(Args_ &&...args);
+
+        /// Const overload of ReachableCells. See mutable ReachableCells for the full overload list.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> ReachableCells(Args_ &&...args) const;
+
         /// Calls fn for every element in this grid. Supports `(Point, T&)`, `(int x, int y, T&)`, or `(T&)`.
         template<class Fn_>
         void ForEach(Fn_ &&fn);
