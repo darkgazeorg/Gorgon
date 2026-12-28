@@ -69,6 +69,6 @@ namespace Gorgon::Gaming{
             
             RunScriptStage(ECS::ScriptStage::RENDER);   
         }
-
+        inputManager.Clear();
     }
 }
