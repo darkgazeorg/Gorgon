@@ -5,7 +5,7 @@
 namespace Gorgon::Gaming{
 
     Object WorldLayer::CreateSpriteObject(const Geometry::Pointf &position, const Geometry::Sizef &scale,
-        const std::string &bitmapTag, const Geometry::Rectanglef &) {
+        const std::string &bitmapTag) {
         Object obj(this);
         Component::Transform t(obj);
         t.position = position;
