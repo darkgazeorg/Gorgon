@@ -140,6 +140,7 @@ namespace internal {
 #else
 		HGLRC context = 0;
 		HDC device_context = 0;
+		int swapinterval = -1; //last applied value, -1 if it is not set yet
 #endif
 		Geometry::Margin chrome = {0, 0};
 		bool pointerdisplayed = true;

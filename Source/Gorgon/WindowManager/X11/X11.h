@@ -47,6 +47,7 @@ namespace internal {
         GL::WindowContext *context=nullptr;
 #else
         GLXContext context=0;
+        int swapinterval = -1; //last applied value, -1 if it is not set yet
 #endif
         XIC xic = nullptr;
         bool focused = false;

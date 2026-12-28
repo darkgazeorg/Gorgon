@@ -21,4 +21,7 @@ void main()
     }
     vec4 mask_sample = texture(mask, muv);
     output_color = vec4(tint.rgb, tint.a * mask_sample.a * mask_sample.r);
+
+    // Invisible pixels should not write depth, otherwise they hide what is drawn behind them later
+    if(output_color.a <= 0.0) discard;
 }

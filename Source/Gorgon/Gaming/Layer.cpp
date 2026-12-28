@@ -36,6 +36,8 @@ namespace Gorgon{
                 GL::SetClipRectangle(cliprectangle);
             }
             
+            preparedepth();
+
             ActivateQuadVertices();
             
             int ind = 0;

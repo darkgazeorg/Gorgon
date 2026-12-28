@@ -162,6 +162,13 @@ namespace Gorgon :: Graphics {
 
 		virtual void draw(TextureTarget &target, const Geometry::Pointf &p, RGBAf color) const override;
 
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &, const Geometry::Pointf &,
+			const Geometry::Pointf &, const Geometry::Pointf &, RGBAf color) const override;
+
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const override;
 	private:
 		RectangularAnimation &tl, &tm, &tr;
 		RectangularAnimation &ml, &mm, &mr;

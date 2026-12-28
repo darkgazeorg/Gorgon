@@ -293,8 +293,20 @@ namespace Gorgon :: GL {
 		glViewport(0, 0, size.Width, size.Height);					// Reset The Current Viewport
 	}
 
+	void VSyncChanged() {
+		//Swap interval belongs to the window or its context, window manager applies it before swapping
+	}
+
 	void Clear() {
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	}
+
+	void ClearDepth() {
+		bool clip = IsClipEnabled();
+
+		if(clip) SetClipEnabled(false);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		if(clip) SetClipEnabled(true);
 	}
 
 }

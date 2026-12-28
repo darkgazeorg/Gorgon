@@ -1,6 +1,7 @@
 ﻿#include "DWM.h"
 
 #include "../../WindowManager.h"
+#include "../../Main.h"
 
 
 
@@ -36,10 +37,26 @@ namespace Gorgon :: WindowManager {
 #endif
 			}
 
+#ifndef GORGON_GL_VULKAN
+			/// Applies vsync mode to the given window if it is changed. Its context should be active.
+			static void applyvsync(Gorgon::internal::windowdata &data) {
+				int interval = GetVSync() == VSync::Off ? 0 : 1;
+
+				if(data.swapinterval == interval) return;
+
+				data.swapinterval = interval;
+
+				auto set = reinterpret_cast<BOOL (WINAPI *)(int)>(wglGetProcAddress("wglSwapIntervalEXT"));
+
+				if(set) set(interval);
+			}
+#endif
+
 			void finalizerender(Gorgon::internal::windowdata &data) {
 #ifdef GORGON_GL_VULKAN
 				GL::Present();
 #else
+				applyvsync(data);
 				SwapBuffers(data.device_context);
 #endif
 			}

@@ -96,6 +96,13 @@ namespace Gorgon :: Graphics {
 						  const Geometry::Pointf &tex1, const Geometry::Pointf &tex2, 
 						  const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const override;
 
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const override;
+
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const override;
 
 		virtual void draw(TextureTarget &target, const Geometry::Pointf &p1, const Geometry::Pointf &p2, 
 						  const Geometry::Pointf &p3, const Geometry::Pointf &p4, RGBAf color) const override;
@@ -347,6 +354,52 @@ namespace Gorgon :: Graphics {
 		top.Draw(target, p1+offset, p2+offset, p3+offset, p4+offset, color);
 	}
 
+
+	template<class A_>
+	void basic_StackedObject<A_>::draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const
+	{
+		auto fw = (float)bottom.GetSize().Width / top.GetSize().Width;
+		auto fh = (float)bottom.GetSize().Height / top.GetSize().Height;
+
+		//z is interpolated along the edges so that bottom stays on the same plane as the top
+		auto scale = [&](const Geometry::Point3D &p, float zoff) {
+			return Geometry::Point3D(p1.X + (p.X-p1.X) * fw, p1.Y + (p.Y-p1.Y) * fh, p1.Z + zoff);
+		};
+		auto bp2 = scale(p2, (p2.Z-p1.Z) * fw);
+		auto bp3 = scale(p3, (p2.Z-p1.Z) * fw + (p4.Z-p1.Z) * fh);
+		auto bp4 = scale(p4, (p4.Z-p1.Z) * fh);
+
+		Geometry::Point3D off((float)offset.X, (float)offset.Y, 0.f);
+
+		//surfaces with the same z are displayed in draw order, thus top stays on top
+		bottom.Draw(target, p1, bp2, bp3, bp4, tex1, tex2, tex3, tex4, color);
+		top.Draw(target, p1+off, p2+off, p3+off, p4+off, tex1, tex2, tex3, tex4, color);
+	}
+
+	template<class A_>
+	void basic_StackedObject<A_>::draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const
+	{
+		auto fw = (float)bottom.GetSize().Width / top.GetSize().Width;
+		auto fh = (float)bottom.GetSize().Height / top.GetSize().Height;
+
+		//z is interpolated along the edges so that bottom stays on the same plane as the top
+		auto scale = [&](const Geometry::Point3D &p, float zoff) {
+			return Geometry::Point3D(p1.X + (p.X-p1.X) * fw, p1.Y + (p.Y-p1.Y) * fh, p1.Z + zoff);
+		};
+		auto bp2 = scale(p2, (p2.Z-p1.Z) * fw);
+		auto bp3 = scale(p3, (p2.Z-p1.Z) * fw + (p4.Z-p1.Z) * fh);
+		auto bp4 = scale(p4, (p4.Z-p1.Z) * fh);
+
+		Geometry::Point3D off((float)offset.X, (float)offset.Y, 0.f);
+
+		//surfaces with the same z are displayed in draw order, thus top stays on top
+		bottom.Draw(target, p1, bp2, bp3, bp4, color);
+		top.Draw(target, p1+off, p2+off, p3+off, p4+off, color);
+	}
 
 	template<class A_>
 	Geometry::Size basic_StackedObject<A_>::getsize() const {

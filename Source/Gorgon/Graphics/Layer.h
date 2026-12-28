@@ -66,10 +66,48 @@ namespace Gorgon :: Graphics {
                 vertices[2]  = p3;
                 vertices[3]  = p4;
             }
+            /// Sets the source to the given source. This variant uses texture coordinates given by the source.
+            Surface(const TextureSource &source, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+                    const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color, TextureTarget::DrawMode drawmode, bool autoclamp = true) : 
+                source(&source), color(color), drawmode(drawmode), clampuv(resolveclamp(source, autoclamp)) {
+
+                vertices[0]  = p1;
+                vertices[1]  = p2;
+                vertices[2]  = p3;
+                vertices[3]  = p4;
+            }
+
+            /// Uses fill shader to fill an area with solid color.
+            Surface(const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+                    const Geometry::Point3D &p3, const Geometry::Point3D &p4, 
+                    RGBAf color, TextureTarget::DrawMode drawmode) : color(color), drawmode(drawmode) {
+                vertices[0]  = p1;
+                vertices[1]  = p2;
+                vertices[2]  = p3;
+                vertices[3]  = p4;
+            }
 
             /// Sets the source to the given source. This variant uses supplied texture coordinates.
             Surface(const TextureSource &source, const Geometry::Pointf &p1, const Geometry::Pointf &p2,
                 const Geometry::Pointf &p3, const Geometry::Pointf &p4,
+                const Geometry::Pointf &t1, const Geometry::Pointf &t2,
+                const Geometry::Pointf &t3, const Geometry::Pointf &t4, 
+                RGBAf color, TextureTarget::DrawMode drawmode, bool autoclamp = true) : source(&source), color(color), drawmode(drawmode), clampuv(resolveclamp(source, autoclamp)) {
+
+                texture = new Geometry::Pointf[4];
+
+                texture [0]  = t1;
+                texture [1]  = t2;
+                texture [2]  = t3;
+                texture [3]  = t4;
+                
+                vertices[0]  = p1;
+                vertices[1]  = p2;
+                vertices[2]  = p3;
+                vertices[3]  = p4;
+            }
+            Surface(const TextureSource &source, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+                const Geometry::Point3D &p3, const Geometry::Point3D &p4,
                 const Geometry::Pointf &t1, const Geometry::Pointf &t2,
                 const Geometry::Pointf &t3, const Geometry::Pointf &t4, 
                 RGBAf color, TextureTarget::DrawMode drawmode, bool autoclamp = true) : source(&source), color(color), drawmode(drawmode), clampuv(resolveclamp(source, autoclamp)) {
@@ -100,6 +138,15 @@ namespace Gorgon :: Graphics {
             /// Returns the transformed vertex coordinates
             GL::QuadVertices GetVertices(const Geometry::Transform3D &transform) {
                 return transform*vertices;
+            }
+
+            /// Returns if any of the vertices has a z coordinate other than 0
+            bool HasDepth() const {
+                for(int i=0; i<4; i++) {
+                    if(vertices[i].Z != 0) return true;
+                }
+
+                return false;
             }
 
             /// Returns the texture coordinates of this surface
@@ -271,6 +318,18 @@ namespace Gorgon :: Graphics {
 
             surfaces.emplace_back(p1, p2, p3, p4, color*this->color, mode);
         }
+        
+        virtual void Draw(const TextureSource &image, const Geometry::Point3D &p1, const Geometry::Point3D &p2, 
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color = RGBAf(1.f)) {
+            surfaces.emplace_back(image, p1, p2, p3, p4, color*this->color, mode);
+        }
+
+		/// Draws a textureless solid colored rectangle on the screen.
+		virtual void Draw(const Geometry::Point3D &p1, const Geometry::Point3D &p2, 
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color = RGBAf(1.f)) {
+            surfaces.emplace_back(p1, p2, p3, p4, color*this->color, mode);
+        }
+		
 
         /// Prefer using Draw functions of image or animations
         virtual void Draw(
@@ -288,6 +347,18 @@ namespace Gorgon :: Graphics {
             surfaces.emplace_back(image, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color*this->color, mode, clampuv);
         }
 
+        virtual void Draw(const TextureSource &image,
+			const Geometry::Point3D &p1, const Geometry::Point3D &p2, 
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, 
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2, 
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color = RGBAf(1.f)) {
+            auto inunit = [](const Geometry::Pointf &t) {
+                return t.X >= 0.f && t.X <= 1.f && t.Y >= 0.f && t.Y <= 1.f;
+            };
+            bool clampuv = inunit(tex1) && inunit(tex2) && inunit(tex3) && inunit(tex4);
+
+            surfaces.emplace_back(image, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color*this->color, mode, clampuv);
+        }
         /// Prefer using Draw functions of image or animations
         virtual void Draw(const TextureSource &image, Tiling tiling, const Geometry::Rectanglef &location, RGBAf color = RGBAf(1.f)) override;
 
@@ -349,6 +420,10 @@ namespace Gorgon :: Graphics {
         using Gorgon::Layer::GetSize;
 
     protected:
+        /// Layers are drawn on top of the previous ones regardless of the z coordinates in them. This function
+        /// clears the depth left by the previous layers if necessary. Should be called before drawing surfaces.
+        void preparedepth();
+
         std::vector<internal::Surface> surfaces;
         std::vector<Operation> operations;
 
@@ -360,6 +435,9 @@ namespace Gorgon :: Graphics {
         RGBAf color = RGBAf(1.f);
 
         static GL::FrameBuffer mask;
+
+        /// Whether z coordinates are used since the depth is last cleared
+        static bool depthused;
     };
     
 
