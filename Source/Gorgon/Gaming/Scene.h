@@ -26,20 +26,11 @@ namespace Gorgon :: Gaming{
         /// Game scenes always receive keyboard input.
         virtual bool RequiresKeyInput() const override;
         
-        /// Creates an object that draws the bitmap with the given tag. The bitmap should already be
-        /// loaded. bitmaprect is not used yet, the entire bitmap is drawn.
-        Object CreateSpriteObject(const Geometry::Pointf& position, const Geometry::Sizef& scale ,const std::string& bitmapTag,const Geometry::Rectanglef& bitmaprect);
-        /// Creates an object that plays the animation with the given tag. The animation should
-        /// already be loaded, throws if it is not.
-        Object CreateAnimatedObject(const Geometry::Pointf& position, const Geometry::Sizef& scale ,const std::string& animationTag,bool loop);
-        
+       
         /// Keyboard shortcut and action key manager scoped to this scene
         Input::Shortcuts Shortcuts;
         
-        /// Keyboard state, updated by keyevent.
-        InputManager inputManager;
-        /// Assets of the scene.
-        AssetManager assetManager;
+
     
     protected:
         /// Called only for the first time this scene is activated.

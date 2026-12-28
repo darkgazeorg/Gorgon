@@ -13,6 +13,8 @@ target_sources(Gorgon
         Object.h
         Components.h
         ECS.h
+        Gridmap.h
+        WorldLayer.h
 )
 
 target_sources(Gorgon
@@ -20,6 +22,7 @@ target_sources(Gorgon
 		Layer.cpp
 		Camera.cpp
 		Scene.cpp
+    WorldLayer.cpp
 )
 
 add_subdirectory(Components)

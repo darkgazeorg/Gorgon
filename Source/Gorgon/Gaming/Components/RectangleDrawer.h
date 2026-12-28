@@ -40,14 +40,14 @@ namespace Gorgon::Gaming::Component{
         
         void SetDrawable(const std::string &spriteTag) {
             release();
-            if(auto *sprite = owner().GetScene()->assetManager.Get(spriteTag)) {
+            if(auto *sprite = owner().GetLayer()->assetManager.Get(spriteTag)) {
                 drawable = &sprite->CreateAnimation(true);
                 size = sprite->GetSize();
             }
         }
         void SetDrawable(const std::string &spriteTag, Gorgon::Animation::ControllerBase &ctrl) {
             release();
-            if(auto *p = owner().GetScene()->assetManager.Get(spriteTag)) {
+            if(auto *p = owner().GetLayer()->assetManager.Get(spriteTag)) {
                 drawable = &p->CreateAnimation(ctrl);   
                 size = p->GetSize();
             }

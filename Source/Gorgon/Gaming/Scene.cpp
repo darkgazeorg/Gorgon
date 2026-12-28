@@ -56,8 +56,6 @@ namespace Gorgon::Gaming{
         using Gorgon::Geometry::Pointf;
         using ECS::ScriptStage;
 
-       for(auto &layer : gameLayers) layer.Clear();
-
 
         world.Each<Transform, RectangleDrawer>([&](Transform &t, RectangleDrawer &sr) {
             if(size_t(t.order) >= gameLayers.size()) return;
@@ -92,7 +90,7 @@ namespace Gorgon::Gaming{
         world.RunScriptStage(ScriptStage::FRAME,delta);
         world.Step(delta);   
         //pressed and released states are valid only for a single frame
-        inputManager.Clear();  
+
         
         //if there are multiple cameras, the last one is used
         world.Each<Camera2D ,Transform>([&](Camera2D& camera,Transform& transform){
@@ -111,40 +109,11 @@ namespace Gorgon::Gaming{
     }
     
     void Scene::keyevent(Gorgon::Input::Key key, float pressed) { 
-        //escape closes the application
-        if(key==Gorgon::Input::Keyboard::Keycodes::Escape && pressed) exit(0);
-        inputManager.DetectKeys(key,pressed);
+
     }
     
     bool Scene::RequiresKeyInput() const {return true;}
     
-    Object Scene::CreateSpriteObject(const Geometry::Pointf &position, const Geometry::Sizef &scale,
-                                 const std::string &bitmapTag, const Geometry::Rectanglef &) {
-        Object obj(this);
-        Component::Transform t(obj);
-        t.position = position;
-        t.scale = scale;
-        obj.AddComponent<Component::Transform>(std::move(t));
-        obj.AddComponent<Component::RectangleDrawer>(Component::RectangleDrawer(obj));
-        obj.GetComponent<Component::RectangleDrawer>()->SetDrawable(bitmapTag);
-        return obj;
-    }
-
-    Object Scene::CreateAnimatedObject(const Geometry::Pointf &position, const Geometry::Sizef &scale,
-                                    const std::string &animationTag, bool loop) {
-        //checked first, otherwise SetClip would throw after the entity is created
-        if(!assetManager.Get(animationTag)) throw std::runtime_error("Invalid Clip Tag: "+animationTag);
-
-        Object obj(this);
-        Component::Transform t(obj);
-        t.position = position;
-        t.scale = scale;
-        t.order = 0;
-        obj.AddComponent<Component::Transform>(std::move(t));
-        obj.AddComponent<Component::RectangleDrawer>(Component::RectangleDrawer(obj));
-        obj.AddComponent<Component::AnimationPlayer>(Component::AnimationPlayer(obj));
-        obj.GetComponent<Component::AnimationPlayer>()->SetClip(animationTag,loop);
-        return obj;
-    }
+   
 
 };

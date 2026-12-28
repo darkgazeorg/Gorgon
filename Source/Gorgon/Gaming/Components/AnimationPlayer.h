@@ -33,7 +33,7 @@ struct AnimationPlayer: public ComponentBase{
     AnimationPlayer(Gorgon::Gaming::Object object)
         : ComponentBase::ComponentBase(object), controller(std::make_unique<Gorgon::Animation::Controller>()) {
             
-            Gorgon::Animation::Governor* governor=owner().GetScene();
+            Gorgon::Animation::Governor* governor=&owner().GetLayer()->governor;
             controller->SetGovernor(*governor);
             if(!object.HasComponent<RectangleDrawer>()){throw std::runtime_error("Animation controller cannot be attached an object which does not has a SpriteRenderer!");}
         }
@@ -55,7 +55,7 @@ struct AnimationPlayer: public ComponentBase{
         void SetClip(const std::string& animationTag, bool loop = true) {
             auto sRenderer=owner().GetComponent<RectangleDrawer>();
             if(!sRenderer || !controller) throw std::runtime_error("Animation player does not have a RectangleDrawer!");
-            if(!owner().GetScene()->assetManager.Get(animationTag)) throw std::runtime_error("Invalid Clip Tag: "+animationTag);
+            if(!owner().GetLayer()->assetManager.Get(animationTag)) throw std::runtime_error("Invalid Clip Tag: "+animationTag);
             controller->Reset();
             sRenderer->SetDrawable(animationTag,*controller);
             controller->SetLength(unsigned(std::max(0, sRenderer->Drawable()->GetDuration())));
