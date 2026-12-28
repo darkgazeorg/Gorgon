@@ -95,6 +95,14 @@ namespace Gorgon :: Graphics {
 						  const Geometry::Pointf &p3, const Geometry::Pointf &p4, RGBAf color) const override;
 
 
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const override;
+
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const override;
+
 		virtual Geometry::Size getsize() const override;
 
 	private:
@@ -332,6 +340,46 @@ namespace Gorgon :: Graphics {
 		target.SetDrawMode(prev);
 	}
 
+
+	template<class A_>
+	void basic_MaskedObject<A_>::draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const
+	{
+		auto prev = target.GetDrawMode();
+
+		if(prev != target.ToMask)
+			target.NewMask();
+
+		target.SetDrawMode(target.ToMask);
+		mask.Draw(target, p1, p2, p3, p4, tex1, tex2, tex3, tex4);
+
+		if(prev != target.ToMask)
+			target.SetDrawMode(target.UseMask);
+
+		base.Draw(target, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color);
+		target.SetDrawMode(prev);
+	}
+
+	template<class A_>
+	void basic_MaskedObject<A_>::draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const
+	{
+		auto prev = target.GetDrawMode();
+
+		if(prev != target.ToMask)
+			target.NewMask();
+
+		target.SetDrawMode(target.ToMask);
+		mask.Draw(target, p1, p2, p3, p4);
+
+		if(prev != target.ToMask)
+			target.SetDrawMode(target.UseMask);
+
+		base.Draw(target, p1, p2, p3, p4, color);
+		target.SetDrawMode(prev);
+	}
 
 	template<class A_>
 	Geometry::Size basic_MaskedObject<A_>::getsize() const {

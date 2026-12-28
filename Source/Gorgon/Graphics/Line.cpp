@@ -78,6 +78,20 @@ namespace Gorgon :: Graphics {
 		Utils::NotImplemented();
 	}
 
+	void Line::draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &, const Geometry::Pointf &,
+			const Geometry::Pointf &, const Geometry::Pointf &, RGBAf color) const
+	{
+		draw(target, p1, p2, p3, p4, color);
+	}
+
+	void Line::draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const
+	{
+		Utils::NotImplemented();
+	}
+
 	void Line::draw(TextureTarget &target, const Geometry::Pointf &p, RGBAf color) const {
 		drawin(target, {p, Geometry::Sizef(getsize())}, color);
 	}

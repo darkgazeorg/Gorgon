@@ -3,6 +3,7 @@ set(ManualTests
 	Animation
 	Clipboard
 	CGI
+	DepthVSync
 	DnD
 	Filesystem
 	FreeType
@@ -25,6 +26,7 @@ set(ManualTests
 )
 
 set(UnitTests
+	Depth
 	Enum
 	Event
 	Filesystem
@@ -44,6 +46,7 @@ set(UnitTests
 	ScopeGuard
 	String
 	URI
+	VSync
 	IO
 	LZMA
 	Synth

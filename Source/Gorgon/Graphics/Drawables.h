@@ -2,6 +2,7 @@
 
 
 #include "../Geometry/Point.h"
+#include "../Geometry/Point3D.h"
 #include "../Geometry/Size.h"
 #include "../Geometry/Rectangle.h"
 
@@ -163,6 +164,57 @@ namespace Gorgon :: Graphics {
 			draw(target, p1, p2, p3, p4, color);
 		}
 
+
+		/// Draw to the given coordinates at the given depth. See TextureTarget for the details of z coordinate.
+		void Draw(TextureTarget &target, const Geometry::Point3D &p, RGBAf color = RGBAf(1.f)) const {
+			DrawStretched(target, p, Geometry::Sizef(getsize()), color);
+		}
+
+		/// Draw the object to the target by specifying coordinates with depth for four corners
+		void Draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color = RGBAf(1.f)) const {
+			draw(target, p1, p2, p3, p4, color);
+		}
+
+		/// Draws the object with the given screen and texture coordinates, every corner has its own depth. Texture coordinates
+		/// are given between 0 and 1. If the coordinates are out of bounds the texture is repeated.
+		void Draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color = RGBAf(1.f)) const {
+			draw(target, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color);
+		}
+
+		/// Draws the object to the given location, depth and size with the given texture coordinates. Texture coordinates are
+		/// given between 0 and 1. If the coordinates are out of bounds the texture is repeated.
+		void Draw(TextureTarget &target, const Geometry::Point3D &p, const Geometry::Sizef &size,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color = RGBAf(1.f)) const {
+			draw(target, p, Geometry::Point3D(p.X+size.Width, p.Y, p.Z),
+				Geometry::Point3D(p.X+size.Width, p.Y+size.Height, p.Z), Geometry::Point3D(p.X, p.Y+size.Height, p.Z),
+				tex1, tex2, tex3, tex4, color);
+		}
+
+		/// Draw to the given area at the given depth by stretching object to fit
+		void DrawStretched(TextureTarget &target, float z, const Geometry::Rectanglef &r, RGBAf color = RGBAf(1.f)) const {
+			draw(target, Geometry::Point3D(r.TopLeft(), z), Geometry::Point3D(r.TopRight(), z),
+				Geometry::Point3D(r.BottomRight(), z), Geometry::Point3D(r.BottomLeft(), z), color);
+		}
+
+		/// Draw to the given location and depth by stretching object to fit the given size
+		void DrawStretched(TextureTarget &target, const Geometry::Point3D &p, const Geometry::Sizef &size, RGBAf color = RGBAf(1.f)) const {
+			DrawStretched(target, p.Z, Geometry::Rectanglef(p.X, p.Y, size.Width, size.Height), color);
+		}
+
+		/// Draw to the given location and depth by stretching object to fit the given size
+		void DrawStretched(TextureTarget &target, const Geometry::Point3D &p, float w, float h, RGBAf color = RGBAf(1.f)) const {
+			DrawStretched(target, p.Z, Geometry::Rectanglef(p.X, p.Y, w, h), color);
+		}
+
+		/// Draw to the given location and depth by stretching object to fit the given size
+		void DrawStretched(TextureTarget &target, float x, float y, float z, const Geometry::Sizef &size, RGBAf color = RGBAf(1.f)) const {
+			DrawStretched(target, z, Geometry::Rectanglef(x, y, size.Width, size.Height), color);
+		}
 
 		/// Draw the object rotated to the given angle in radians, full C++11 support will enable the use of 90deg like qualifiers
 		void DrawRotated(TextureTarget &target, const Geometry::Point &p, float angle, const Geometry::Pointf &origin=Geometry::Point(0, 0), RGBAf color = RGBAf(1.f)) const;
@@ -495,6 +547,21 @@ namespace Gorgon :: Graphics {
 		/// necessary
 		virtual void draw(TextureTarget &target, const Geometry::Pointf &p1, const Geometry::Pointf &p2,
 			const Geometry::Pointf &p3, const Geometry::Pointf &p4, RGBAf color) const = 0;
+		
+		/// This method should draw to object inside the given quad with the given texture coordinates.
+		/// The texture should be considered repeating and any values outside 0-1 range should be treated
+		/// as such
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const = 0;
+
+		/// This function should draw the object inside the given quad. The object should be stretched as
+		/// necessary
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const = 0;
+
+
 
 		/// This function should draw the object to the target area. The object should be stretched along
 		/// both dimensions to fit into the given area.
@@ -559,6 +626,18 @@ namespace Gorgon :: Graphics {
 			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
 			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const override {
 			target.Draw(*this, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color);
+		}
+
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &tex1, const Geometry::Pointf &tex2,
+			const Geometry::Pointf &tex3, const Geometry::Pointf &tex4, RGBAf color) const override {
+			target.Draw(*this, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color);
+		}
+
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf color) const override {
+			target.Draw(*this, p1, p2, p3, p4, color);
 		}
 
 		virtual void drawstretched(TextureTarget &target, const Geometry::Rectanglef &r, RGBAf color) const override {
