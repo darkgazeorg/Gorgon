@@ -24,18 +24,8 @@ namespace Gorgon::Gaming::ECS{
     /// @brief low level ecs class that manages entities and component pools 
     class World{
         public:
-            /// Creates and validates entities.
-            EntityAllocator entityAllocator;
-            /// @brief indexed by TypeId. Type ids are shared between worlds, therefore it can contain
-            /// nullptr for the component types that are not used in this world
-            std::vector<std::unique_ptr<BasePool>> componentPools;
-            /// Manages scripts of all types.
-            ScriptManager scripts;
-            /// Entities that will be destroyed in the next flush.
-            std::vector<Entity> toDestroy;
-            
-            /// Creates an empty world for the given scene.
-            World(Gorgon::Gaming::Scene& scene):scripts(scene){}
+            /// Creates an empty world for the given layer, layer is passed to the scripts.
+            World(WorldLayer& layer):scripts(layer){}
             /// Creates an entity without any components.
             Entity CreateEntity();
             /// Marks the entity to be destroyed in the next flush.
@@ -159,5 +149,16 @@ namespace Gorgon::Gaming::ECS{
             }
             /// Activates pending scripts, then destroys the marked entities.
             void Step(unsigned int delta);
+            protected:
+            /// Creates and validates entities.
+            EntityAllocator entityAllocator;
+            /// @brief indexed by TypeId. Type ids are shared between worlds, therefore it can contain
+            /// nullptr for the component types that are not used in this world
+            std::vector<std::unique_ptr<BasePool>> componentPools;
+            /// Manages scripts of all types.
+            ScriptManager scripts;
+            /// Entities that will be destroyed in the next flush.
+            std::vector<Entity> toDestroy;
+            
     };
 };

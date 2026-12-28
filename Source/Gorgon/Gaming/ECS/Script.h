@@ -24,13 +24,13 @@ namespace Gorgon::Gaming::ECS{
         /// Object that this script is attached to.
         Gorgon::Gaming::Object object; 
         /// Scene that contains the object.
-        Gorgon::Gaming::Scene& scene;
+        WorldLayer& layer;
 
         /// Not virtual, therefore scripts cannot be deleted through their base
         ~Script()=default;
     public:
         /// Called by the pool, use Object::AddScript to create scripts.
-        Script(Gorgon::Gaming::Scene& scene,Entity e):object(&scene,e),scene(scene){}
+        Script(WorldLayer& layer,Entity e):object(&layer,e),layer(layer){}
 
         /// Scripts cannot be copied.
         Script(const Script&)=delete;

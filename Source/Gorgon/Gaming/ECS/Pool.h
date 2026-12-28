@@ -22,7 +22,7 @@ namespace Gorgon::Gaming::ECS{
 
             /// Adds a copy of the component, throws if the entity already has one.
             void Add(const Entity& e,const T& data){
-                if(Has(e)) throw std::runtime_error("Entity already has added component!");
+                if(Has(e)) return;
                 dense.push_back(data);
                 ownerIds.push_back(e.id);
                 if(sparse.size()<=e.id){
@@ -32,7 +32,7 @@ namespace Gorgon::Gaming::ECS{
             }
             /// Adds the component by moving, throws if the entity already has one.
             void Add(const Entity& e,T&& data){
-                if(Has(e)) throw std::runtime_error("Entity already has added component!");
+                if(Has(e)) return;
                 dense.push_back(std::forward<T>(data));
                 ownerIds.push_back(e.id);
                 if(sparse.size()<=e.id){

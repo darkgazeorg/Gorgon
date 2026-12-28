@@ -1,6 +1,6 @@
 #include"WorldLayer.h"
-#include"Object.h"
 #include"Components.h"
+#include"Object.h"
 
 namespace Gorgon::Gaming{
 
@@ -31,6 +31,21 @@ namespace Gorgon::Gaming{
             return obj;
         }
     void WorldLayer::Step(unsigned int delta,bool render){
+        Clear();
+        governor.Animate();
+
+        RunScriptStage(ECS::ScriptStage::FRAME,delta);
+        World::Step(delta);
+
+        //if there are multiple cameras, the last one is used
+        Each<Component::Camera2D>([&](Component::Camera2D& camera){
+            GetCamera()=Gorgon::Gaming::Camera{
+                camera.target,
+                camera.offset,
+                camera.zoom,
+                camera.rotation
+            };
+        });
 
         if(render){
             Each<Component::Transform, Component::RectangleDrawer>([&](Component::Transform &t, Component::RectangleDrawer &sr) {
@@ -47,9 +62,12 @@ namespace Gorgon::Gaming{
                 }
                 
                 d->DrawStretched(*this,
+                    float(t.order)/255.0f,
                     rect,
                     sr.Tint());
             });
+            
+            RunScriptStage(ECS::ScriptStage::RENDER);   
         }
 
     }

@@ -9,13 +9,16 @@ namespace Gorgon::Gaming{
 
     class Object;
 
-    class WorldLayer : public Gaming::Layer , public ECS::World{
+    class WorldLayer : public ECS::World , public Gaming::Layer {
         public:
         Gorgon::Animation::Governor governor;
         /// Keyboard state, updated by keyevent.
         InputManager inputManager;
         /// Assets of the scene.
         AssetManager assetManager;
+
+        WorldLayer():ECS::World(*this){}
+        WorldLayer(const WorldLayer& layer)=default;
 
 
         /// Creates an object that draws the bitmap with the given tag. The bitmap should already be
@@ -25,7 +28,7 @@ namespace Gorgon::Gaming{
         /// already be loaded, throws if it is not.
         Object CreateAnimatedObject(const Geometry::Pointf& position, const Geometry::Sizef& scale ,const std::string& animationTag,bool loop);
         
-        void Step(unsigned int delta,bool render);
+        void Step(unsigned int delta,bool render=true);
 
     };
 }

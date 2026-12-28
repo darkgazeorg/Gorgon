@@ -5,9 +5,7 @@
 #include<Gorgon/Input/Shortcuts.h>
 #include<Gorgon/UI/LayerAdapter.h>
 #include<Gorgon/Gaming/Layer.h>
-#include"ECS/World.h"
-#include"AssetManager.h"
-#include"InputManager.hpp"
+#include"WorldLayer.h"
 namespace Gorgon :: Gaming{
 
     class Object;
@@ -20,18 +18,12 @@ namespace Gorgon :: Gaming{
         /// Creates a scene that belongs to the given manager.
         Scene(Gorgon::SceneManager &parent, Gorgon::SceneID id = Gorgon::NoSceneID, bool mouseinput = true);
         
-        /// Returns the world that contains the entities.
-        ECS::World& GetWorld(){return world;}
-        
         /// Game scenes always receive keyboard input.
         virtual bool RequiresKeyInput() const override;
-        
-       
+
         /// Keyboard shortcut and action key manager scoped to this scene
         Input::Shortcuts Shortcuts;
-        
 
-    
     protected:
         /// Called only for the first time this scene is activated.
         /// Allocate your resources here.
@@ -81,13 +73,7 @@ namespace Gorgon :: Gaming{
         /// Covers the entire window, widgets in it are displayed above the game
         UI::LayerAdapter ui;
         
-        /// Layers that the components are drawn on, each can use camera ,.
-        /// order inside of the Component::Transform specifies the layer order
-
-        /// Array based layer system will be removed after drawing with z value is added !!!  
-        std::array<Gorgon::Gaming::Layer,16> gameLayers;
-
-        /// Entities, components and scripts of the scene.
-        ECS::World world;
+        /// World Layer that consists of gaming layer and ecs world.
+        WorldLayer worldLayer;
     };
 }

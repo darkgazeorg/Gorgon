@@ -148,19 +148,11 @@ namespace Gorgon :: Graphics {
 
 		/// Should queue the start of a new mask. Only one mask buffer exists and it will be cleared and reused.
 		virtual void NewMask() = 0;
-<<<<<<< HEAD
-		/// @brief  Draws a spritesheet with full transform and pivot-size  
-        /// @param image spritesheet / atlas
-        /// @param rect the rectangular region inside of the spritesheet(pivot & size) which we will use it to take the texture part we want
-        /// @param position world-screen location 
-        /// @param rotation world-screen rotation 
-=======
 
 		/// @brief  Draws a part of a spritesheet to the given position with the given size
         /// @param image spritesheet / atlas
         /// @param rect the rectangular region inside of the spritesheet that will be drawn, in pixels
         /// @param position world-screen location of the top left corner
->>>>>>> main
         /// @param size world-screen size
         /// @param color color tint
         virtual void Draw(const Gorgon::Graphics::TextureSource &image ,const Geometry::Rectanglef& rect,const Geometry::Pointf& position,const Geometry::Sizef& size,Gorgon::Graphics::RGBAf color = Gorgon::Graphics::RGBAf(1.f)){

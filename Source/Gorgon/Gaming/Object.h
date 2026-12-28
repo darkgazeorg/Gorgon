@@ -12,28 +12,19 @@ namespace Gorgon::Gaming{
     /// Easy to use handle for an entity in a scene. Copies refer to the same entity.
     class Object
     {
-        private:
+        protected:
         /// Entity that this object refers to.
         ECS::Entity e;
-        /// Scene that contains the entity.
+        /// Layer that contains the layer and world .
         WorldLayer* layer;
-        /// User defined tag, stored only in this handle.
-        std::string tag;
-        /// Active state, stored only in this handle and not used yet.
-        bool isActive=true;
+
         public:
         
         WorldLayer* GetLayer(){return layer;}
 
         /// Destroys the entity at the end of the frame.
         void Destroy(){layer->RemoveEntity(e);}
-        /// Sets the active state. It has no effect on the entity yet.
-        void SetActive(bool active){isActive=active;}
-        /// Sets the tag of this handle.
-        void SetTag(const std::string& tag){this->tag=tag;}
-        /// Returns the tag of this handle.
-        std::string GetTag() const{return tag;}
-        
+
         /// Wraps an existing entity. Throws if the scene or the entity is invalid.
         Object(Gorgon::Gaming::WorldLayer* layer, ECS::Entity e):e(e),layer(layer){
             if(!layer) throw std::runtime_error("Invalid layer reference to object!");

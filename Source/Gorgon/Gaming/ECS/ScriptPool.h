@@ -7,7 +7,7 @@
 #include<type_traits>
 
 namespace Gorgon::Gaming{
-    class Scene;
+    class WorldLayer;
 }
 
 namespace Gorgon::Gaming::ECS{
@@ -34,8 +34,8 @@ namespace Gorgon::Gaming::ECS{
     class ScriptPool{
         static_assert(std::is_base_of_v<Script<T>,T>,"T should be derived from Script<T>");
         public:
-            /// Scene that is passed to the scripts.
-            Gorgon::Gaming::Scene& scene;
+            /// Layer that is passed to the scripts.
+            WorldLayer& layer;
             /// @brief has 1 to 1 relation with ownerIds. Scripts are allocated separately so that
             /// pointers to them stay valid while other scripts are added or removed
             std::vector<std::unique_ptr<T>> dense;
@@ -46,13 +46,13 @@ namespace Gorgon::Gaming::ECS{
             /// @brief scripts that will be activated in the next Step
             std::vector<std::pair<std::unique_ptr<T>,Entity>> pending;
 
-            /// Creates an empty pool for the given scene.
-            ScriptPool(Gorgon::Gaming::Scene& scene):scene(scene){}
+            /// Creates an empty pool for the given layer.
+            ScriptPool(WorldLayer& layer):layer(layer){}
 
             /// Creates a script for the entity, ignored if it already has one. Activated in the next Step.
             void Add(const Entity& e){
                 if(Has(e) || IsPending(e)) return;
-                auto script=std::make_unique<T>(scene,e);
+                auto script=std::make_unique<T>(layer,e);
                 pending.emplace_back(std::move(script),e);
             }
             /// Returns the active script of the entity or nullptr.
@@ -130,8 +130,8 @@ namespace Gorgon::Gaming::ECS{
                 void (*step)(void*);
             };
 
-            /// Scene that is passed to the pools.
-            Gorgon::Gaming::Scene& scene;
+            /// Layer that is passed to the pools.
+            WorldLayer& layer;
             /// Pools in creation order.
             std::vector<PoolEntry> pools;
 
@@ -146,7 +146,7 @@ namespace Gorgon::Gaming::ECS{
             template<class T>
             ScriptPool<T>& getOrCreatePool(){
                 if(auto* pool=GetPool<T>()) return *pool;
-                auto* pool=new ScriptPool<T>(scene);
+                auto* pool=new ScriptPool<T>(layer);
                 std::unique_ptr<void,void(*)(void*)> owner(pool,[](void* p){delete static_cast<ScriptPool<T>*>(p);});
                 pools.push_back(PoolEntry{
                     typeTag<T>(),
@@ -159,7 +159,7 @@ namespace Gorgon::Gaming::ECS{
             }
         public:
             /// Creates a manager without any pools.
-            ScriptManager(Gorgon::Gaming::Scene& scene):scene(scene){}
+            ScriptManager(WorldLayer& layer):layer(layer){}
 
             /// @brief Returns the pool of the given script type, nullptr if it is never added
             template<class T>
