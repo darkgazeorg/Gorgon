@@ -38,6 +38,8 @@ namespace Gorgon{
                 GL::SetClipRectangle(cliprectangle);
             }
             
+            preparedepth();
+
             ActivateQuadVertices();
             
             //operations are executed in between surfaces according to their index

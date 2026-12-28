@@ -36,6 +36,8 @@ namespace Gorgon :: Graphics {
 			return const_cast<BlankImage&>(*this);
 		}
 
+
+
 		virtual bool Progress(unsigned &) override {
 			return true;
 		}
@@ -88,7 +90,17 @@ namespace Gorgon :: Graphics {
 		virtual void drawin(TextureTarget &target, const SizeController &controller, const Geometry::Rectanglef &r, RGBAf c) const override {
 			target.Draw(r, color*c);
 		}
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4,
+			const Geometry::Pointf &, const Geometry::Pointf &,
+			const Geometry::Pointf &, const Geometry::Pointf &, RGBAf c) const override {
+				target.Draw(p1, p2, p3, p4, color*c);
+		}
 
+		virtual void draw(TextureTarget &target, const Geometry::Point3D &p1, const Geometry::Point3D &p2,
+			const Geometry::Point3D &p3, const Geometry::Point3D &p4, RGBAf c) const override {
+				target.Draw(p1, p2, p3, p4, color*c);
+		}
 		virtual Geometry::Size getsize() const override {
 			return size;
 		}

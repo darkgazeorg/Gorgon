@@ -48,7 +48,7 @@ namespace Gorgon :: Resource {
 
 		auto line = new Line();
 		bool tile = false;
-		Graphics::Orientation orient;
+		Graphics::Orientation orient = Graphics::Orientation::Horizontal;
 		enum {
 			unknown, img, anim, mixed
 		} type = unknown;

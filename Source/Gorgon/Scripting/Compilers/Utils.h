@@ -51,7 +51,7 @@ namespace Gorgon :: Scripting :: Compilers {
 		
 		bool escape = false;
 		int escapenum = 0;
-		Gorgon::Byte num;
+		Gorgon::Byte num=0;
 		for(; ch < (int)input.size(); ch++) {
 			char c = input[ch];
 			if(escape) {
