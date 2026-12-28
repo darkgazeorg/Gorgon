@@ -68,7 +68,7 @@ namespace Gorgon::Gaming{
                 auto anim = std::make_unique<Gorgon::Graphics::BitmapAnimationProvider>();
 
                 for(uint32_t x = columnStart; x < columnEnd; x++) {
-                    // frame'in tamamı atlasın içinde olmalı
+                    // the entire frame should be inside the atlas
                     if((x + 1) * frameSize.Width > size.Width || (row + 1) * frameSize.Height > size.Height)
                         break;
 

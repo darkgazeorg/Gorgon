@@ -128,7 +128,7 @@ namespace Gorgon::Gaming::ECS{
             /// components, optionally preceded by the entity. Do not add or remove these components in f.
             template<class... Ts, class F>
             void Each(F&& f) {
-                static_assert(sizeof...(Ts) > 0, "each en az bir bileşen ister");
+                static_assert(sizeof...(Ts) > 0, "Each wants at least one element!");
 
                 auto pools = std::make_tuple(GetPool<std::remove_cv_t<Ts>>()...);
 
