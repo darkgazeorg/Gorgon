@@ -103,39 +103,31 @@ namespace GridExplorer {
             s.infoText = std::string("Applied ") + label + ": " + std::to_string(count) + " walls remaining.";
         }
 
-        void RunHitOrMissPreset(AppState &s, int preset) {
+        void RunHitOrMissPreset(AppState &s, int preset, bool outOfBounds) {
             s.highlighted.Clear();
             auto isWall = [](const Tile &t) { return t.type == Tile::Wall; };
             size_t count = 0;
 
-            if(preset == 0) {
-                // Isolated wall (4-way neighbors are all empty/dirt)
-                BoolGrid k(3, 3, false);
-                k(1, 1) = true;
-                auto sel = k.Circle(Point{1, 1}, 1.0f, DistanceMetric::Manhattan);
-                s.map.HitOrMiss(isWall, sel).StoreCount(count).On(s.highlighted).Fill(true);
-                s.infoText = "HitOrMiss (isolated wall, 4-way): " + std::to_string(count) + " matches.";
-            }
-            else if(preset == 1) {
-                // Outer NW corner: center, E, S are wall; N, W are not wall (corners don't care)
-                BoolGrid k(3, 3, false);
-                k(1, 1) = true;
+            BoolGrid k(3, 3, false);
+            // Mark which cells must be Wall (hit = true); remaining 4-way neighbors stay false (miss).
+            // Corners are not added to the selection, so they act as don't-care cells.
+            k(1, 1) = true;
+            const char *label = "isolated wall";
+            if(preset == 1) {
                 k(2, 1) = true;
                 k(1, 2) = true;
-                auto sel = k.Circle(Point{1, 1}, 1.0f, DistanceMetric::Manhattan);
-                s.map.HitOrMiss(isWall, sel).StoreCount(count).On(s.highlighted).Fill(true);
-                s.infoText = "HitOrMiss (NW corner): " + std::to_string(count) + " matches.";
+                label = "NW corner";
             }
-            else {
-                // Vertical wall segment: center, N, S are wall; E, W are not wall
-                BoolGrid k(3, 3, false);
+            else if(preset == 2) {
                 k(1, 0) = true;
-                k(1, 1) = true;
                 k(1, 2) = true;
-                auto sel = k.Circle(Point{1, 1}, 1.0f, DistanceMetric::Manhattan);
-                s.map.HitOrMiss(isWall, sel).StoreCount(count).On(s.highlighted).Fill(true);
-                s.infoText = "HitOrMiss (vertical wall): " + std::to_string(count) + " matches.";
+                label = "vertical wall";
             }
+
+            auto kernel = k.Filter(true) | k.Neighbors(Point{1, 1}, Connectivity::Four);
+            s.map.HitOrMiss(isWall, kernel, outOfBounds).StoreCount(count).On(s.highlighted).Fill(true);
+            s.infoText = std::string("HitOrMiss (") + label + ", oob=" + (outOfBounds ? "true" : "false") + "): " +
+                         std::to_string(count) + " matches.";
         }
     }
 
@@ -304,11 +296,11 @@ namespace GridExplorer {
             op.onActivate = [ms](AppState &s) {
                 s.ResetOverlays();
                 BuildMorphDemoMap(s.map);
-                RunHitOrMissPreset(s, ms->hitPreset);
+                RunHitOrMissPreset(s, ms->hitPreset, ms->outOfBounds);
             };
             op.onClick = [ms](AppState &s, Point p, Input::Mouse::Button) {
                 s.map(p) = (s.map(p).type == Tile::Wall) ? Tile::Dirt : Tile::Wall;
-                RunHitOrMissPreset(s, ms->hitPreset);
+                RunHitOrMissPreset(s, ms->hitPreset, ms->outOfBounds);
             };
             op.buildControls = [ms](DynamicPanelHost &h, AppState &s, std::function<void()> refresh) {
                 std::vector<std::string> presets = {
@@ -323,19 +315,34 @@ namespace GridExplorer {
                 dd.ChangedEvent.Register([ms, &s, &dd, refresh]() {
                     if(dd.List.HasSelectedItem()) {
                         ms->hitPreset = int(dd.List.GetSelectedIndex());
-                        RunHitOrMissPreset(s, ms->hitPreset);
+                        RunHitOrMissPreset(s, ms->hitPreset, ms->outOfBounds);
                         refresh();
                     }
                 });
             };
-            op.getCode = [](const AppState &) {
+            op.getCode = [ms](const AppState &) {
+                std::string hits = "k(1, 1) = true; // center must be Wall\n";
+                std::string comment = "// Isolated wall: center is Wall, N/E/S/W are not Wall (corners don't care)\n";
+                if(ms->hitPreset == 1) {
+                    comment = "// NW outer corner: center, E, S are Wall; N, W are not Wall (corners don't care)\n";
+                    hits += "k(2, 1) = true; // east\n"
+                            "k(1, 2) = true; // south\n";
+                }
+                else if(ms->hitPreset == 2) {
+                    comment = "// Vertical wall segment: center, N, S are Wall; E, W are not Wall (corners don't care)\n";
+                    hits += "k(1, 0) = true; // north\n"
+                            "k(1, 2) = true; // south\n";
+                }
                 return
-                    "// Single GridSelection kernel: non-empty = hit, empty = miss, unselected = don't care\n"
-                    "Grid<bool> k(3, 3, false);\n"
-                    "k(1, 1) = true; // center must be Wall\n"
-                    "auto kernel = k.Circle(Point{1, 1}, 1.0f, DistanceMetric::Manhattan);\n"
+                    comment +
+                    "Grid<bool> k(3, 3, false);\n" +
+                    hits +
+                    "// Filter(true) selects hit cells; Neighbors(Four) adds the 4-way neighbors\n"
+                    "// (remaining false ones act as miss; unselected corners are don't care).\n"
+                    "auto kernel = k.Filter(true) | k.Neighbors(Point{1, 1}, Connectivity::Four);\n"
                     "auto isWall = [](const Tile &t) { return t.type == Tile::Wall; };\n"
-                    "map.HitOrMiss(isWall, kernel).On(highlighted).Fill(true);";
+                    "map.HitOrMiss(isWall, kernel, " + (ms->outOfBounds ? "true" : "false") +
+                    ").On(highlighted).Fill(true);";
             };
             sc.operations.push_back(std::move(op));
         }
@@ -356,12 +363,13 @@ namespace GridExplorer {
                     s.secondary(p.X + 1, p.Y) = true;
                     s.secondary(p.X + 2, p.Y) = true;
                 }
-                s.infoText = "SearchPattern (3x1 wall over 3x1 dirt): " + std::to_string(count) + " matches (anchors highlighted).";
+                s.infoText = "Searching 3x2 [Wall, Wall, Wall] / [Dirt, Dirt, Dirt]: " +
+                             std::to_string(count) + " matches (green = top-left anchor).";
             };
 
             Operation op;
             op.name = "Pattern Search";
-            op.hint = "Click tiles to toggle Wall/Dirt; highlights top-left anchors matching a 3x2 Wall-over-Dirt pattern.";
+            op.hint = "Searching 3x2: [Wall][Wall][Wall] over [Dirt][Dirt][Dirt]. Click tiles to toggle Wall/Dirt.";
             op.onActivate = [runSearch](AppState &s) {
                 s.ResetOverlays();
                 BuildMorphDemoMap(s.map);
@@ -371,8 +379,21 @@ namespace GridExplorer {
                 s.map(p) = (s.map(p).type == Tile::Wall) ? Tile::Dirt : Tile::Wall;
                 runSearch(s);
             };
+            op.buildControls = [](DynamicPanelHost &h, AppState &, std::function<void()>) {
+                auto &lbl = h.Make<Widgets::Label>(
+                    "Searching for 3x2 pattern:\n"
+                    "Row 0: [Wall] [Wall] [Wall]\n"
+                    "Row 1: [Dirt] [Dirt] [Dirt]\n"
+                    "Green = top-left match anchor"
+                );
+                lbl.SetWidth(100_perc);
+                h.panel.AddUnder(lbl);
+            };
             op.getCode = [](const AppState &) {
                 return
+                    "// 3x2 pattern:\n"
+                    "//   Row 0: Wall Wall Wall\n"
+                    "//   Row 1: Dirt Dirt Dirt\n"
                     "TileGrid pat(3, 2, Tile::Dirt);\n"
                     "pat(0, 0) = pat(1, 0) = pat(2, 0) = Tile::Wall;\n"
                     "size_t count = 0;\n"

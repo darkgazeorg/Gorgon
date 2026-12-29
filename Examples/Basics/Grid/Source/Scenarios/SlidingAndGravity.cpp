@@ -2,6 +2,10 @@
 
 #include <Gorgon/Widgets/Button.h>
 #include <Gorgon/Widgets/Label.h>
+#include <Gorgon/Widgets/Numberbox.h>
+
+#include <algorithm>
+#include <memory>
 
 namespace GridExplorer {
 
@@ -166,28 +170,62 @@ namespace GridExplorer {
 
         // 4) Match-3 Cluster Drop & Shuffle
         {
+            auto minCluster = std::make_shared<int>(3);
+
             Operation op;
             op.name = "Match-3 Drop & Shuffle";
-            op.hint = "Hover to preview a connected cluster; click to clear it with gravity drop.";
-            op.onActivate = [](AppState &s) {
+            op.hint = "Hover to preview a connected cluster; click to clear it with gravity drop (respects RejectFewer).";
+            op.onActivate = [minCluster](AppState &s) {
                 s.ResetOverlays();
-                s.infoText = "Hover a cluster and click to clear it with RemoveWithShift(Down).";
+                s.infoText = "Hover a cluster and click to clear it (min size = " + std::to_string(*minCluster) + ").";
             };
-            op.onHover = [](AppState &s, Point p) {
+            op.onHover = [minCluster](AppState &s, Point p) {
                 s.highlighted.Clear();
                 if(!s.map.IsInside(p) || s.map(p).IsEmpty()) return;
-                auto cluster = s.map.FloodFind(p, Connectivity::Four);
+                size_t rawSize = 0;
+                auto cluster = s.map.FloodFind(p, Connectivity::Four)
+                                    .StoreCount(rawSize)
+                                    .RejectFewer(size_t(*minCluster));
                 cluster.On(s.highlighted).Fill(true);
-                s.infoText = "Cluster size: " + std::to_string(cluster.GetCount()) + " (click to drop)";
+                if(cluster.IsEmpty()) {
+                    s.infoText = "Cluster size: " + std::to_string(rawSize) +
+                                 " (rejected: < " + std::to_string(*minCluster) + ")";
+                }
+                else {
+                    s.infoText = "Cluster size: " + std::to_string(rawSize) + " (click to drop)";
+                }
             };
-            op.onClick = [](AppState &s, Point p, Input::Mouse::Button) {
+            op.onClick = [minCluster](AppState &s, Point p, Input::Mouse::Button) {
                 if(!s.map.IsInside(p) || s.map(p).IsEmpty()) return;
-                auto cluster = s.map.FloodFind(p, Connectivity::Four);
-                size_t removed = s.map.RemoveWithShift(cluster, ShiftDirection::Down);
+                int removed = 0;
+                s.map.RemoveWithShift(
+                    s.map.FloodFind(p, Connectivity::Four)
+                         .RejectFewer(size_t(*minCluster))
+                         .StoreCount(removed),
+                    ShiftDirection::Down
+                );
                 s.highlighted.Clear();
-                s.infoText = "Cleared " + std::to_string(removed) + " tile(s) with gravity drop.";
+                if(removed == 0) {
+                    s.infoText = "Cluster rejected (< " + std::to_string(*minCluster) + " tiles).";
+                }
+                else {
+                    s.infoText = "Cleared " + std::to_string(removed) + " tile(s) with gravity drop.";
+                }
             };
-            op.buildControls = [](DynamicPanelHost &h, AppState &s, std::function<void()> refresh) {
+            op.buildControls = [minCluster](DynamicPanelHost &h, AppState &s, std::function<void()> refresh) {
+                auto &ml = h.Make<Widgets::Label>("Min Cluster (RejectFewer):");
+                ml.SetWidth(100_perc);
+                h.panel.AddUnder(ml);
+
+                auto &mb = h.Make<Widgets::Integerbox>();
+                mb = *minCluster;
+                mb.SetWidth(100_perc);
+                mb.ChangedEvent.Register([minCluster, &mb, refresh](const int &) {
+                    *minCluster = std::max(1, std::min(10, int(mb)));
+                    refresh();
+                });
+                h.panel.AddUnder(mb);
+
                 auto &shuf = h.Make<Widgets::Button>("Shuffle()");
                 shuf.SetWidth(100_perc);
                 shuf.ClickEvent.Register([&s, refresh]() {
@@ -198,11 +236,17 @@ namespace GridExplorer {
                 });
                 h.panel.AddUnder(shuf);
             };
-            op.getCode = [](const AppState &) {
+            op.getCode = [minCluster](const AppState &) {
+                const std::string n = std::to_string(*minCluster);
                 return
-                    "// Match-3 removal in two lines: find cluster, then compact with gravity\n"
-                    "auto cluster = map.FloodFind(p, Connectivity::Four);\n"
-                    "map.RemoveWithShift(cluster, ShiftDirection::Down);\n"
+                    "// Match-3 removal with RejectFewer + StoreCount:\n"
+                    "int removed = 0;\n"
+                    "map.RemoveWithShift(\n"
+                    "    map.FloodFind(p, Connectivity::Four)\n"
+                    "       .RejectFewer(" + n + ")\n"
+                    "       .StoreCount(removed),\n"
+                    "    ShiftDirection::Down\n"
+                    ");\n"
                     "// Re-randomize the board (also works on .Rows(), .Columns(), or selections):\n"
                     "map.Shuffle();";
             };
