@@ -5947,3 +5947,113 @@ TEST_CASE("GridSelection, RowSelection, and ColumnSelection StoreCount", "[Grid]
         REQUIRE(emptyCols == 0);
     }
 }
+
+TEST_CASE("Grid selections Reject, RejectFewer, and RejectOver", "[Grid][GridSelection][Reject]") {
+    SECTION("Match-3 chain with RejectFewer and StoreCount") {
+        Grid<int> map(3, 4, 0);
+        // Column 0: [1, 1, 2, 2] (top to bottom) -> pair of 2s at bottom, pair of 1s above
+        map(0, 0) = 1;
+        map(0, 1) = 1;
+        map(0, 2) = 2;
+        map(0, 3) = 2;
+        // Column 1: [9, 3, 3, 3] -> triple of 3s at bottom
+        map(1, 0) = 9;
+        map(1, 1) = 3;
+        map(1, 2) = 3;
+        map(1, 3) = 3;
+
+        int score = -1;
+        map.RemoveWithShift(map.FloodFind(Point{0, 3}).RejectFewer(3).StoreCount(score), ShiftDirection::Down);
+        REQUIRE(score == 0);
+        REQUIRE(map(0, 3) == 2);
+        REQUIRE(map(0, 2) == 2);
+
+        map.RemoveWithShift(map.FloodFind(Point{1, 3}).RejectFewer(3).StoreCount(score), ShiftDirection::Down);
+        REQUIRE(score == 3);
+        REQUIRE(map(1, 3) == 9);
+        REQUIRE(map(1, 2) == 0);
+        REQUIRE(map(1, 1) == 0);
+        REQUIRE(map(1, 0) == 0);
+    }
+
+    SECTION("RejectFewer, RejectOver, Reject(bool), predicate, and value on GridSelection") {
+        Grid<int> g(4, 2, 1);
+        g(0, 0) = 2;
+        g(1, 0) = 3;
+
+        auto all = g.ToSelection();
+        REQUIRE(all.RejectFewer(8).GetCount() == 8);
+        REQUIRE(all.RejectFewer(9).IsEmpty());
+        REQUIRE(all.RejectOver(8).GetCount() == 8);
+        REQUIRE(all.RejectOver(7).IsEmpty());
+        REQUIRE(all.GetCount() == 8); // const & does not mutate
+
+        REQUIRE(all.Reject(false).GetCount() == 8);
+        REQUIRE(all.Reject(true).IsEmpty());
+
+        // Predicate with MatchMode
+        REQUIRE(all.Reject([](int v) { return v == 2; }).IsEmpty()); // default Any
+        REQUIRE(all.Reject([](int v) { return v == 2; }, MatchMode::All).GetCount() == 8);
+        REQUIRE(all.Reject([](int v) { return v > 0; }, MatchMode::All).IsEmpty());
+        REQUIRE(all.Reject([](int v) { return v == 99; }, MatchMode::None).IsEmpty());
+        REQUIRE(all.Reject([](int v) { return v == 2; }, MatchMode::None).GetCount() == 8);
+        // Point + value predicate
+        REQUIRE(all.Reject([](Point p, int v) { return p == Point{0, 0} && v == 2; }).IsEmpty());
+
+        // Value overload (non-bool)
+        REQUIRE(all.Reject(3).IsEmpty());
+        REQUIRE(all.Reject(99).GetCount() == 8);
+        REQUIRE(all.Reject(1, MatchMode::All).GetCount() == 8);
+        REQUIRE(all.Reject(99, MatchMode::None).IsEmpty());
+
+        // Free functions
+        REQUIRE(RejectFewer(all, 9).IsEmpty());
+        REQUIRE(RejectOver(all, 7).IsEmpty());
+        REQUIRE(Reject(all, true).IsEmpty());
+        REQUIRE(Reject(g.ToSelection(), [](int v) { return v == 2; }).IsEmpty());
+        REQUIRE(Reject(all, 3, MatchMode::Any).IsEmpty());
+
+        // Empty stays empty for all MatchModes
+        auto empty = g.Filter(99);
+        REQUIRE(empty.Reject([](int) { return false; }, MatchMode::None).IsEmpty());
+    }
+
+    SECTION("Grid<bool> disambiguates Reject(bool) from Reject(value, MatchMode)") {
+        Grid<bool> mask(2, 2, false);
+        mask(0, 0) = true;
+        auto sel = mask.ToSelection();
+        REQUIRE(sel.Reject(true).IsEmpty());
+        REQUIRE(sel.Reject(false).GetCount() == 4);
+    }
+
+    SECTION("RowSelection and ColumnSelection Reject variants") {
+        Grid<int> g(3, 3, 1);
+        g(1, 1) = 5;
+
+        auto rows = g.FindRows([](int) { return true; }, MatchMode::All);
+        REQUIRE(rows.RejectFewer(3).GetCount() == 3);
+        REQUIRE(rows.RejectFewer(4).IsEmpty());
+        REQUIRE(rows.RejectOver(3).GetCount() == 3);
+        REQUIRE(rows.RejectOver(2).IsEmpty());
+        REQUIRE(rows.Reject(true).IsEmpty());
+        REQUIRE(rows.Reject(false).GetCount() == 3);
+        REQUIRE(rows.Reject(5).IsEmpty());
+        REQUIRE(rows.Reject(5, MatchMode::All).GetCount() == 3);
+        REQUIRE(rows.Reject([](int v) { return v == 5; }).IsEmpty());
+        REQUIRE(rows.Reject([](GridView<const int> row) { return row(1, 0) == 5; }).IsEmpty());
+        REQUIRE(RejectFewer(rows, 4).IsEmpty());
+        REQUIRE(RejectOver(rows, 2).IsEmpty());
+        REQUIRE(Reject(rows, 5).IsEmpty());
+
+        auto cols = g.FindColumns([](int) { return true; }, MatchMode::All);
+        REQUIRE(cols.RejectFewer(4).IsEmpty());
+        REQUIRE(cols.RejectOver(2).IsEmpty());
+        REQUIRE(cols.Reject(true).IsEmpty());
+        REQUIRE(cols.Reject(false).GetCount() == 3);
+        REQUIRE(cols.Reject(5).IsEmpty());
+        REQUIRE(cols.Reject([](GridView<const int> col) { return col(0, 1) == 5; }).IsEmpty());
+        REQUIRE(RejectFewer(cols, 4).IsEmpty());
+        REQUIRE(RejectOver(cols, 2).IsEmpty());
+        REQUIRE(Reject(cols, 5).IsEmpty());
+    }
+}

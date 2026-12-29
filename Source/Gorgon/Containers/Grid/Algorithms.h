@@ -2047,6 +2047,78 @@ namespace Gorgon::Containers {
             return LineMatchesPred(line, [&](const std::remove_const_t<T_> &cell) { return cell == target; }, mode);
         }
 
+        /// Evaluates whether a list of row/column views should be rejected under mode using a view predicate,
+        /// cell predicate `(Point, const T&)` / `(const T&)`, or value equality.
+        template<class T_, class Traits_, class PredOrVal_, class MakeLineFn_>
+        bool LineSelectionShouldReject(const std::vector<int> &indices, MakeLineFn_ &&makeLine, PredOrVal_ &&arg, MatchMode mode) {
+            if(indices.empty()) {
+                return false;
+            }
+            using RawT = std::remove_const_t<T_>;
+            using ConstView = GridView<const RawT, Traits_>;
+
+            if constexpr (std::is_invocable_r_v<bool, PredOrVal_ &, ConstView>) {
+                switch(mode) {
+                    case MatchMode::Any:
+                        for(int idx : indices) {
+                            if(arg(makeLine(idx))) return true;
+                        }
+                        return false;
+                    case MatchMode::All:
+                        for(int idx : indices) {
+                            if(!arg(makeLine(idx))) return false;
+                        }
+                        return true;
+                    case MatchMode::None:
+                        for(int idx : indices) {
+                            if(arg(makeLine(idx))) return false;
+                        }
+                        return true;
+                }
+                return false;
+            }
+            else if constexpr (std::is_invocable_r_v<bool, PredOrVal_ &, Geometry::Point, const RawT &> ||
+                               std::is_invocable_r_v<bool, PredOrVal_ &, const RawT &>) {
+                switch(mode) {
+                    case MatchMode::Any:
+                        for(int idx : indices) {
+                            auto line = makeLine(idx);
+                            for(int y = 0; y < line.GetHeight(); ++y) {
+                                for(int x = 0; x < line.GetWidth(); ++x) {
+                                    if(InvokeCellPred(arg, Geometry::Point{x, y}, line(x, y))) return true;
+                                }
+                            }
+                        }
+                        return false;
+                    case MatchMode::All:
+                        for(int idx : indices) {
+                            auto line = makeLine(idx);
+                            for(int y = 0; y < line.GetHeight(); ++y) {
+                                for(int x = 0; x < line.GetWidth(); ++x) {
+                                    if(!InvokeCellPred(arg, Geometry::Point{x, y}, line(x, y))) return false;
+                                }
+                            }
+                        }
+                        return true;
+                    case MatchMode::None:
+                        for(int idx : indices) {
+                            auto line = makeLine(idx);
+                            for(int y = 0; y < line.GetHeight(); ++y) {
+                                for(int x = 0; x < line.GetWidth(); ++x) {
+                                    if(InvokeCellPred(arg, Geometry::Point{x, y}, line(x, y))) return false;
+                                }
+                            }
+                        }
+                        return true;
+                }
+                return false;
+            }
+            else {
+                auto eq = [&](const RawT &cell) { return cell == arg; };
+                return LineSelectionShouldReject<T_, Traits_>(indices, makeLine, eq, mode);
+            }
+        }
+
     }
     /// @endcond
 
@@ -2381,6 +2453,96 @@ namespace Gorgon::Containers {
         return std::move(sel).FilterRandomly(std::forward<Args_>(args)...);
     }
 
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectFewer(const GridSelection<T_, Traits_> &sel, size_t minCount) {
+        return sel.RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectFewer(GridSelection<T_, Traits_> &&sel, size_t minCount) {
+        return std::move(sel).RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectOver(const GridSelection<T_, Traits_> &sel, size_t maxCount) {
+        return sel.RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectOver(GridSelection<T_, Traits_> &&sel, size_t maxCount) {
+        return std::move(sel).RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Reject(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Reject(GridSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectFewer(const RowSelection<T_, Traits_> &sel, size_t minCount) {
+        return sel.RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectFewer(RowSelection<T_, Traits_> &&sel, size_t minCount) {
+        return std::move(sel).RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectOver(const RowSelection<T_, Traits_> &sel, size_t maxCount) {
+        return sel.RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectOver(RowSelection<T_, Traits_> &&sel, size_t maxCount) {
+        return std::move(sel).RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Reject(const RowSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Reject(RowSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectFewer(const ColumnSelection<T_, Traits_> &sel, size_t minCount) {
+        return sel.RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectFewer(ColumnSelection<T_, Traits_> &&sel, size_t minCount) {
+        return std::move(sel).RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectOver(const ColumnSelection<T_, Traits_> &sel, size_t maxCount) {
+        return sel.RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectOver(ColumnSelection<T_, Traits_> &&sel, size_t maxCount) {
+        return std::move(sel).RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Reject(const ColumnSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Reject(ColumnSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Reject(std::forward<Args_>(args)...);
+    }
+
     template<class T_, class Traits_, class... Args_>
     RowSelection<T_, Traits_> Filter(const RowSelection<T_, Traits_> &sel, Args_ &&...args) {
         return sel.Filter(std::forward<Args_>(args)...);
@@ -2612,6 +2774,48 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) const & {
+        RowSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(std::forward<PredOrVal_>(arg), mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) && {
+        auto makeLine = [&](int r) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(r) * stride.Height,
+                                                    {size.Width, 1}, stride, {origin.X, origin.Y + r});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, std::forward<PredOrVal_>(arg), mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) const & {
+        RowSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(value, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) && {
+        auto makeLine = [&](int r) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(r) * stride.Height,
+                                                    {size.Width, 1}, stride, {origin.X, origin.Y + r});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, value, mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
+    }
+
+    template<class T_, class Traits_>
     template<class Gen_, class U_,
              std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int>>
     void ColumnSelection<T_, Traits_>::Generate(Gen_ &&gen) {
@@ -2690,6 +2894,48 @@ namespace Gorgon::Containers {
     template<class T_, class Traits_>
     ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
         return std::move(*this).Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) const & {
+        ColumnSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(std::forward<PredOrVal_>(arg), mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) && {
+        auto makeLine = [&](int c) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(c) * stride.Width,
+                                                    {1, size.Height}, stride, {origin.X + c, origin.Y});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, std::forward<PredOrVal_>(arg), mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) const & {
+        ColumnSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(value, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) && {
+        auto makeLine = [&](int c) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(c) * stride.Width,
+                                                    {1, size.Height}, stride, {origin.X + c, origin.Y});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, value, mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
     }
 
     template<class T_, class Traits_>

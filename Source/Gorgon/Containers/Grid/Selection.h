@@ -593,6 +593,143 @@ namespace Gorgon::Containers {
             return std::move(*this).Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); });
         }
 
+        /// Returns an empty selection if fewer than minCount cells are selected; otherwise returns a copy.
+        GridSelection RejectFewer(size_t minCount) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).RejectFewer(minCount);
+        }
+
+        /// Clears and returns this selection if fewer than minCount cells are selected (moves in place).
+        GridSelection RejectFewer(size_t minCount) && {
+            if(GetCount() < minCount) {
+                points.Clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if more than maxCount cells are selected; otherwise returns a copy.
+        GridSelection RejectOver(size_t maxCount) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).RejectOver(maxCount);
+        }
+
+        /// Clears and returns this selection if more than maxCount cells are selected (moves in place).
+        GridSelection RejectOver(size_t maxCount) && {
+            if(GetCount() > maxCount) {
+                points.Clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if condition is true; otherwise returns a copy.
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool>, int> = 0>
+        GridSelection Reject(Bool_ condition) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).Reject(condition);
+        }
+
+        /// Clears and returns this selection if condition is true (moves in place).
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool>, int> = 0>
+        GridSelection Reject(Bool_ condition) && {
+            if(condition) {
+                points.Clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if selected cells satisfy pred under mode; otherwise returns a copy.
+        /// Supports predicates taking `(Point, const T&)` or `(const T&)`.
+        template<class Pred_,
+                 std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
+                                  std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
+        GridSelection Reject(Pred_ &&pred, MatchMode mode = MatchMode::Any) const & {
+            GridSelection copy = Duplicate();
+            return std::move(copy).Reject(std::forward<Pred_>(pred), mode);
+        }
+
+        /// Clears and returns this selection if selected cells satisfy pred under mode (moves in place).
+        template<class Pred_,
+                 std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawType &> ||
+                                  std::is_invocable_r_v<bool, Pred_ &, const RawType &>, int> = 0>
+        GridSelection Reject(Pred_ &&pred, MatchMode mode = MatchMode::Any) && {
+            if(!points.IsEmpty()) {
+                bool shouldReject = false;
+                switch(mode) {
+                    case MatchMode::Any:
+                        for(const auto &pt : points.Points) {
+                            ASSERT(IsInside(pt), "Selected point out of grid bounds");
+                            if(internal::InvokeCellPred(pred, pt, static_cast<const RawType &>(data[pt.X * stride.Width + pt.Y * stride.Height]))) {
+                                shouldReject = true;
+                                break;
+                            }
+                        }
+                        break;
+                    case MatchMode::All:
+                        shouldReject = true;
+                        for(const auto &pt : points.Points) {
+                            ASSERT(IsInside(pt), "Selected point out of grid bounds");
+                            if(!internal::InvokeCellPred(pred, pt, static_cast<const RawType &>(data[pt.X * stride.Width + pt.Y * stride.Height]))) {
+                                shouldReject = false;
+                                break;
+                            }
+                        }
+                        break;
+                    case MatchMode::None:
+                        shouldReject = true;
+                        for(const auto &pt : points.Points) {
+                            ASSERT(IsInside(pt), "Selected point out of grid bounds");
+                            if(internal::InvokeCellPred(pred, pt, static_cast<const RawType &>(data[pt.X * stride.Width + pt.Y * stride.Height]))) {
+                                shouldReject = false;
+                                break;
+                            }
+                        }
+                        break;
+                }
+                if(shouldReject) {
+                    points.Clear();
+                }
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if selected cells equal value under mode; otherwise returns a copy.
+        template<class Val_,
+                 std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
+                                  !std::is_invocable_v<Val_ &, const RawType &> &&
+                                  internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
+        GridSelection Reject(const Val_ &value, MatchMode mode) const & {
+            return Reject([&](const RawType &cell) { return cell == value; }, mode);
+        }
+
+        /// Clears and returns this selection if selected cells equal value under mode (moves in place).
+        template<class Val_,
+                 std::enable_if_t<!std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
+                                  !std::is_invocable_v<Val_ &, const RawType &> &&
+                                  internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
+        GridSelection Reject(const Val_ &value, MatchMode mode) && {
+            return std::move(*this).Reject([&](const RawType &cell) { return cell == value; }, mode);
+        }
+
+        /// Returns an empty selection if any selected cell equals value; otherwise returns a copy.
+        template<class Val_,
+                 std::enable_if_t<!std::is_same_v<std::decay_t<Val_>, bool> &&
+                                  !std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
+                                  !std::is_invocable_v<Val_ &, const RawType &> &&
+                                  internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
+        GridSelection Reject(const Val_ &value) const & {
+            return Reject([&](const RawType &cell) { return cell == value; }, MatchMode::Any);
+        }
+
+        /// Clears and returns this selection if any selected cell equals value (moves in place).
+        template<class Val_,
+                 std::enable_if_t<!std::is_same_v<std::decay_t<Val_>, bool> &&
+                                  !std::is_invocable_v<Val_ &, Geometry::Point, const RawType &> &&
+                                  !std::is_invocable_v<Val_ &, const RawType &> &&
+                                  internal::IsEqualityComparable<RawType, Val_>::value, int> = 0>
+        GridSelection Reject(const Val_ &value) && {
+            return std::move(*this).Reject([&](const RawType &cell) { return cell == value; }, MatchMode::Any);
+        }
+
         /// Returns a copy randomly retaining each selected cell independently with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
         GridSelection FilterRandomly(Real_ ratio, URBG_ &&rng) const & {
@@ -1387,6 +1524,70 @@ namespace Gorgon::Containers {
         /// Removes selected rows containing non-empty cells (moves in place).
         RowSelection RemoveNotEmpty(MatchMode mode = MatchMode::Any) &&;
 
+        /// Returns an empty selection if fewer than minCount rows are selected; otherwise returns a copy.
+        RowSelection RejectFewer(size_t minCount) const & {
+            RowSelection copy = Duplicate();
+            return std::move(copy).RejectFewer(minCount);
+        }
+
+        /// Clears and returns this selection if fewer than minCount rows are selected (moves in place).
+        RowSelection RejectFewer(size_t minCount) && {
+            if(GetCount() < minCount) {
+                indices.clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if more than maxCount rows are selected; otherwise returns a copy.
+        RowSelection RejectOver(size_t maxCount) const & {
+            RowSelection copy = Duplicate();
+            return std::move(copy).RejectOver(maxCount);
+        }
+
+        /// Clears and returns this selection if more than maxCount rows are selected (moves in place).
+        RowSelection RejectOver(size_t maxCount) && {
+            if(GetCount() > maxCount) {
+                indices.clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if condition is true; otherwise returns a copy.
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool>, int> = 0>
+        RowSelection Reject(Bool_ condition) const & {
+            RowSelection copy = Duplicate();
+            return std::move(copy).Reject(condition);
+        }
+
+        /// Clears and returns this selection if condition is true (moves in place).
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool>, int> = 0>
+        RowSelection Reject(Bool_ condition) && {
+            if(condition) {
+                indices.clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if selected rows satisfy the view predicate, cell predicate, or value under mode.
+        template<class PredOrVal_,
+                 std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int> = 0>
+        RowSelection Reject(PredOrVal_ &&arg, MatchMode mode = MatchMode::Any) const &;
+
+        /// Clears and returns this selection if selected rows satisfy the view predicate, cell predicate, or value under mode.
+        template<class PredOrVal_,
+                 std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int> = 0>
+        RowSelection Reject(PredOrVal_ &&arg, MatchMode mode = MatchMode::Any) &&;
+
+        /// Returns an empty selection if selected rows equal value under mode (allows bool value when MatchMode is explicit).
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                               internal::IsEqualityComparable<RawType, Bool_>::value, int> = 0>
+        RowSelection Reject(Bool_ value, MatchMode mode) const &;
+
+        /// Clears and returns this selection if selected rows equal value under mode.
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                               internal::IsEqualityComparable<RawType, Bool_>::value, int> = 0>
+        RowSelection Reject(Bool_ value, MatchMode mode) &&;
+
         /// Returns a copy randomly retaining each selected row independently with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
         RowSelection FilterRandomly(Real_ ratio, URBG_ &&rng) const & {
@@ -1812,6 +2013,70 @@ namespace Gorgon::Containers {
         ColumnSelection RemoveNotEmpty(MatchMode mode = MatchMode::Any) const &;
         /// Removes selected columns containing non-empty cells (moves in place).
         ColumnSelection RemoveNotEmpty(MatchMode mode = MatchMode::Any) &&;
+
+        /// Returns an empty selection if fewer than minCount columns are selected; otherwise returns a copy.
+        ColumnSelection RejectFewer(size_t minCount) const & {
+            ColumnSelection copy = Duplicate();
+            return std::move(copy).RejectFewer(minCount);
+        }
+
+        /// Clears and returns this selection if fewer than minCount columns are selected (moves in place).
+        ColumnSelection RejectFewer(size_t minCount) && {
+            if(GetCount() < minCount) {
+                indices.clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if more than maxCount columns are selected; otherwise returns a copy.
+        ColumnSelection RejectOver(size_t maxCount) const & {
+            ColumnSelection copy = Duplicate();
+            return std::move(copy).RejectOver(maxCount);
+        }
+
+        /// Clears and returns this selection if more than maxCount columns are selected (moves in place).
+        ColumnSelection RejectOver(size_t maxCount) && {
+            if(GetCount() > maxCount) {
+                indices.clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if condition is true; otherwise returns a copy.
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool>, int> = 0>
+        ColumnSelection Reject(Bool_ condition) const & {
+            ColumnSelection copy = Duplicate();
+            return std::move(copy).Reject(condition);
+        }
+
+        /// Clears and returns this selection if condition is true (moves in place).
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool>, int> = 0>
+        ColumnSelection Reject(Bool_ condition) && {
+            if(condition) {
+                indices.clear();
+            }
+            return std::move(*this);
+        }
+
+        /// Returns an empty selection if selected columns satisfy the view predicate, cell predicate, or value under mode.
+        template<class PredOrVal_,
+                 std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int> = 0>
+        ColumnSelection Reject(PredOrVal_ &&arg, MatchMode mode = MatchMode::Any) const &;
+
+        /// Clears and returns this selection if selected columns satisfy the view predicate, cell predicate, or value under mode.
+        template<class PredOrVal_,
+                 std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int> = 0>
+        ColumnSelection Reject(PredOrVal_ &&arg, MatchMode mode = MatchMode::Any) &&;
+
+        /// Returns an empty selection if selected columns equal value under mode (allows bool value when MatchMode is explicit).
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                               internal::IsEqualityComparable<RawType, Bool_>::value, int> = 0>
+        ColumnSelection Reject(Bool_ value, MatchMode mode) const &;
+
+        /// Clears and returns this selection if selected columns equal value under mode.
+        template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                               internal::IsEqualityComparable<RawType, Bool_>::value, int> = 0>
+        ColumnSelection Reject(Bool_ value, MatchMode mode) &&;
 
         /// Returns a copy randomly retaining each selected column independently with probability ratio (clamped to [0, 1]).
         template<class Real_, class URBG_, std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>

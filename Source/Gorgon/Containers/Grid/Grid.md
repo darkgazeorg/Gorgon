@@ -109,7 +109,8 @@ Built-in specializations also exist for `Graphics::RGBA` and `Graphics::RGBAf`.
   - `Filter(pred_or_value)`, `KeepEmpty()`, `KeepNotEmpty()`
   - `Remove(pred_or_value)`, `RemoveEmpty()`, `RemoveNotEmpty()`
   - `FilterRandomly(ratio_or_count, [rng])`
-  - Available as both **member** and **free** functions on `Grid`, `GridView`, `GridSelection`, `RowSelection`, and `ColumnSelection` (and member functions on `RowRange`/`ColumnRange`).
+  - `RejectFewer(minCount)`, `RejectOver(maxCount)`, `Reject(bool)`, `Reject(pred_or_value, [matchMode])` — rejects the entire selection (returns empty) on failure
+  - Available as both **member** and **free** functions on `Grid`, `GridView`, `GridSelection`, `RowSelection`, and `ColumnSelection` (and member functions on `RowRange`/`ColumnRange`; `Reject*` applies to selections).
 - `FindRows(pred_or_value, matchMode)` / `FindColumns(pred_or_value, matchMode)` return `RowSelection` / `ColumnSelection` (`MatchMode::All`, `Any`, `None`).
 - Set operations (order-preserving, deduplicating):
   - `Containers::Union(a, b)` (or `a | b` on selections)
@@ -290,6 +291,7 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `Filter` / `KeepEmpty` / `KeepNotEmpty` | M, F | M, F | M, F | M, F | M, F | M | M | A* | A* |
 | `Remove` / `RemoveEmpty` / `RemoveNotEmpty` | M, F | M, F | M, F | M, F | M, F | M | M | A* | A* |
 | `FilterRandomly(ratio/count)` | M, F | M, F | M, F | M, F | M, F | M | M | A* | A* |
+| `Reject` / `RejectFewer` / `RejectOver` | — | — | M, F | M, F | M, F | — | — | — | — |
 | `FindRows` / `FindColumns` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Union` / `Intersect` / `Difference` / `Translate` | — | F | F | F | F | — | — | A* | A* |
 | `ForEach` / `ForEachTrue` | M, F | M, F | M, F | M, F | M, F | — | — | A* | A* |
