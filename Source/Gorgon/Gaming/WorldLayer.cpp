@@ -31,8 +31,6 @@ namespace Gorgon::Gaming{
             return obj;
         }
     void WorldLayer::Step(unsigned int delta,bool render){
-        Clear();
-        governor.Animate();
 
         RunScriptStage(ECS::ScriptStage::FRAME,delta);
         World::Step(delta);
@@ -48,22 +46,39 @@ namespace Gorgon::Gaming{
         });
 
         if(render){
+            Clear();
+            governor.Animate();
             Each<Component::Transform, Component::RectangleDrawer>([&](Component::Transform &t, Component::RectangleDrawer &sr) {
                 auto *d = sr.Drawable();
                 if(!d || !sr.Visible()) return;
 
-                Gorgon::Geometry::Rectanglef rect={
-                        t.position,
-                        Gorgon::Geometry::Sizef(t.scale.Width * sr.Size().Width,
-                                                t.scale.Height * sr.Size().Height)
+                
+                std::vector<Gorgon::Geometry::Pointf> points{
+                    {0.0f,0.0f},
+                    {1.0f,0.0f},
+                    {1.0f,1.0f},
+                    {0.0f,1.0f}
                 };
-                if(sr.Flip()){
-                    rect=Gorgon::Geometry::Rectanglef(rect.TopRight(),rect.BottomLeft());
+                float cos_=std::cos(t.rotation*Gorgon::PI/(180.0f));
+                float sin_=std::sin(t.rotation*Gorgon::PI/(180.0f));
+                for (auto &p:points)
+                {
+                    p -= sr.Pivot();
+                    p.X *= (t.scale.Width*sr.Size().Width);
+                    p.Y *= (t.scale.Height*sr.Size().Height);
+                    p={p.X*cos_-p.Y*sin_,p.X*sin_+p.Y*cos_};
+                    p+=t.position;
                 }
                 
-                d->DrawStretched(*this,
-                    float(t.order)/255.0f,
-                    rect,
+                float depth=1.0f-float(t.order)/255.0f;
+                Gorgon::Geometry::Rectanglef textureCoords={
+                    Gorgon::Geometry::Pointf{0.0f,0.0f},
+                    Gorgon::Geometry::Pointf{1.0f,1.0f}
+                };
+                if(sr.Flip()) textureCoords=Gorgon::Geometry::Rectanglef(textureCoords.TopRight(),textureCoords.BottomLeft());
+                d->Draw(*this,
+                    {points[0].X,points[0].Y,depth},{points[1].X,points[1].Y,depth},{points[2].X,points[2].Y,depth},{points[3].X,points[3].Y,depth},
+                    textureCoords.TopLeft(),textureCoords.TopRight(),textureCoords.BottomRight(),textureCoords.BottomLeft(),
                     sr.Tint());
             });
             

@@ -1,11 +1,11 @@
 #pragma once
 #include"../../Graphics/Bitmap.h"
 #include"ComponentBase.h"
+#include<vector>
 namespace Gorgon::Gaming::Component{
 
     struct RectangleDrawer : public ComponentBase {
         using ComponentBase::ComponentBase;
-        
         
         RectangleDrawer(const RectangleDrawer &) = delete;
         RectangleDrawer &operator=(const RectangleDrawer &) = delete;
@@ -37,7 +37,10 @@ namespace Gorgon::Gaming::Component{
         Gorgon::Graphics::RectangularAnimation* Drawable() const{return drawable;}
         Gorgon::Graphics::RGBAf& Tint(){return tint;}
         void SetTint(Gorgon::Graphics::RGBAf t){tint=t;}
-        
+        void SetPivot(const Gorgon::Geometry::Pointf& pivot){this->pivot=pivot;}
+        Gorgon::Geometry::Pointf& Pivot() {return pivot;}
+        Gorgon::Geometry::Pointf Pivot() const {return pivot;}
+
         void SetDrawable(const std::string &spriteTag) {
             release();
             if(auto *sprite = owner().GetLayer()->assetManager.Get(spriteTag)) {
@@ -62,6 +65,8 @@ namespace Gorgon::Gaming::Component{
         Gorgon::Graphics::RectangularAnimation *drawable = nullptr;
         Gorgon::Geometry::Sizef size{0.f, 0.f};
         Gorgon::Graphics::RGBAf tint = 1.f;
+
+        Gorgon::Geometry::Pointf pivot={0.0f,0.0f};
         bool flip = false;
         bool isVisible = true;
     };
