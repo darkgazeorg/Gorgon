@@ -143,8 +143,8 @@ namespace GridExplorer {
         auto ms = std::make_shared<MorphState>();
 
         Scenario sc;
-        sc.title = "11. Morphology";
-        sc.description = "Erode, Dilate, Open, Close, and HitOrMiss transforms for map cleanup and feature detection.";
+        sc.title = "11. Morphology & Patterns";
+        sc.description = "Erode, Dilate, Open, Close, HitOrMiss, and SearchPattern for map cleanup and feature detection.";
         sc.setupMap = [](AppState &s) {
             s.isHexMode = false;
             s.showOrigin = false;
@@ -336,6 +336,49 @@ namespace GridExplorer {
                     "auto kernel = k.Circle(Point{1, 1}, 1.0f, DistanceMetric::Manhattan);\n"
                     "auto isWall = [](const Tile &t) { return t.type == Tile::Wall; };\n"
                     "map.HitOrMiss(isWall, kernel).On(highlighted).Fill(true);";
+            };
+            sc.operations.push_back(std::move(op));
+        }
+
+        // 4) Pattern Search
+        {
+            auto runSearch = [](AppState &s) {
+                s.highlighted.Clear();
+                s.secondary.Clear();
+                TileGrid pat(3, 2, Tile::Dirt);
+                pat(0, 0) = Tile::Wall;
+                pat(1, 0) = Tile::Wall;
+                pat(2, 0) = Tile::Wall;
+                size_t count = 0;
+                auto anchors = s.map.SearchPattern(pat).StoreCount(count);
+                anchors.On(s.highlighted).Fill(true);
+                for(const auto &p : anchors.GetPoints()) {
+                    s.secondary(p.X + 1, p.Y) = true;
+                    s.secondary(p.X + 2, p.Y) = true;
+                }
+                s.infoText = "SearchPattern (3x1 wall over 3x1 dirt): " + std::to_string(count) + " matches (anchors highlighted).";
+            };
+
+            Operation op;
+            op.name = "Pattern Search";
+            op.hint = "Click tiles to toggle Wall/Dirt; highlights top-left anchors matching a 3x2 Wall-over-Dirt pattern.";
+            op.onActivate = [runSearch](AppState &s) {
+                s.ResetOverlays();
+                BuildMorphDemoMap(s.map);
+                runSearch(s);
+            };
+            op.onClick = [runSearch](AppState &s, Point p, Input::Mouse::Button) {
+                s.map(p) = (s.map(p).type == Tile::Wall) ? Tile::Dirt : Tile::Wall;
+                runSearch(s);
+            };
+            op.getCode = [](const AppState &) {
+                return
+                    "TileGrid pat(3, 2, Tile::Dirt);\n"
+                    "pat(0, 0) = pat(1, 0) = pat(2, 0) = Tile::Wall;\n"
+                    "size_t count = 0;\n"
+                    "// Returns top-left anchor points of every match (supports Grid, GridView, or GridSelection)\n"
+                    "auto anchors = map.SearchPattern(pat).StoreCount(count);\n"
+                    "anchors.On(highlighted).Fill(true);";
             };
             sc.operations.push_back(std::move(op));
         }

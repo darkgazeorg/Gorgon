@@ -6636,4 +6636,195 @@ namespace Gorgon::Containers {
         return Containers::HitOrMiss(GetView(), std::forward<Args_>(args)...);
     }
 
+    // =========================================================================
+    // Pattern Search
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        template<class Pred_, class RawT_, class RawP_>
+        bool InvokePatternPred(Pred_ &pred, Geometry::Point gridPos, const RawT_ &cell, const RawP_ &patCell) {
+            if constexpr (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawT_ &, const RawP_ &>) {
+                return pred(gridPos, cell, patCell);
+            }
+            else {
+                return pred(cell, patCell);
+            }
+        }
+
+    }
+    /// @endcond
+
+    /// Searches view for occurrences of pattern using a custom predicate `(Point, const T&, const P&)` or `(const T&, const P&)`.
+    /// Returns a GridSelection of matching top-left anchor coordinates in row-major order.
+    template<class T_, class Traits_, class P_, class PTraits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &>, int> = 0>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, GridView<P_, PTraits_> pattern, Pred_ &&pred) {
+        const int vw = view.GetWidth();
+        const int vh = view.GetHeight();
+        const int pw = pattern.GetWidth();
+        const int ph = pattern.GetHeight();
+        std::vector<Geometry::Point> matches;
+        if(pw <= 0 || ph <= 0 || pw > vw || ph > vh) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+        }
+
+        const int maxY = vh - ph;
+        const int maxX = vw - pw;
+        for(int y = 0; y <= maxY; ++y) {
+            for(int x = 0; x <= maxX; ++x) {
+                bool ok = true;
+                for(int py = 0; py < ph && ok; ++py) {
+                    for(int px = 0; px < pw; ++px) {
+                        const Geometry::Point pos{x + px, y + py};
+                        if(!internal::InvokePatternPred(pred, pos, view(pos), pattern(px, py))) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if(ok) {
+                    matches.push_back({x, y});
+                }
+            }
+        }
+        return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+    }
+
+    /// Searches view for exact occurrences of pattern (`viewCell == patCell`).
+    /// Returns a GridSelection of matching top-left anchor coordinates in row-major order.
+    template<class T_, class Traits_, class P_, class PTraits_>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, GridView<P_, PTraits_> pattern) {
+        using RawT = std::remove_const_t<T_>;
+        using RawP = std::remove_const_t<P_>;
+        return SearchPattern(view, pattern, [](const RawT &a, const RawP &b) { return a == b; });
+    }
+
+    /// Searches view for occurrences of a Grid pattern using a custom predicate.
+    template<class T_, class Traits_, class P_, class PTraits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &, const P_ &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &, const P_ &>, int> = 0>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const Grid<P_, PTraits_> &pattern, Pred_ &&pred) {
+        return SearchPattern(view, pattern.GetView(), std::forward<Pred_>(pred));
+    }
+
+    /// Searches view for exact occurrences of a Grid pattern.
+    template<class T_, class Traits_, class P_, class PTraits_>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const Grid<P_, PTraits_> &pattern) {
+        return SearchPattern(view, pattern.GetView());
+    }
+
+    /// Searches view for occurrences of a GridSelection pattern (unselected cells are don't-care),
+    /// normalized to its bounding box, using a custom predicate `(Point, const T&, const P&)` or `(const T&, const P&)`.
+    /// Returns a GridSelection of matching top-left anchor coordinates in row-major order.
+    template<class T_, class Traits_, class P_, class PTraits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &>, int> = 0>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const GridSelection<P_, PTraits_> &pattern, Pred_ &&pred) {
+        using RawP = std::remove_const_t<P_>;
+        const auto &pts = pattern.GetPoints();
+        std::vector<Geometry::Point> matches;
+        if(pts.IsEmpty() || view.GetWidth() <= 0 || view.GetHeight() <= 0) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+        }
+
+        int minX = pts[0].X, maxX = pts[0].X;
+        int minY = pts[0].Y, maxY = pts[0].Y;
+        for(const auto &p : pts) {
+            minX = std::min(minX, p.X);
+            maxX = std::max(maxX, p.X);
+            minY = std::min(minY, p.Y);
+            maxY = std::max(maxY, p.Y);
+        }
+
+        const int pw = maxX - minX + 1;
+        const int ph = maxY - minY + 1;
+        const int vw = view.GetWidth();
+        const int vh = view.GetHeight();
+        if(pw > vw || ph > vh) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+        }
+
+        const auto *pData = pattern.GetData();
+        const auto pStride = pattern.GetStride();
+        struct PatEntry {
+            int DX;
+            int DY;
+            const RawP *Val;
+        };
+        std::vector<PatEntry> entries;
+        entries.reserve(pts.GetSize());
+        for(const auto &p : pts) {
+            ASSERT(pattern.IsInside(p), "Pattern selection point out of bounds");
+            entries.push_back({
+                p.X - minX,
+                p.Y - minY,
+                &static_cast<const RawP &>(pData[p.X * pStride.Width + p.Y * pStride.Height])
+            });
+        }
+
+        const int limitY = vh - ph;
+        const int limitX = vw - pw;
+        for(int y = 0; y <= limitY; ++y) {
+            for(int x = 0; x <= limitX; ++x) {
+                bool ok = true;
+                for(const auto &e : entries) {
+                    const Geometry::Point pos{x + e.DX, y + e.DY};
+                    if(!internal::InvokePatternPred(pred, pos, view(pos), *e.Val)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if(ok) {
+                    matches.push_back({x, y});
+                }
+            }
+        }
+        return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+    }
+
+    /// Searches view for exact occurrences of a GridSelection pattern (unselected cells are don't-care).
+    template<class T_, class Traits_, class P_, class PTraits_>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const GridSelection<P_, PTraits_> &pattern) {
+        using RawT = std::remove_const_t<T_>;
+        using RawP = std::remove_const_t<P_>;
+        return SearchPattern(view, pattern, [](const RawT &a, const RawP &b) { return a == b; });
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> SearchPattern(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return SearchPattern(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> SearchPattern(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return SearchPattern(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::SearchPattern(Args_ &&...args) {
+        return Containers::SearchPattern(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::SearchPattern(Args_ &&...args) const {
+        return Containers::SearchPattern(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::SearchPattern(Args_ &&...args) {
+        return Containers::SearchPattern(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::SearchPattern(Args_ &&...args) const {
+        return Containers::SearchPattern(GetView(), std::forward<Args_>(args)...);
+    }
+
 }

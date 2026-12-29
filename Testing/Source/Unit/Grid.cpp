@@ -6240,3 +6240,83 @@ TEST_CASE("Grid morphological operations (Erode, Dilate, Open, Close, HitOrMiss)
         REQUIRE(HitOrMiss(img.Filter(true), hitSel, missSel, Point{1, 1}).GetCount() == 1);
     }
 }
+
+TEST_CASE("Grid SearchPattern with Grid, GridView, GridSelection, and custom predicates", "[Grid][SearchPattern]") {
+    Grid<int> g = {
+        {1, 2, 1, 2, 1},
+        {3, 4, 3, 4, 3},
+        {1, 2, 1, 2, 1},
+        {3, 4, 9, 4, 3}
+    };
+
+    SECTION("Exact Grid and GridView patterns including overlapping matches") {
+        Grid<int> pat = {
+            {1, 2},
+            {3, 4}
+        };
+        auto matches = g.SearchPattern(pat);
+        REQUIRE(matches.GetCount() == 3);
+        REQUIRE(matches.GetPoint(0) == Point{0, 0});
+        REQUIRE(matches.GetPoint(1) == Point{2, 0});
+        REQUIRE(matches.GetPoint(2) == Point{0, 2});
+
+        // GridView pattern & const Grid
+        const Grid<int> &cg = g;
+        auto viewMatches = cg.SearchPattern(pat.GetView());
+        REQUIRE(viewMatches.GetCount() == 3);
+
+        // Slice view
+        auto sliceMatches = g.Slice(1, 0, 4, 3).SearchPattern(pat);
+        REQUIRE(sliceMatches.GetCount() == 1);
+        REQUIRE(sliceMatches.GetPoint(0) == Point{1, 0});
+
+        // Overlapping 1x3 pattern
+        Grid<int> rowPat = {{1, 2, 1}};
+        auto ov = g.SearchPattern(rowPat);
+        REQUIRE(ov.GetCount() == 4); // (0,0), (2,0), (0,2), (2,2)
+
+        // Empty pattern & pattern larger than grid
+        Grid<int> emptyPat(0, 0);
+        REQUIRE(g.SearchPattern(emptyPat).IsEmpty());
+        Grid<int> hugePat(6, 2, 1);
+        REQUIRE(g.SearchPattern(hugePat).IsEmpty());
+    }
+
+    SECTION("GridSelection pattern with don't-care cells and bbox normalization") {
+        // Template with corners only (center/edges are don't-care)
+        Grid<int> tmpl(5, 5, 0);
+        tmpl(2, 1) = 1;
+        tmpl(4, 1) = 1;
+        tmpl(3, 2) = 4;
+        auto patSel = tmpl.Filter([](int v) { return v != 0; });
+        // Normalized bbox is 3x2: (0,0)=1, (2,0)=1, (1,1)=4
+        auto hits = g.SearchPattern(patSel);
+        REQUIRE(hits.GetCount() == 4);
+        REQUIRE(hits.GetPoint(0) == Point{0, 0});
+        REQUIRE(hits.GetPoint(1) == Point{2, 0});
+        REQUIRE(hits.GetPoint(2) == Point{0, 2});
+        REQUIRE(hits.GetPoint(3) == Point{2, 2});
+
+        // Empty selection pattern
+        REQUIRE(g.SearchPattern(tmpl.Filter(99)).IsEmpty());
+    }
+
+    SECTION("Custom predicate and cross-type pattern matching") {
+        Grid<bool> patMask = {
+            {true, false},
+            {true, false}
+        };
+        auto matches = g.SearchPattern(patMask, [](int cell, bool wantOdd) {
+            return ((cell % 2) != 0) == wantOdd;
+        });
+        REQUIRE(matches.GetCount() == 6); // y=0, y=1, y=2 at x=0 and x=2 (9 is odd too!)
+
+        // 3-arg predicate receiving gridPos
+        auto posMatches = SearchPattern(g, patMask, [](Point pos, int cell, bool wantOdd) {
+            return pos.Y >= 2 && (((cell % 2) != 0) == wantOdd);
+        });
+        REQUIRE(posMatches.GetCount() == 2);
+        REQUIRE(posMatches.GetPoint(0) == Point{0, 2});
+        REQUIRE(posMatches.GetPoint(1) == Point{2, 2});
+    }
+}

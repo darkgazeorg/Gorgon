@@ -210,6 +210,11 @@ Grid<uint8_t> allMasks = map.NeighborMasks();
 - `HitOrMiss` also accepts a pair of `GridSelection` kernels `(hitKernel, missKernel, [center], [outOfBounds])`.
 - On `Grid` / `GridView`, an optional leading cell predicate selects foreground cells (defaults to `!Traits::IsEmpty(cell)`). Trailing `bool outOfBounds = false` controls boundary treatment.
 
+### Pattern Search
+- `SearchPattern(pattern, [pred])` finds all matching top-left anchor coordinates in row-major order and returns them as a `GridSelection`.
+- `pattern` may be a `Grid`, `GridView`, or `GridSelection` (unselected cells act as don't-care, normalized to the selection's bounding box).
+- Default matching uses `cell == patCell`; custom predicates accept `(const T&, const P&)` or `(Point gridPos, const T&, const P&)`.
+
 ---
 
 ## 7. Operators
@@ -312,4 +317,5 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `FindPath` / `ReachableCells` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Min` / `Max` / `MinMax` / `MinLocation` / `MaxLocation` | M, F | M, F | M, F | M, F | M, F | — | — | A* | A* |
 | `Erode` / `Dilate` / `Open` / `Close` / `HitOrMiss` | M, F | M, F | M, F | — | — | — | — | A* | A* |
+| `SearchPattern` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Shift*` / `Rotate*` / `Remove*WithShift` | M, F | M, F | — | — | — | — | — | A* | A* |

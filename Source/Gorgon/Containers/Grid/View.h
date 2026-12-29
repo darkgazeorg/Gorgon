@@ -1259,6 +1259,18 @@ namespace Gorgon::Containers {
         template<class... Args_>
         GridSelection<const T_, Traits_> HitOrMiss(Args_ &&...args) const;
 
+        /**
+         * Searches for occurrences of pattern (Grid, GridView, or GridSelection with don't-care unselected cells)
+         * and returns a GridSelection of matching top-left anchor coordinates in row-major order.
+         * Optionally accepts a custom predicate `(const T&, const P&)` or `(Point gridPos, const T&, const P&)`.
+         */
+        template<class... Args_>
+        GridSelection<T_, Traits_> SearchPattern(Args_ &&...args);
+
+        /// Const overload returning a const GridSelection of matching top-left anchor coordinates.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> SearchPattern(Args_ &&...args) const;
+
         /// Returns a GridSelection containing all in-bounds cells within radius of center under metric.
         GridSelection<T_, Traits_> Circle(Geometry::Point center, float radius,
                                           DistanceMetric metric = DistanceMetric::Euclidean,
