@@ -718,6 +718,22 @@ namespace internal {
             mouse_location();
 
         bool layout_changed = false;
+        int pending_vscroll = 0;
+        int pending_hscroll = 0;
+        Geometry::Point scroll_pos = {0, 0};
+        Input::Mouse::Button vscroll_btn = Input::Mouse::Button::None;
+        Input::Mouse::Button hscroll_btn = Input::Mouse::Button::None;
+
+        auto flush_scroll = [&]() {
+            if(pending_vscroll != 0) {
+                mouse_event(Input::Mouse::EventType::Scroll_Vert, scroll_pos, vscroll_btn, float(pending_vscroll));
+                pending_vscroll = 0;
+            }
+            if(pending_hscroll != 0) {
+                mouse_event(Input::Mouse::EventType::Scroll_Hor, scroll_pos, hscroll_btn, float(pending_hscroll));
+                pending_hscroll = 0;
+            }
+        };
 
         while(XEventsQueued(WindowManager::display, QueuedAfterReading)) {
             XNextEvent(WindowManager::display, &event);
@@ -725,6 +741,34 @@ namespace internal {
                 if(XFilterEvent(&event, 0))
                     continue;
             }
+
+            // Coalesce consecutive X11 scroll button ticks (skipping paired ButtonRelease events)
+            if(event.type == ButtonPress && event.xbutton.button >= 4 && event.xbutton.button <= 7) {
+                scroll_pos = {event.xbutton.x, event.xbutton.y};
+                if(event.xbutton.button == 4) {
+                    pending_vscroll += 1;
+                    vscroll_btn = WindowManager::buttonfromx11(event.xbutton.button);
+                }
+                else if(event.xbutton.button == 5) {
+                    pending_vscroll -= 1;
+                    vscroll_btn = WindowManager::buttonfromx11(event.xbutton.button);
+                }
+                else if(event.xbutton.button == 6) {
+                    pending_hscroll += 1;
+                    hscroll_btn = WindowManager::buttonfromx11(event.xbutton.button);
+                }
+                else if(event.xbutton.button == 7) {
+                    pending_hscroll -= 1;
+                    hscroll_btn = WindowManager::buttonfromx11(event.xbutton.button);
+                }
+                continue;
+            }
+            if(event.type == ButtonRelease && event.xbutton.button >= 4 && event.xbutton.button <= 7) {
+                continue;
+            }
+
+            flush_scroll();
+
             // KeySym key;
             //std::cout<<"XEV: "<<xeventname(event)<<std::endl;
             
@@ -903,6 +947,8 @@ namespace internal {
                     break;
             }
         }
+
+        flush_scroll();
 
         if(layout_changed) {
             Input::Keyboard::LayoutChangedEvent();

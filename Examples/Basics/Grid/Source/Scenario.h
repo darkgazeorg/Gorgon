@@ -166,5 +166,6 @@ namespace GridExplorer {
     Scenario CreateOperatorsAndTransformsScenario();
     Scenario CreateSerializationScenario();
     Scenario CreateSlidingAndGravityScenario();
+    Scenario CreateMorphologyAndPatternsScenario();
 
 }

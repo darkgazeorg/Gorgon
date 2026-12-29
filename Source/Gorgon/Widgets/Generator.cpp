@@ -2888,7 +2888,6 @@ namespace Gorgon :: Widgets {
         content.SetSize(100, 100, UI::Dimension::Percent);
         content.SetPositioning(UI::ComponentTemplate::Absolute);
         content.SetAnchor(UI::Anchor::TopLeft, UI::Anchor::TopLeft, UI::Anchor::TopLeft);
-        content.SetTag(UI::ComponentTemplate::ViewPortTag);
 
 
         //Text
@@ -2957,16 +2956,14 @@ namespace Gorgon :: Widgets {
         hs.SetMargin(0, spacing, vst.GetSize({0,0}).Width+spacing, 0);
 
 
-        auto &contenthscroll = temp.AddContainer(5, UI::ComponentCondition::HScroll)
-            .AddIndex(6) //text
-            .AddIndex(7) //selection
-            .AddIndex(8) //caret
+        auto &cliphscroll = temp.AddContainer(3, UI::ComponentCondition::HScroll)
+            .AddIndex(5)
         ;
-        contenthscroll.SetSize(100, 100, UI::Dimension::Percent);
-        contenthscroll.SetPositioning(UI::ComponentTemplate::Absolute);
-        contenthscroll.SetAnchor(UI::Anchor::TopLeft, UI::Anchor::TopLeft, UI::Anchor::TopLeft);
-        contenthscroll.SetTag(UI::ComponentTemplate::ViewPortTag);
-        contenthscroll.SetIndent(0, 0, 0, hst.GetSize({0,0}).Height+spacing);
+        cliphscroll.SetClip(true);
+        cliphscroll.SetSize(100, 100, UI::Dimension::Percent);
+        cliphscroll.SetTag(UI::ComponentTemplate::ViewPortTag);
+        cliphscroll.SetAnchor(UI::Anchor::TopLeft, UI::Anchor::TopLeft, UI::Anchor::TopLeft);
+        cliphscroll.SetIndent(0, 0, 0, hst.GetSize({0,0}).Height+spacing);
 
 
         return temp;

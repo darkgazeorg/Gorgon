@@ -5883,3 +5883,597 @@ TEST_CASE("Free-function selection filters and Bitmap range/size helpers", "[Gri
         REQUIRE(std::all_of(cbmp.begin(), cbmp.end(), [](Byte b) { return b == 42; }));
     }
 }
+
+TEST_CASE("GridSelection, RowSelection, and ColumnSelection StoreCount", "[Grid][GridSelection][StoreCount]") {
+    Grid<int> g(4, 3, 0);
+    g(0, 0) = 1;
+    g(1, 0) = 1;
+    g(0, 1) = 1;
+    g(3, 2) = 2;
+
+    SECTION("GridSelection rvalue chaining with int and size_t") {
+        int removed = -1;
+        g.FloodFind(Point{0, 0}).StoreCount(removed).Clear();
+        REQUIRE(removed == 3);
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(1, 0) == 0);
+        REQUIRE(g(0, 1) == 0);
+        REQUIRE(g(3, 2) == 2);
+
+        size_t remaining = 99;
+        auto sel = g.Filter(2).StoreCount(remaining);
+        REQUIRE(remaining == 1);
+        REQUIRE(sel.GetCount() == 1);
+    }
+
+    SECTION("GridSelection lvalue, const lvalue, and empty selection") {
+        auto sel = g.Filter(1);
+        int n = -1;
+        auto &ref = sel.StoreCount(n);
+        REQUIRE(&ref == &sel);
+        REQUIRE(n == 3);
+
+        const auto &csel = sel;
+        size_t cn = 0;
+        const auto &cref = csel.StoreCount(cn);
+        REQUIRE(&cref == &csel);
+        REQUIRE(cn == 3);
+
+        int emptyCount = 42;
+        g.Filter(99).StoreCount(emptyCount).Clear();
+        REQUIRE(emptyCount == 0);
+    }
+
+    SECTION("RowSelection and ColumnSelection StoreCount") {
+        int rowCount = -1;
+        auto rows = g.FindRows(1, MatchMode::Any).StoreCount(rowCount);
+        REQUIRE(rowCount == 2);
+        REQUIRE(rows.GetCount() == 2);
+
+        const auto &crows = rows;
+        size_t crowCount = 0;
+        crows.StoreCount(crowCount);
+        REQUIRE(crowCount == 2);
+
+        int colCount = -1;
+        g.FindColumns(2, MatchMode::Any).StoreCount(colCount).Fill(5);
+        REQUIRE(colCount == 1);
+        REQUIRE(g(3, 0) == 5);
+        REQUIRE(g(3, 2) == 5);
+
+        auto cols = g.FindColumns(99, MatchMode::Any);
+        int emptyCols = 7;
+        cols.StoreCount(emptyCols);
+        REQUIRE(emptyCols == 0);
+    }
+}
+
+TEST_CASE("Grid selections Reject, RejectFewer, and RejectOver", "[Grid][GridSelection][Reject]") {
+    SECTION("Match-3 chain with RejectFewer and StoreCount") {
+        Grid<int> map(3, 4, 0);
+        // Column 0: [1, 1, 2, 2] (top to bottom) -> pair of 2s at bottom, pair of 1s above
+        map(0, 0) = 1;
+        map(0, 1) = 1;
+        map(0, 2) = 2;
+        map(0, 3) = 2;
+        // Column 1: [9, 3, 3, 3] -> triple of 3s at bottom
+        map(1, 0) = 9;
+        map(1, 1) = 3;
+        map(1, 2) = 3;
+        map(1, 3) = 3;
+
+        int score = -1;
+        map.RemoveWithShift(map.FloodFind(Point{0, 3}).RejectFewer(3).StoreCount(score), ShiftDirection::Down);
+        REQUIRE(score == 0);
+        REQUIRE(map(0, 3) == 2);
+        REQUIRE(map(0, 2) == 2);
+
+        map.RemoveWithShift(map.FloodFind(Point{1, 3}).RejectFewer(3).StoreCount(score), ShiftDirection::Down);
+        REQUIRE(score == 3);
+        REQUIRE(map(1, 3) == 9);
+        REQUIRE(map(1, 2) == 0);
+        REQUIRE(map(1, 1) == 0);
+        REQUIRE(map(1, 0) == 0);
+    }
+
+    SECTION("RejectFewer, RejectOver, Reject(bool), predicate, and value on GridSelection") {
+        Grid<int> g(4, 2, 1);
+        g(0, 0) = 2;
+        g(1, 0) = 3;
+
+        auto all = g.ToSelection();
+        REQUIRE(all.RejectFewer(8).GetCount() == 8);
+        REQUIRE(all.RejectFewer(9).IsEmpty());
+        REQUIRE(all.RejectOver(8).GetCount() == 8);
+        REQUIRE(all.RejectOver(7).IsEmpty());
+        REQUIRE(all.GetCount() == 8); // const & does not mutate
+
+        REQUIRE(all.Reject(false).GetCount() == 8);
+        REQUIRE(all.Reject(true).IsEmpty());
+
+        // Predicate with MatchMode
+        REQUIRE(all.Reject([](int v) { return v == 2; }).IsEmpty()); // default Any
+        REQUIRE(all.Reject([](int v) { return v == 2; }, MatchMode::All).GetCount() == 8);
+        REQUIRE(all.Reject([](int v) { return v > 0; }, MatchMode::All).IsEmpty());
+        REQUIRE(all.Reject([](int v) { return v == 99; }, MatchMode::None).IsEmpty());
+        REQUIRE(all.Reject([](int v) { return v == 2; }, MatchMode::None).GetCount() == 8);
+        // Point + value predicate
+        REQUIRE(all.Reject([](Point p, int v) { return p == Point{0, 0} && v == 2; }).IsEmpty());
+
+        // Value overload (non-bool)
+        REQUIRE(all.Reject(3).IsEmpty());
+        REQUIRE(all.Reject(99).GetCount() == 8);
+        REQUIRE(all.Reject(1, MatchMode::All).GetCount() == 8);
+        REQUIRE(all.Reject(99, MatchMode::None).IsEmpty());
+
+        // Free functions
+        REQUIRE(RejectFewer(all, 9).IsEmpty());
+        REQUIRE(RejectOver(all, 7).IsEmpty());
+        REQUIRE(Reject(all, true).IsEmpty());
+        REQUIRE(Reject(g.ToSelection(), [](int v) { return v == 2; }).IsEmpty());
+        REQUIRE(Reject(all, 3, MatchMode::Any).IsEmpty());
+
+        // Empty stays empty for all MatchModes
+        auto empty = g.Filter(99);
+        REQUIRE(empty.Reject([](int) { return false; }, MatchMode::None).IsEmpty());
+    }
+
+    SECTION("Grid<bool> disambiguates Reject(bool) from Reject(value, MatchMode)") {
+        Grid<bool> mask(2, 2, false);
+        mask(0, 0) = true;
+        auto sel = mask.ToSelection();
+        REQUIRE(sel.Reject(true).IsEmpty());
+        REQUIRE(sel.Reject(false).GetCount() == 4);
+    }
+
+    SECTION("RowSelection and ColumnSelection Reject variants") {
+        Grid<int> g(3, 3, 1);
+        g(1, 1) = 5;
+
+        auto rows = g.FindRows([](int) { return true; }, MatchMode::All);
+        REQUIRE(rows.RejectFewer(3).GetCount() == 3);
+        REQUIRE(rows.RejectFewer(4).IsEmpty());
+        REQUIRE(rows.RejectOver(3).GetCount() == 3);
+        REQUIRE(rows.RejectOver(2).IsEmpty());
+        REQUIRE(rows.Reject(true).IsEmpty());
+        REQUIRE(rows.Reject(false).GetCount() == 3);
+        REQUIRE(rows.Reject(5).IsEmpty());
+        REQUIRE(rows.Reject(5, MatchMode::All).GetCount() == 3);
+        REQUIRE(rows.Reject([](int v) { return v == 5; }).IsEmpty());
+        REQUIRE(rows.Reject([](GridView<const int> row) { return row(1, 0) == 5; }).IsEmpty());
+        REQUIRE(RejectFewer(rows, 4).IsEmpty());
+        REQUIRE(RejectOver(rows, 2).IsEmpty());
+        REQUIRE(Reject(rows, 5).IsEmpty());
+
+        auto cols = g.FindColumns([](int) { return true; }, MatchMode::All);
+        REQUIRE(cols.RejectFewer(4).IsEmpty());
+        REQUIRE(cols.RejectOver(2).IsEmpty());
+        REQUIRE(cols.Reject(true).IsEmpty());
+        REQUIRE(cols.Reject(false).GetCount() == 3);
+        REQUIRE(cols.Reject(5).IsEmpty());
+        REQUIRE(cols.Reject([](GridView<const int> col) { return col(0, 1) == 5; }).IsEmpty());
+        REQUIRE(RejectFewer(cols, 4).IsEmpty());
+        REQUIRE(RejectOver(cols, 2).IsEmpty());
+        REQUIRE(Reject(cols, 5).IsEmpty());
+    }
+}
+
+TEST_CASE("Grid morphological operations (Erode, Dilate, Open, Close, HitOrMiss)", "[Grid][Morphology]") {
+    SECTION("Connectivity default, Four, Eight, and outOfBounds") {
+        Grid<bool> g(5, 5, false);
+        // 3x3 solid square centered at (2, 2)
+        for(int y = 1; y <= 3; ++y)
+            for(int x = 1; x <= 3; ++x)
+                g(x, y) = true;
+
+        auto e4 = g.Erode(Connectivity::Four);
+        REQUIRE(e4.GetCount() == 1);
+        REQUIRE(e4.Contains(Point{2, 2}));
+
+        auto e8 = g.Erode(Connectivity::Eight);
+        REQUIRE(e8.GetCount() == 1);
+        REQUIRE(e8.Contains(Point{2, 2}));
+
+        // Default connectivity (Four for GridTraits<bool>)
+        auto eDef = g.Erode();
+        REQUIRE(eDef.GetCount() == 1);
+
+        auto d4 = g.Dilate(Connectivity::Four);
+        // 3x3 square + 4 cardinal edges of length 3 = 9 + 12 = 21
+        REQUIRE(d4.GetCount() == 21);
+
+        auto d8 = g.Dilate(Connectivity::Eight);
+        REQUIRE(d8.GetCount() == 25);
+
+        // Selection erosion & dilation
+        auto sel = g.Filter(true);
+        REQUIRE(sel.Erode(Connectivity::Four).GetCount() == 1);
+        REQUIRE(sel.Dilate(Connectivity::Four).GetCount() == 21);
+        REQUIRE(Erode(sel, Connectivity::Four).GetCount() == 1);
+        REQUIRE(Dilate(sel, Connectivity::Four).GetCount() == 21);
+
+        // Out-of-bounds foreground test on corner cell
+        Grid<bool> corner(3, 3, true);
+        REQUIRE(corner.Erode(Connectivity::Four, false).GetCount() == 1);
+        REQUIRE(corner.Erode(Connectivity::Four, true).GetCount() == 9);
+        REQUIRE(corner.Filter(true).Erode(Connectivity::Four, true).GetCount() == 9);
+    }
+
+    SECTION("Circular radius and rectangular box kernels") {
+        Grid<bool> g(7, 7, false);
+        g(3, 3) = true;
+
+        // Radius 1.0 -> 5-cell plus
+        auto dPlus = g.Dilate(1.0f);
+        REQUIRE(dPlus.GetCount() == 5);
+        // Double literal 1.5 -> 3x3 (dx^2 + dy^2 <= 2.25)
+        auto dCircle = g.Dilate(1.5);
+        REQUIRE(dCircle.GetCount() == 9);
+        // Box size 3 -> 3x3
+        auto dBox3 = g.Dilate(3);
+        REQUIRE(dBox3.GetCount() == 9);
+        // Non-square Geometry::Size {3, 1} -> horizontal bar of length 3
+        auto dBar = g.Dilate(Size{3, 1});
+        REQUIRE(dBar.GetCount() == 3);
+        REQUIRE(dBar.Contains(Point{2, 3}));
+        REQUIRE(dBar.Contains(Point{3, 3}));
+        REQUIRE(dBar.Contains(Point{4, 3}));
+    }
+
+    SECTION("Open and Close cleanup and asymmetric kernel duality") {
+        Grid<bool> noisy(8, 8, false);
+        // 3x3 solid block
+        for(int y = 3; y <= 5; ++y)
+            for(int x = 3; x <= 5; ++x)
+                noisy(x, y) = true;
+        // Single isolated interior noise pixel
+        noisy(1, 1) = true;
+        // Single hole inside the block
+        noisy(4, 4) = false;
+
+        auto opened = noisy.Open(Connectivity::Four);
+        REQUIRE(!opened.Contains(Point{1, 1})); // isolated speck removed
+
+        auto closed = noisy.Close(Connectivity::Four);
+        REQUIRE(closed.Contains(Point{4, 4})); // hole filled
+        REQUIRE(closed.Contains(Point{1, 1})); // interior speck preserved
+
+        // Border speck is eroded away when outOfBounds is false, preserved when true
+        Grid<bool> cornerSpeck(5, 5, false);
+        cornerSpeck(0, 0) = true;
+        REQUIRE(!cornerSpeck.Close(Connectivity::Four, false).Contains(Point{0, 0}));
+        REQUIRE(cornerSpeck.Close(Connectivity::Four, true).Contains(Point{0, 0}));
+
+        // Asymmetric kernel: 1x2 horizontal [center=(0,0), right=(1,0)]
+        Grid<bool> asym(2, 1, true);
+        Grid<bool> img(5, 3, false);
+        img(2, 1) = true;
+        img(3, 1) = true;
+        auto openedAsym = img.Open(asym, Point{0, 0});
+        // Erode keeps (2,1); Dilate with p-d hits (2,1) and (3,1) -> exact restoration
+        REQUIRE(openedAsym.GetCount() == 2);
+        REQUIRE(openedAsym.Contains(Point{2, 1}));
+        REQUIRE(openedAsym.Contains(Point{3, 1}));
+    }
+
+    SECTION("Custom Grid, GridView, and GridSelection kernels with default centers") {
+        Grid<bool> img(7, 7, false);
+        img(3, 3) = true;
+
+        // Grid kernel defaults to size / 2
+        Grid<bool> k(3, 3, false);
+        k(1, 0) = true;
+        k(1, 1) = true;
+        k(1, 2) = true;
+        auto dv = img.Dilate(k);
+        REQUIRE(dv.GetCount() == 3);
+        REQUIRE(dv.Contains(Point{3, 2}));
+        REQUIRE(dv.Contains(Point{3, 3}));
+        REQUIRE(dv.Contains(Point{3, 4}));
+
+        // GridView kernel
+        auto dvView = img.Dilate(k.GetView());
+        REQUIRE(dvView.GetCount() == 3);
+
+        // GridSelection kernel defaults to bounding-box center
+        Grid<bool> big(10, 10, false);
+        big(7, 7) = true;
+        big(8, 7) = true;
+        big(9, 7) = true;
+        auto kSel = big.Filter(true); // bbox [7..9, 7..7], center (8, 7)
+        auto dSel = img.Dilate(kSel);
+        REQUIRE(dSel.GetCount() == 3);
+        REQUIRE(dSel.Contains(Point{2, 3}));
+        REQUIRE(dSel.Contains(Point{3, 3}));
+        REQUIRE(dSel.Contains(Point{4, 3}));
+    }
+
+    SECTION("Predicate overload on non-bool Grid and slice GridView") {
+        Grid<int> g(5, 5, 0);
+        g(2, 2) = 5;
+        g(2, 1) = 5;
+        g(2, 3) = 5;
+        g(1, 2) = 5;
+        g(3, 2) = 5;
+        g(0, 0) = 1; // ignored by predicate
+
+        auto e = g.Erode([](int v) { return v == 5; }, Connectivity::Four);
+        REQUIRE(e.GetCount() == 1);
+        REQUIRE(e.Contains(Point{2, 2}));
+
+        auto slice = g.Slice(1, 1, 3, 3);
+        auto se = slice.Erode([](int v) { return v == 5; }, Connectivity::Four);
+        REQUIRE(se.GetCount() == 1);
+        REQUIRE(se.Contains(Point{1, 1}));
+    }
+
+    SECTION("HitOrMiss with single GridSelection, two GridSelections, and Grid kernel") {
+        Grid<bool> img(5, 5, false);
+        // Isolated pixel at (1, 1) and L-corner at (3, 3)
+        img(1, 1) = true;
+        img(3, 3) = true;
+        img(4, 3) = true;
+        img(3, 4) = true;
+
+        // Detect isolated pixel using 3x3 Grid<bool> kernel (center=true, all 8 neighbors=false)
+        Grid<bool> isoKernel(3, 3, false);
+        isoKernel(1, 1) = true;
+        auto isoHits = img.HitOrMiss(isoKernel);
+        REQUIRE(isoHits.GetCount() == 1);
+        REQUIRE(isoHits.Contains(Point{1, 1}));
+
+        // Single GridSelection with don't-care corners (only 4-neighbors checked)
+        auto plusSel = isoKernel.Circle(Point{1, 1}, 1.0f, DistanceMetric::Manhattan);
+        auto iso4Hits = img.HitOrMiss(plusSel);
+        REQUIRE(iso4Hits.GetCount() == 1);
+        REQUIRE(iso4Hits.Contains(Point{1, 1}));
+
+        // Two-selection HitOrMiss: hit={(0,0)}, miss={(-1,0), (1,0), (0,-1), (0,1)} with explicit center
+        Grid<bool> kBase(3, 3, false);
+        auto hitSel = kBase.Filter([](Point p, bool) { return p == Point{1, 1}; });
+        auto missSel = kBase.Filter([](Point p, bool) {
+            return p == Point{1, 0} || p == Point{1, 2} || p == Point{0, 1} || p == Point{2, 1};
+        });
+        auto twoSelHits = img.HitOrMiss(hitSel, missSel);
+        REQUIRE(twoSelHits.GetCount() == 1);
+        REQUIRE(twoSelHits.Contains(Point{1, 1}));
+        REQUIRE(HitOrMiss(img.Filter(true), hitSel, missSel, Point{1, 1}).GetCount() == 1);
+    }
+}
+
+TEST_CASE("Grid SearchPattern with Grid, GridView, GridSelection, and custom predicates", "[Grid][SearchPattern]") {
+    Grid<int> g = {
+        {1, 2, 1, 2, 1},
+        {3, 4, 3, 4, 3},
+        {1, 2, 1, 2, 1},
+        {3, 4, 9, 4, 3}
+    };
+
+    SECTION("Exact Grid and GridView patterns including overlapping matches") {
+        Grid<int> pat = {
+            {1, 2},
+            {3, 4}
+        };
+        auto matches = g.SearchPattern(pat);
+        REQUIRE(matches.GetCount() == 3);
+        REQUIRE(matches.GetPoint(0) == Point{0, 0});
+        REQUIRE(matches.GetPoint(1) == Point{2, 0});
+        REQUIRE(matches.GetPoint(2) == Point{0, 2});
+
+        // GridView pattern & const Grid
+        const Grid<int> &cg = g;
+        auto viewMatches = cg.SearchPattern(pat.GetView());
+        REQUIRE(viewMatches.GetCount() == 3);
+
+        // Slice view
+        auto sliceMatches = g.Slice(1, 0, 4, 3).SearchPattern(pat);
+        REQUIRE(sliceMatches.GetCount() == 1);
+        REQUIRE(sliceMatches.GetPoint(0) == Point{1, 0});
+
+        // Overlapping 1x3 pattern
+        Grid<int> rowPat = {{1, 2, 1}};
+        auto ov = g.SearchPattern(rowPat);
+        REQUIRE(ov.GetCount() == 4); // (0,0), (2,0), (0,2), (2,2)
+
+        // Empty pattern & pattern larger than grid
+        Grid<int> emptyPat(0, 0);
+        REQUIRE(g.SearchPattern(emptyPat).IsEmpty());
+        Grid<int> hugePat(6, 2, 1);
+        REQUIRE(g.SearchPattern(hugePat).IsEmpty());
+    }
+
+    SECTION("GridSelection pattern with don't-care cells and bbox normalization") {
+        // Template with corners only (center/edges are don't-care)
+        Grid<int> tmpl(5, 5, 0);
+        tmpl(2, 1) = 1;
+        tmpl(4, 1) = 1;
+        tmpl(3, 2) = 4;
+        auto patSel = tmpl.Filter([](int v) { return v != 0; });
+        // Normalized bbox is 3x2: (0,0)=1, (2,0)=1, (1,1)=4
+        auto hits = g.SearchPattern(patSel);
+        REQUIRE(hits.GetCount() == 4);
+        REQUIRE(hits.GetPoint(0) == Point{0, 0});
+        REQUIRE(hits.GetPoint(1) == Point{2, 0});
+        REQUIRE(hits.GetPoint(2) == Point{0, 2});
+        REQUIRE(hits.GetPoint(3) == Point{2, 2});
+
+        // Empty selection pattern
+        REQUIRE(g.SearchPattern(tmpl.Filter(99)).IsEmpty());
+    }
+
+    SECTION("Custom predicate and cross-type pattern matching") {
+        Grid<bool> patMask = {
+            {true, false},
+            {true, false}
+        };
+        auto matches = g.SearchPattern(patMask, [](int cell, bool wantOdd) {
+            return ((cell % 2) != 0) == wantOdd;
+        });
+        REQUIRE(matches.GetCount() == 6); // y=0, y=1, y=2 at x=0 and x=2 (9 is odd too!)
+
+        // 3-arg predicate receiving gridPos
+        auto posMatches = SearchPattern(g, patMask, [](Point pos, int cell, bool wantOdd) {
+            return pos.Y >= 2 && (((cell % 2) != 0) == wantOdd);
+        });
+        REQUIRE(posMatches.GetCount() == 2);
+        REQUIRE(posMatches.GetPoint(0) == Point{0, 2});
+        REQUIRE(posMatches.GetPoint(1) == Point{2, 2});
+    }
+}
+
+TEST_CASE("Grid slide and RemoveWithShift lambda callbacks", "[Grid][Shift][Callback]") {
+    SECTION("void observer callback records tile coordinates and shift amount") {
+        Grid<int> g = {
+            {1},
+            {9},
+            {2},
+            {9},
+            {3}
+        };
+        std::vector<std::tuple<Point, int, int>> log;
+        g.RemoveWithShift(9, ShiftDirection::Down, [&](Point p, int &val, int amount) {
+            log.emplace_back(p, val, amount);
+        });
+        REQUIRE(g(0, 4) == 3);
+        REQUIRE(g(0, 3) == 2);
+        REQUIRE(g(0, 2) == 1);
+        REQUIRE(g(0, 1) == 0);
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(log.size() == 2);
+        REQUIRE(log[0] == std::make_tuple(Point{0, 2}, 2, 1));
+        REQUIRE(log[1] == std::make_tuple(Point{0, 0}, 1, 2));
+    }
+
+    SECTION("bool callback false stops current tile while shift can grow again above") {
+        Grid<int> g = {
+            {1},
+            {9},
+            {5}, // frozen tile!
+            {9},
+            {3}
+        };
+        g.RemoveWithShift(9, ShiftDirection::Down, [](int &val, int) -> bool {
+            return val != 5;
+        });
+        // Row 4 stays 3, row 3 cleared, row 2 stays 5 (frozen), row 1 cleared,
+        // then row 0 (1) sees currentShift == 1 (grew from removed row 1) -> drops to row 1!
+        REQUIRE(g(0, 4) == 3);
+        REQUIRE(g(0, 3) == 0);
+        REQUIRE(g(0, 2) == 5);
+        REQUIRE(g(0, 1) == 1);
+        REQUIRE(g(0, 0) == 0);
+    }
+
+    SECTION("int callback replaces shift amount and negative stops rest of column") {
+        Grid<int> g = {
+            {1},
+            {2},
+            {9},
+            {9},
+            {3}
+        };
+        // Tile 2 reduces shift from 2 to 1; tile 1 inherits currentShift == 1
+        g.RemoveWithShift(9, ShiftDirection::Down, [](int x, int y, int &val, int amount) -> int {
+            (void)x; (void)y;
+            return (val == 2) ? 1 : amount;
+        });
+        REQUIRE(g(0, 4) == 3);
+        REQUIRE(g(0, 3) == 0);
+        REQUIRE(g(0, 2) == 2);
+        REQUIRE(g(0, 1) == 1);
+        REQUIRE(g(0, 0) == 0);
+
+        // Negative return stops the rest of the column while still clearing removed cells
+        Grid<int> g2 = {
+            {9},
+            {1},
+            {5}, // returns -1 -> stops everything above including 1
+            {9},
+            {3}
+        };
+        g2.RemoveWithShift(9, ShiftDirection::Down, -1, [](int &val, int amount) -> int {
+            return (val == 5) ? -1 : amount;
+        });
+        REQUIRE(g2(0, 4) == 3);
+        REQUIRE(g2(0, 3) == -1);
+        REQUIRE(g2(0, 2) == 5);
+        REQUIRE(g2(0, 1) == 1);
+        REQUIRE(g2(0, 0) == -1);
+    }
+
+    SECTION("ShiftUp, ShiftDown, ShiftLeft, ShiftRight and RemoveRow/Column with callbacks") {
+        Grid<int> g = {
+            {1, 2, 3, 4}
+        };
+        // ShiftRight with frozen tile 3
+        g.ShiftRight(1, 0, [](int &val, int amount) -> bool {
+            return val != 3;
+        });
+        REQUIRE(g(0, 0) == 1);
+        REQUIRE(g(1, 0) == 2);
+        REQUIRE(g(2, 0) == 3);
+        REQUIRE(g(3, 0) == 0);
+
+        Grid<int> g2 = {
+            {1, 2, 3, 4}
+        };
+        g2.ShiftLeft(1, [](Point p, int amount) -> bool {
+            (void)amount;
+            return p.X != 1;
+        });
+        REQUIRE(g2(0, 0) == 0);
+        REQUIRE(g2(1, 0) == 2);
+        REQUIRE(g2(2, 0) == 3);
+        REQUIRE(g2(3, 0) == 4);
+
+        Grid<int> g3 = {
+            {1},
+            {2},
+            {3},
+            {4}
+        };
+        int calls = 0;
+        g3.ShiftUp(1, [&](int, int, int) { ++calls; });
+        REQUIRE(calls == 4);
+        REQUIRE(g3(0, 0) == 2);
+        REQUIRE(g3(0, 3) == 0);
+
+        Grid<int> g4 = {
+            {1, 2},
+            {3, 4},
+            {5, 6}
+        };
+        g4.RemoveRowWithShift(2, ShiftDirection::Down, [](int &v, int) { return v != 3; });
+        REQUIRE(g4(0, 0) == 1);
+        REQUIRE(g4(0, 1) == 3);
+        REQUIRE(g4(0, 2) == 0);
+        REQUIRE(g4(1, 0) == 0);
+        REQUIRE(g4(1, 1) == 2);
+        REQUIRE(g4(1, 2) == 4);
+
+        Grid<int> g5 = {
+            {1, 2, 3}
+        };
+        g5.RemoveColumnWithShift(0, ShiftDirection::Left, [](int &v, int) { return v != 2; });
+        REQUIRE(g5(0, 0) == 0);
+        REQUIRE(g5(1, 0) == 2);
+        REQUIRE(g5(2, 0) == 3);
+    }
+
+    SECTION("GridView slice and free-function callback overloads") {
+        Grid<int> g = {
+            {1, 1},
+            {9, 9},
+            {2, 2}
+        };
+        int seen = 0;
+        RemoveWithShift(g.Slice(0, 0, 1, 3), 9, ShiftDirection::Down, [&](Point, int &, int) {
+            ++seen;
+        });
+        REQUIRE(seen == 1);
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(0, 1) == 1);
+        REQUIRE(g(0, 2) == 2);
+        REQUIRE(g(1, 1) == 9); // untouched outside slice
+    }
+}

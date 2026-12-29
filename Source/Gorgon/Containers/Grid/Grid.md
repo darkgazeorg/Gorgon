@@ -2,7 +2,7 @@
 
 Gorgon provides a comprehensive, C++17 2D grid system built for games—tile maps, dungeon crawlers, strategy boards, cellular automata, heatmaps, fog-of-war layers, and image pixel manipulation.
 
-> **Interactive Example:** Build and run **GridExplorer** (`Examples/Basics/Grid`) to experiment interactively with all 10 scenarios (basics & views, filtering, autotiling `NeighborMask`, flood fill, circles, FoV & ray casting, A* pathfinding & AP range, hex grids, heatmap/bool operators, sliding/gravity, JSON & binary `.gor` serialization, and PNG export) alongside live, copyable C++ snippets.
+> **Interactive Example:** Build and run **GridExplorer** (`Examples/Basics/Grid`) to experiment interactively with all 11 scenarios (basics & views, filtering, autotiling `NeighborMask`, flood fill, circles, FoV & ray casting, A* pathfinding & AP range, hex grids, heatmap/bool operators, sliding/gravity, morphology & pattern search, JSON & binary `.gor` serialization, and PNG export) alongside live, copyable C++ snippets.
 
 ---
 
@@ -55,7 +55,7 @@ Optional modules are kept opt-in so regular builds stay lightweight:
 - Convert freely:
   - `view.ToSelection()` / `grid.ToSelection()` → `GridSelection`
   - `rowSel.ToGridSelection()` / `colSel.ToGridSelection()` (or implicit conversion) → `GridSelection`
-- Inspection: `GetCount()`, `GetSize()`, `GetGridSize()`, `GetTotalSize()`, `IsEmpty()`, `Contains(...)`, `GetPoints()`/`GetPoint(i)` (cells), `GetIndices()` (rows/columns), `Duplicate()`.
+- Inspection: `GetCount()`, `StoreCount(out)`, `GetSize()`, `GetGridSize()`, `GetTotalSize()`, `IsEmpty()`, `Contains(...)`, `GetPoints()`/`GetPoint(i)` (cells), `GetIndices()` (rows/columns), `Duplicate()`.
 
 ---
 
@@ -109,7 +109,8 @@ Built-in specializations also exist for `Graphics::RGBA` and `Graphics::RGBAf`.
   - `Filter(pred_or_value)`, `KeepEmpty()`, `KeepNotEmpty()`
   - `Remove(pred_or_value)`, `RemoveEmpty()`, `RemoveNotEmpty()`
   - `FilterRandomly(ratio_or_count, [rng])`
-  - Available as both **member** and **free** functions on `Grid`, `GridView`, `GridSelection`, `RowSelection`, and `ColumnSelection` (and member functions on `RowRange`/`ColumnRange`).
+  - `RejectFewer(minCount)`, `RejectOver(maxCount)`, `Reject(bool)`, `Reject(pred_or_value, [matchMode])` — rejects the entire selection (returns empty) on failure
+  - Available as both **member** and **free** functions on `Grid`, `GridView`, `GridSelection`, `RowSelection`, and `ColumnSelection` (and member functions on `RowRange`/`ColumnRange`; `Reject*` applies to selections).
 - `FindRows(pred_or_value, matchMode)` / `FindColumns(pred_or_value, matchMode)` return `RowSelection` / `ColumnSelection` (`MatchMode::All`, `Any`, `None`).
 - Set operations (order-preserving, deduplicating):
   - `Containers::Union(a, b)` (or `a | b` on selections)
@@ -139,11 +140,15 @@ visibleMask.ForEachTrue([&](int x, int y) { DrawTile(x, y); });
 - **Shuffling:** `Shuffle([rng])` works on cells (`Grid`, `GridView`, `GridSelection`), entire rows (`map.Rows().Shuffle()`), and entire columns (`map.Columns().Shuffle()`).
 - **Geometric Transforms:** `FlipHorizontal()`, `FlipVertical()`, `Rotate90()`, `Rotate180()`, `Rotate270()`, `Transpose()`, and zero-copy `TransposedView()`.
 - **Sliding & Gravity (puzzle / match-3 / Tetris):**
-  - `ShiftUp/Down/Left/Right(amount, [fillValue])` — pushes cells and fills vacated edges.
+  - `ShiftUp/Down/Left/Right(amount, [fillValue], [callback])` — pushes cells and fills vacated edges.
   - `RotateUp/Down/Left/Right(amount)` — zero-allocation wrap-around.
-  - `RemoveRowWithShift(row, dir)` / `RemoveRowsWithShift(sel, dir)`
-  - `RemoveColumnWithShift(col, dir)` / `RemoveColumnsWithShift(sel, dir)`
-  - `RemoveWithShift(pred_or_value_or_sel, dir)` — single-pass gravity compaction.
+  - `RemoveRowWithShift(row, dir, [fillValue], [callback])` / `RemoveRowsWithShift(sel, dir, [fillValue], [callback])`
+  - `RemoveColumnWithShift(col, dir, [fillValue], [callback])` / `RemoveColumnsWithShift(sel, dir, [fillValue], [callback])`
+  - `RemoveWithShift(pred_or_value_or_sel, dir, [fillValue], [callback])` — single-pass gravity compaction.
+  - Optional slide callback accepts `(Point, T&, int)`, `(int, int, T&, int)`, `(T&, int)`, `(Point, int)`, or `(int, int, int)`:
+    - `void` return: observe/animate with no change to shift amount.
+    - `bool` return: `false` acts as `0` (stops the tile now; shift can grow again if more removed cells follow).
+    - Integral return: replaces `currentShift` for this and following tiles; a negative value stops the remainder of that row/column while still clearing removed cells.
 
 ```cpp
 // Match-3 cluster clear with downward gravity:
@@ -197,6 +202,22 @@ Grid<uint8_t> allMasks = map.NeighborMasks();
 
 ### Extrema
 - `Min`, `Max`, `MinMax` (single-pass `std::pair<min, max>`), `MinLocation`, `MaxLocation` (optional custom comparator `comp(a, b)`).
+
+### Morphological Operations
+- `Erode`, `Dilate`, `Open`, `Close`, and `HitOrMiss` work on `Grid`, `GridView`, and `GridSelection`, returning a `GridSelection` of surviving/matching cells.
+- Kernel options (default: `Traits::DefaultConnectivity`):
+  - `Connectivity` (`Four`, `Eight`, hex variants)
+  - `float` / `double` circular radius
+  - `int` square size or `Geometry::Size` rectangular size
+  - `GridSelection` (default center: bounding-box center; unselected cells are don't-care in `HitOrMiss`)
+  - `Grid` / `GridView` (default center: `size / 2`)
+- `HitOrMiss` also accepts a pair of `GridSelection` kernels `(hitKernel, missKernel, [center], [outOfBounds])`.
+- On `Grid` / `GridView`, an optional leading cell predicate selects foreground cells (defaults to `!Traits::IsEmpty(cell)`). Trailing `bool outOfBounds = false` controls boundary treatment.
+
+### Pattern Search
+- `SearchPattern(pattern, [pred])` finds all matching top-left anchor coordinates in row-major order and returns them as a `GridSelection`.
+- `pattern` may be a `Grid`, `GridView`, or `GridSelection` (unselected cells act as don't-care, normalized to the selection's bounding box).
+- Default matching uses `cell == patCell`; custom predicates accept `(const T&, const P&)` or `(Point gridPos, const T&, const P&)`.
 
 ---
 
@@ -258,6 +279,7 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `GetGridSize()` | — | — | M | M | M | — | — | — | — |
 | `GetTotalSize()` | M | M | M | M | M | — | — | M | M |
 | `GetCount()` | — | — | M | M | M | M | M | — | — |
+| `StoreCount(out)` | — | — | M | M | M | — | — | — | — |
 | `IsEmpty()` | — | — | M | M | M | — | — | — | — |
 | `IsInside(x, y)` / `(Point)` | M | M | M | — | — | — | — | M | M |
 | `Contains(...)` | — | — | M | M | M | — | — | — | — |
@@ -289,6 +311,7 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `Filter` / `KeepEmpty` / `KeepNotEmpty` | M, F | M, F | M, F | M, F | M, F | M | M | A* | A* |
 | `Remove` / `RemoveEmpty` / `RemoveNotEmpty` | M, F | M, F | M, F | M, F | M, F | M | M | A* | A* |
 | `FilterRandomly(ratio/count)` | M, F | M, F | M, F | M, F | M, F | M | M | A* | A* |
+| `Reject` / `RejectFewer` / `RejectOver` | — | — | M, F | M, F | M, F | — | — | — | — |
 | `FindRows` / `FindColumns` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Union` / `Intersect` / `Difference` / `Translate` | — | F | F | F | F | — | — | A* | A* |
 | `ForEach` / `ForEachTrue` | M, F | M, F | M, F | M, F | M, F | — | — | A* | A* |
@@ -297,4 +320,6 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `Circle` / `VisibleCells` / `RayCast` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `FindPath` / `ReachableCells` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Min` / `Max` / `MinMax` / `MinLocation` / `MaxLocation` | M, F | M, F | M, F | M, F | M, F | — | — | A* | A* |
+| `Erode` / `Dilate` / `Open` / `Close` / `HitOrMiss` | M, F | M, F | M, F | — | — | — | — | A* | A* |
+| `SearchPattern` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Shift*` / `Rotate*` / `Remove*WithShift` | M, F | M, F | — | — | — | — | — | A* | A* |

@@ -300,6 +300,20 @@ namespace Gorgon::Containers {
         // Type Classification Traits
         // =====================================================================
 
+        /// Trait identifying Grid specializations for SFINAE overload disambiguation.
+        template<class>
+        struct IsGrid : std::false_type {};
+
+        template<class U_, class Tr_>
+        struct IsGrid<Grid<U_, Tr_>> : std::true_type {};
+
+        /// Trait identifying GridView specializations for SFINAE overload disambiguation.
+        template<class>
+        struct IsGridView : std::false_type {};
+
+        template<class U_, class Tr_>
+        struct IsGridView<GridView<U_, Tr_>> : std::true_type {};
+
         /// Trait identifying GridSelection specializations for SFINAE overload disambiguation.
         template<class>
         struct IsGridSelection : std::false_type {};
@@ -876,6 +890,68 @@ namespace Gorgon::Containers {
             }
             else {
                 return pred(value);
+            }
+        }
+
+        /// True if Fn_ is a valid slide/shift callback accepting one of:
+        /// `(Point, T&, int)`, `(int, int, T&, int)`, `(T&, int)`, `(Point, int)`, or `(int, int, int)`
+        /// and returning `void`, `bool`, or an integral shift amount.
+        template<class Fn_, class RawT_>
+        struct IsSlideCallback {
+        private:
+            template<class... Args_>
+            static constexpr bool Check() {
+                if constexpr (std::is_invocable_v<Fn_ &, Args_...>) {
+                    using R = std::invoke_result_t<Fn_ &, Args_...>;
+                    return std::is_void_v<R> || std::is_integral_v<R>;
+                }
+                else {
+                    return false;
+                }
+            }
+        public:
+            static constexpr bool value =
+                !std::is_integral_v<std::decay_t<Fn_>> &&
+                (Check<Geometry::Point, RawT_ &, int>() ||
+                 Check<int, int, RawT_ &, int>() ||
+                 Check<RawT_ &, int>() ||
+                 Check<Geometry::Point, int>() ||
+                 Check<int, int, int>());
+        };
+
+        /// Invokes a slide callback with the highest-priority supported signature.
+        /// Returns the updated shift amount (`void` keeps amount, `bool false` returns 0,
+        /// integral replaces amount; negative stops the rest of the row/column).
+        template<class Fn_, class RawT_>
+        int InvokeSlideCallback(Fn_ &fn, Geometry::Point pos, RawT_ &tile, int amount) {
+            auto call = [&](auto &&...args) -> int {
+                using R = std::invoke_result_t<Fn_ &, decltype(args)...>;
+                if constexpr (std::is_void_v<R>) {
+                    fn(std::forward<decltype(args)>(args)...);
+                    return amount;
+                }
+                else if constexpr (std::is_same_v<std::decay_t<R>, bool>) {
+                    return fn(std::forward<decltype(args)>(args)...) ? amount : 0;
+                }
+                else {
+                    return static_cast<int>(fn(std::forward<decltype(args)>(args)...));
+                }
+            };
+
+            if constexpr (std::is_invocable_v<Fn_ &, Geometry::Point, RawT_ &, int>) {
+                return call(pos, tile, amount);
+            }
+            else if constexpr (std::is_invocable_v<Fn_ &, int, int, RawT_ &, int>) {
+                return call(pos.X, pos.Y, tile, amount);
+            }
+            else if constexpr (std::is_invocable_v<Fn_ &, RawT_ &, int>) {
+                return call(tile, amount);
+            }
+            else if constexpr (std::is_invocable_v<Fn_ &, Geometry::Point, int>) {
+                return call(pos, amount);
+            }
+            else {
+                return call(pos.X, pos.Y, amount);
             }
         }
 

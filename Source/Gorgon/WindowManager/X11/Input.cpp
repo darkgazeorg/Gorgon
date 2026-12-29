@@ -592,7 +592,7 @@ namespace Gorgon :: WindowManager {
     }
     
     void handlebuttonreleaseevent(XEvent event, Window &wind) {
-        if(event.xbutton.button!=4 && event.xbutton.button!=5) {
+        if(event.xbutton.button < 4 || event.xbutton.button > 7) {
             wind.mouse_up({event.xbutton.x, event.xbutton.y}, WindowManager::buttonfromx11(event.xbutton.button));
         }
     }

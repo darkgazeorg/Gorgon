@@ -157,6 +157,154 @@ namespace Gorgon::Containers {
 
             return removed;
         }
+
+        /// Compacts a GridView using a flat row-major removal mask with a per-cell slide callback.
+        /// Callback returning `void` keeps currentShift; `bool false` sets currentShift = 0 (stop now,
+        /// may grow again if more removed cells follow); integral replaces currentShift (negative stops
+        /// the remainder of the row/column while still clearing removed cells).
+        template<class T_, class Traits_, class Fn_>
+        size_t CompactWithMaskCallback(GridView<T_, Traits_> view, const std::vector<uint8_t> &mask, size_t removed,
+                                       ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+            if(removed == 0) {
+                return 0;
+            }
+
+            const std::remove_const_t<T_> fill = fillValue;
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+
+            switch(shift) {
+                case ShiftDirection::Down:
+                    for(int x = 0; x < w; ++x) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int y = h - 1; y >= 0; --y) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destY = y + currentShift;
+                                        if(destY >= 0 && destY < h) {
+                                            view(x, destY) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Up:
+                    for(int x = 0; x < w; ++x) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int y = 0; y < h; ++y) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destY = y - currentShift;
+                                        if(destY >= 0 && destY < h) {
+                                            view(x, destY) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Right:
+                    for(int y = 0; y < h; ++y) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int x = w - 1; x >= 0; --x) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destX = x + currentShift;
+                                        if(destX >= 0 && destX < w) {
+                                            view(destX, y) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Left:
+                    for(int y = 0; y < h; ++y) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int x = 0; x < w; ++x) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destX = x - currentShift;
+                                        if(destX >= 0 && destX < w) {
+                                            view(destX, y) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+            }
+
+            return removed;
+        }
     }
     /// @endcond
 
@@ -979,6 +1127,14 @@ namespace Gorgon::Containers {
     void ShiftRight(GridView<T_, Traits_> view, int amount = 1,
                     const std::remove_const_t<T_> &fillValue = Traits_::EmptyValue());
 
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftDown(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb);
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftRight(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb);
+
     /// Shifts all elements upward by amount rows, filling vacated bottom rows with fillValue.
     /// Negative amounts shift downward.
     template<class T_, class Traits_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
@@ -1109,6 +1265,162 @@ namespace Gorgon::Containers {
                 view(x, y) = fill;
             }
         }
+    }
+
+    /// Shifts all elements upward by amount rows invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftUp(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftDown(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int x = 0; x < w; ++x) {
+            int currentShift = amount;
+            for(int y = 0; y < h; ++y) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destY = y - currentShift;
+                    if(destY >= 0 && destY < h) {
+                        view(x, destY) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements upward by amount rows invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftUp(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftUp(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    /// Shifts all elements downward by amount rows invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int>>
+    void ShiftDown(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftUp(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int x = 0; x < w; ++x) {
+            int currentShift = amount;
+            for(int y = h - 1; y >= 0; --y) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destY = y + currentShift;
+                    if(destY >= 0 && destY < h) {
+                        view(x, destY) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements downward by amount rows invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftDown(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftDown(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    /// Shifts all elements leftward by amount columns invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftLeft(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftRight(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int y = 0; y < h; ++y) {
+            int currentShift = amount;
+            for(int x = 0; x < w; ++x) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destX = x - currentShift;
+                    if(destX >= 0 && destX < w) {
+                        view(destX, y) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements leftward by amount columns invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftLeft(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftLeft(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    /// Shifts all elements rightward by amount columns invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int>>
+    void ShiftRight(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftLeft(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int y = 0; y < h; ++y) {
+            int currentShift = amount;
+            for(int x = w - 1; x >= 0; --x) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destX = x + currentShift;
+                    if(destX >= 0 && destX < w) {
+                        view(destX, y) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements rightward by amount columns invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftRight(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftRight(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
     }
 
     /// Rotates all rows upward by amount with wrap-around (negative amounts rotate downward).
@@ -1464,6 +1776,288 @@ namespace Gorgon::Containers {
                            const std::remove_const_t<T_> &fillValue = Traits_::EmptyValue()) {
         const std::remove_const_t<T_> target = valueToRemove;
         return RemoveWithShift(view, [&](const std::remove_const_t<T_> &v) { return v == target; }, shift, fillValue);
+    }
+
+    // ---- Callback overloads for RemoveRow(s)WithShift / RemoveColumn(s)WithShift / RemoveWithShift ----
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, std::vector<int> rows,
+                             ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(shift == ShiftDirection::Down || shift == ShiftDirection::Up,
+               "Row removal requires Up or Down shift direction");
+        if(rows.empty() || view.GetTotalSize() == 0) {
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(int r : rows) {
+            ASSERT(r >= 0 && r < h, "Row index out of bounds");
+            for(int x = 0; x < w; ++x) {
+                const size_t idx = size_t(r) * w + x;
+                if(!mask[idx]) {
+                    mask[idx] = 1;
+                    ++removed;
+                }
+            }
+        }
+        internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, std::vector<int> rows,
+                             ShiftDirection shift, Fn_ &&cb) {
+        RemoveRowsWithShift(view, std::move(rows), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowWithShift(GridView<T_, Traits_> view, int row,
+                            ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(row >= 0 && row < view.GetHeight(), "Row index out of bounds");
+        RemoveRowsWithShift(view, {row}, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowWithShift(GridView<T_, Traits_> view, int row,
+                            ShiftDirection shift, Fn_ &&cb) {
+        RemoveRowWithShift(view, row, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                             ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(selection.IsEmpty()) return;
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "RowSelection must reference the same grid view");
+        RemoveRowsWithShift(view, selection.GetIndices(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                             ShiftDirection shift, Fn_ &&cb) {
+        RemoveRowsWithShift(view, selection, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, std::vector<int> columns,
+                                ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(shift == ShiftDirection::Left || shift == ShiftDirection::Right,
+               "Column removal requires Left or Right shift direction");
+        if(columns.empty() || view.GetTotalSize() == 0) {
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(int c : columns) {
+            ASSERT(c >= 0 && c < w, "Column index out of bounds");
+            for(int y = 0; y < h; ++y) {
+                const size_t idx = size_t(y) * w + c;
+                if(!mask[idx]) {
+                    mask[idx] = 1;
+                    ++removed;
+                }
+            }
+        }
+        internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, std::vector<int> columns,
+                                ShiftDirection shift, Fn_ &&cb) {
+        RemoveColumnsWithShift(view, std::move(columns), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnWithShift(GridView<T_, Traits_> view, int column,
+                               ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(column >= 0 && column < view.GetWidth(), "Column index out of bounds");
+        RemoveColumnsWithShift(view, {column}, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnWithShift(GridView<T_, Traits_> view, int column,
+                               ShiftDirection shift, Fn_ &&cb) {
+        RemoveColumnWithShift(view, column, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                                ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(selection.IsEmpty()) return;
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "ColumnSelection must reference the same grid view");
+        RemoveColumnsWithShift(view, selection.GetIndices(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                                ShiftDirection shift, Fn_ &&cb) {
+        RemoveColumnsWithShift(view, selection, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const GridSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(selection.IsEmpty() || view.GetTotalSize() == 0) {
+            return 0;
+        }
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "Selection must reference the same grid view");
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(const auto &pt : selection.GetPoints()) {
+            if(view.IsInside(pt)) {
+                const size_t idx = size_t(pt.Y) * w + pt.X;
+                if(!mask[idx]) {
+                    mask[idx] = 1;
+                    ++removed;
+                }
+            }
+        }
+        return internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const GridSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, selection, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Pred_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Pred_>>::value &&
+                              (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>) &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, Pred_ &&pred,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(w == 0 || h == 0) {
+            return 0;
+        }
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                if(internal::InvokeCellPred(pred, Geometry::Point{x, y}, view(x, y))) {
+                    mask[size_t(y) * w + x] = 1;
+                    ++removed;
+                }
+            }
+        }
+        return internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Pred_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Pred_>>::value &&
+                              (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>) &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, Pred_ &&pred,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, std::forward<Pred_>(pred), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Val_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Val_>>::value &&
+                              !std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
+                              !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
+                              std::is_convertible_v<const Val_ &, std::remove_const_t<T_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const Val_ &valueToRemove,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        const std::remove_const_t<T_> target = valueToRemove;
+        return RemoveWithShift(view, [&](const std::remove_const_t<T_> &v) { return v == target; }, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Val_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Val_>>::value &&
+                              !std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
+                              !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
+                              std::is_convertible_v<const Val_ &, std::remove_const_t<T_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const Val_ &valueToRemove,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, valueToRemove, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
     }
 
     // =========================================================================
@@ -2018,6 +2612,284 @@ namespace Gorgon::Containers {
         return Containers::RemoveWithShift(GetView(), std::forward<Args_>(args)...);
     }
 
+    // ---- Member Callback Forwarders for Shift* / RemoveRow*WithShift / RemoveColumn*WithShift ----
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftUp(int amount, Fn_ &&cb) {
+        Containers::ShiftUp(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftUp(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftUp(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftDown(int amount, Fn_ &&cb) {
+        Containers::ShiftDown(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftDown(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftDown(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftLeft(int amount, Fn_ &&cb) {
+        Containers::ShiftLeft(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftLeft(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftLeft(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftRight(int amount, Fn_ &&cb) {
+        Containers::ShiftRight(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftRight(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftRight(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(*this, row, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(*this, row, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, std::move(rows), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, std::move(rows), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, selection, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(*this, column, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(*this, column, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, std::move(columns), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, std::move(columns), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, selection, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftUp(int amount, Fn_ &&cb) {
+        Containers::ShiftUp(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftUp(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftUp(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftDown(int amount, Fn_ &&cb) {
+        Containers::ShiftDown(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftDown(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftDown(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftLeft(int amount, Fn_ &&cb) {
+        Containers::ShiftLeft(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftLeft(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftLeft(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftRight(int amount, Fn_ &&cb) {
+        Containers::ShiftRight(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftRight(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftRight(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(GetView(), row, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(GetView(), row, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), std::move(rows), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), std::move(rows), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), selection, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(GetView(), column, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(GetView(), column, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), std::move(columns), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), std::move(columns), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), selection, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
     // =========================================================================
     // Generate & Filtering
     // =========================================================================
@@ -2045,6 +2917,78 @@ namespace Gorgon::Containers {
         bool LineMatchesArgs(GridView<const std::remove_const_t<T_>, Traits_> line, const Val_ &value, MatchMode mode = MatchMode::All) {
             const std::remove_const_t<T_> target = value;
             return LineMatchesPred(line, [&](const std::remove_const_t<T_> &cell) { return cell == target; }, mode);
+        }
+
+        /// Evaluates whether a list of row/column views should be rejected under mode using a view predicate,
+        /// cell predicate `(Point, const T&)` / `(const T&)`, or value equality.
+        template<class T_, class Traits_, class PredOrVal_, class MakeLineFn_>
+        bool LineSelectionShouldReject(const std::vector<int> &indices, MakeLineFn_ &&makeLine, PredOrVal_ &&arg, MatchMode mode) {
+            if(indices.empty()) {
+                return false;
+            }
+            using RawT = std::remove_const_t<T_>;
+            using ConstView = GridView<const RawT, Traits_>;
+
+            if constexpr (std::is_invocable_r_v<bool, PredOrVal_ &, ConstView>) {
+                switch(mode) {
+                    case MatchMode::Any:
+                        for(int idx : indices) {
+                            if(arg(makeLine(idx))) return true;
+                        }
+                        return false;
+                    case MatchMode::All:
+                        for(int idx : indices) {
+                            if(!arg(makeLine(idx))) return false;
+                        }
+                        return true;
+                    case MatchMode::None:
+                        for(int idx : indices) {
+                            if(arg(makeLine(idx))) return false;
+                        }
+                        return true;
+                }
+                return false;
+            }
+            else if constexpr (std::is_invocable_r_v<bool, PredOrVal_ &, Geometry::Point, const RawT &> ||
+                               std::is_invocable_r_v<bool, PredOrVal_ &, const RawT &>) {
+                switch(mode) {
+                    case MatchMode::Any:
+                        for(int idx : indices) {
+                            auto line = makeLine(idx);
+                            for(int y = 0; y < line.GetHeight(); ++y) {
+                                for(int x = 0; x < line.GetWidth(); ++x) {
+                                    if(InvokeCellPred(arg, Geometry::Point{x, y}, line(x, y))) return true;
+                                }
+                            }
+                        }
+                        return false;
+                    case MatchMode::All:
+                        for(int idx : indices) {
+                            auto line = makeLine(idx);
+                            for(int y = 0; y < line.GetHeight(); ++y) {
+                                for(int x = 0; x < line.GetWidth(); ++x) {
+                                    if(!InvokeCellPred(arg, Geometry::Point{x, y}, line(x, y))) return false;
+                                }
+                            }
+                        }
+                        return true;
+                    case MatchMode::None:
+                        for(int idx : indices) {
+                            auto line = makeLine(idx);
+                            for(int y = 0; y < line.GetHeight(); ++y) {
+                                for(int x = 0; x < line.GetWidth(); ++x) {
+                                    if(InvokeCellPred(arg, Geometry::Point{x, y}, line(x, y))) return false;
+                                }
+                            }
+                        }
+                        return true;
+                }
+                return false;
+            }
+            else {
+                auto eq = [&](const RawT &cell) { return cell == arg; };
+                return LineSelectionShouldReject<T_, Traits_>(indices, makeLine, eq, mode);
+            }
         }
 
     }
@@ -2381,6 +3325,96 @@ namespace Gorgon::Containers {
         return std::move(sel).FilterRandomly(std::forward<Args_>(args)...);
     }
 
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectFewer(const GridSelection<T_, Traits_> &sel, size_t minCount) {
+        return sel.RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectFewer(GridSelection<T_, Traits_> &&sel, size_t minCount) {
+        return std::move(sel).RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectOver(const GridSelection<T_, Traits_> &sel, size_t maxCount) {
+        return sel.RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> RejectOver(GridSelection<T_, Traits_> &&sel, size_t maxCount) {
+        return std::move(sel).RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Reject(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Reject(GridSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectFewer(const RowSelection<T_, Traits_> &sel, size_t minCount) {
+        return sel.RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectFewer(RowSelection<T_, Traits_> &&sel, size_t minCount) {
+        return std::move(sel).RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectOver(const RowSelection<T_, Traits_> &sel, size_t maxCount) {
+        return sel.RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_>
+    RowSelection<T_, Traits_> RejectOver(RowSelection<T_, Traits_> &&sel, size_t maxCount) {
+        return std::move(sel).RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Reject(const RowSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    RowSelection<T_, Traits_> Reject(RowSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectFewer(const ColumnSelection<T_, Traits_> &sel, size_t minCount) {
+        return sel.RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectFewer(ColumnSelection<T_, Traits_> &&sel, size_t minCount) {
+        return std::move(sel).RejectFewer(minCount);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectOver(const ColumnSelection<T_, Traits_> &sel, size_t maxCount) {
+        return sel.RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_>
+    ColumnSelection<T_, Traits_> RejectOver(ColumnSelection<T_, Traits_> &&sel, size_t maxCount) {
+        return std::move(sel).RejectOver(maxCount);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Reject(const ColumnSelection<T_, Traits_> &sel, Args_ &&...args) {
+        return sel.Reject(std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    ColumnSelection<T_, Traits_> Reject(ColumnSelection<T_, Traits_> &&sel, Args_ &&...args) {
+        return std::move(sel).Reject(std::forward<Args_>(args)...);
+    }
+
     template<class T_, class Traits_, class... Args_>
     RowSelection<T_, Traits_> Filter(const RowSelection<T_, Traits_> &sel, Args_ &&...args) {
         return sel.Filter(std::forward<Args_>(args)...);
@@ -2612,6 +3646,48 @@ namespace Gorgon::Containers {
     }
 
     template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) const & {
+        RowSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(std::forward<PredOrVal_>(arg), mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) && {
+        auto makeLine = [&](int r) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(r) * stride.Height,
+                                                    {size.Width, 1}, stride, {origin.X, origin.Y + r});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, std::forward<PredOrVal_>(arg), mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) const & {
+        RowSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(value, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    RowSelection<T_, Traits_> RowSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) && {
+        auto makeLine = [&](int r) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(r) * stride.Height,
+                                                    {size.Width, 1}, stride, {origin.X, origin.Y + r});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, value, mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
+    }
+
+    template<class T_, class Traits_>
     template<class Gen_, class U_,
              std::enable_if_t<!std::is_const_v<U_> && internal::IsGeneratorTo<Gen_, std::remove_const_t<T_>>::value, int>>
     void ColumnSelection<T_, Traits_>::Generate(Gen_ &&gen) {
@@ -2690,6 +3766,48 @@ namespace Gorgon::Containers {
     template<class T_, class Traits_>
     ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::RemoveNotEmpty(MatchMode mode) && {
         return std::move(*this).Remove([](const RawType &cell) { return !Traits_::IsEmpty(cell); }, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) const & {
+        ColumnSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(std::forward<PredOrVal_>(arg), mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class PredOrVal_, std::enable_if_t<!std::is_same_v<std::decay_t<PredOrVal_>, bool>, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(PredOrVal_ &&arg, MatchMode mode) && {
+        auto makeLine = [&](int c) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(c) * stride.Width,
+                                                    {1, size.Height}, stride, {origin.X + c, origin.Y});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, std::forward<PredOrVal_>(arg), mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) const & {
+        ColumnSelection<T_, Traits_> copy = Duplicate();
+        return std::move(copy).Reject(value, mode);
+    }
+
+    template<class T_, class Traits_>
+    template<class Bool_, std::enable_if_t<std::is_same_v<std::decay_t<Bool_>, bool> &&
+                                           internal::IsEqualityComparable<std::remove_const_t<T_>, Bool_>::value, int>>
+    ColumnSelection<T_, Traits_> ColumnSelection<T_, Traits_>::Reject(Bool_ value, MatchMode mode) && {
+        auto makeLine = [&](int c) {
+            return GridView<const RawType, Traits_>(data + std::ptrdiff_t(c) * stride.Width,
+                                                    {1, size.Height}, stride, {origin.X + c, origin.Y});
+        };
+        if(internal::LineSelectionShouldReject<T_, Traits_>(indices, makeLine, value, mode)) {
+            indices.clear();
+        }
+        return std::move(*this);
     }
 
     template<class T_, class Traits_>
@@ -5455,6 +6573,1130 @@ namespace Gorgon::Containers {
     template<class... Args_>
     Grid<uint8_t> Grid<T_, Traits_>::NeighborMasks(Args_ &&...args) const {
         return Containers::NeighborMasks(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // =========================================================================
+    // Morphological Operations (Erode, Dilate, Open, Close, HitOrMiss)
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        enum class MorphOpKind {
+            Erode,
+            Dilate,
+            Open,
+            Close
+        };
+
+        template<class Pred_, class RawT_>
+        struct IsMorphCellPred : std::bool_constant<
+            !std::is_same_v<std::decay_t<Pred_>, Connectivity> &&
+            !std::is_same_v<std::decay_t<Pred_>, Geometry::Size> &&
+            !std::is_same_v<std::decay_t<Pred_>, Geometry::Point> &&
+            !std::is_arithmetic_v<std::decay_t<Pred_>> &&
+            !IsGrid<std::decay_t<Pred_>>::value &&
+            !IsGridView<std::decay_t<Pred_>>::value &&
+            !IsGridSelection<std::decay_t<Pred_>>::value &&
+            (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawT_ &> ||
+             std::is_invocable_r_v<bool, Pred_ &, const RawT_ &>)
+        > {};
+
+        inline std::vector<GridOffset> BuildMorphBoxOffsets(int kw, int kh) {
+            std::vector<GridOffset> offsets;
+            if(kw <= 0 || kh <= 0) {
+                return offsets;
+            }
+            const int cx = kw / 2;
+            const int cy = kh / 2;
+            offsets.reserve(size_t(kw) * kh);
+            for(int dy = -cy; dy < kh - cy; ++dy) {
+                for(int dx = -cx; dx < kw - cx; ++dx) {
+                    offsets.push_back({dx, dy});
+                }
+            }
+            return offsets;
+        }
+
+        inline std::vector<GridOffset> BuildMorphCircleOffsets(float radius) {
+            std::vector<GridOffset> offsets;
+            if(radius < 0.0f) {
+                return offsets;
+            }
+            const int r = int(std::floor(radius));
+            const float r2 = radius * radius + 1e-6f;
+            for(int dy = -r; dy <= r; ++dy) {
+                for(int dx = -r; dx <= r; ++dx) {
+                    if(float(dx * dx + dy * dy) <= r2) {
+                        offsets.push_back({dx, dy});
+                    }
+                }
+            }
+            return offsets;
+        }
+
+        template<class K_, class KTraits_>
+        Geometry::Point SelectionBoundingBoxCenter(const GridSelection<K_, KTraits_> &sel) {
+            const auto &pts = sel.GetPoints();
+            if(pts.IsEmpty()) {
+                return {0, 0};
+            }
+            int minX = pts[0].X, maxX = pts[0].X;
+            int minY = pts[0].Y, maxY = pts[0].Y;
+            for(const auto &p : pts) {
+                minX = std::min(minX, p.X);
+                maxX = std::max(maxX, p.X);
+                minY = std::min(minY, p.Y);
+                maxY = std::max(maxY, p.Y);
+            }
+            return {(minX + maxX) / 2, (minY + maxY) / 2};
+        }
+
+        template<class H_, class HTraits_, class M_, class MTraits_>
+        Geometry::Point SelectionUnionBoundingBoxCenter(const GridSelection<H_, HTraits_> &hit,
+                                                        const GridSelection<M_, MTraits_> &miss) {
+            const auto &hPts = hit.GetPoints();
+            const auto &mPts = miss.GetPoints();
+            if(hPts.IsEmpty()) {
+                return SelectionBoundingBoxCenter(miss);
+            }
+            if(mPts.IsEmpty()) {
+                return SelectionBoundingBoxCenter(hit);
+            }
+            int minX = hPts[0].X, maxX = hPts[0].X;
+            int minY = hPts[0].Y, maxY = hPts[0].Y;
+            auto expand = [&](const auto &pts) {
+                for(const auto &p : pts) {
+                    minX = std::min(minX, p.X);
+                    maxX = std::max(maxX, p.X);
+                    minY = std::min(minY, p.Y);
+                    maxY = std::max(maxY, p.Y);
+                }
+            };
+            expand(hPts);
+            expand(mPts);
+            return {(minX + maxX) / 2, (minY + maxY) / 2};
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<GridOffset> BuildSelectionMorphOffsets(const GridSelection<K_, KTraits_> &kernel,
+                                                           Geometry::Point center) {
+            std::vector<GridOffset> offsets;
+            offsets.reserve(kernel.GetCount());
+            for(const auto &p : kernel.GetPoints()) {
+                offsets.push_back({p.X - center.X, p.Y - center.Y});
+            }
+            return offsets;
+        }
+
+        template<class K_, class KTraits_>
+        void BuildSelectionHitMissOffsets(const GridSelection<K_, KTraits_> &kernel,
+                                          Geometry::Point center,
+                                          std::vector<GridOffset> &hits,
+                                          std::vector<GridOffset> &misses) {
+            using RawK = std::remove_const_t<K_>;
+            const auto *kData = kernel.GetData();
+            const auto kStride = kernel.GetStride();
+            for(const auto &p : kernel.GetPoints()) {
+                ASSERT(kernel.IsInside(p), "Kernel selection point out of bounds");
+                const RawK &cell = static_cast<const RawK &>(kData[p.X * kStride.Width + p.Y * kStride.Height]);
+                GridOffset off{p.X - center.X, p.Y - center.Y};
+                if(!KTraits_::IsEmpty(cell)) {
+                    hits.push_back(off);
+                }
+                else {
+                    misses.push_back(off);
+                }
+            }
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<GridOffset> BuildViewMorphOffsets(GridView<K_, KTraits_> kernel,
+                                                      Geometry::Point center) {
+            std::vector<GridOffset> offsets;
+            const int kw = kernel.GetWidth();
+            const int kh = kernel.GetHeight();
+            for(int y = 0; y < kh; ++y) {
+                for(int x = 0; x < kw; ++x) {
+                    if(!KTraits_::IsEmpty(kernel(x, y))) {
+                        offsets.push_back({x - center.X, y - center.Y});
+                    }
+                }
+            }
+            return offsets;
+        }
+
+        template<class K_, class KTraits_>
+        void BuildViewHitMissOffsets(GridView<K_, KTraits_> kernel,
+                                     Geometry::Point center,
+                                     std::vector<GridOffset> &hits,
+                                     std::vector<GridOffset> &misses) {
+            const int kw = kernel.GetWidth();
+            const int kh = kernel.GetHeight();
+            for(int y = 0; y < kh; ++y) {
+                for(int x = 0; x < kw; ++x) {
+                    GridOffset off{x - center.X, y - center.Y};
+                    if(!KTraits_::IsEmpty(kernel(x, y))) {
+                        hits.push_back(off);
+                    }
+                    else {
+                        misses.push_back(off);
+                    }
+                }
+            }
+        }
+
+        inline std::vector<uint8_t> ErodeMaskOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                                     const std::vector<GridOffset> &offsets,
+                                                     bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0 || offsets.empty()) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    bool allMatch = true;
+                    for(const auto &d : offsets) {
+                        const int nx = x + d.X;
+                        const int ny = y + d.Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(!val) {
+                            allMatch = false;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = allMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> DilateMaskOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                                      const std::vector<GridOffset> &offsets,
+                                                      bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0 || offsets.empty()) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    bool anyMatch = false;
+                    // Subtract offset for exact duality with erosion under asymmetric kernels
+                    for(const auto &d : offsets) {
+                        const int nx = x - d.X;
+                        const int ny = y - d.Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(val) {
+                            anyMatch = true;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = anyMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> ErodeMaskConnectivity(const std::vector<uint8_t> &mask, int w, int h,
+                                                          Geometry::Point origin, Connectivity conn,
+                                                          bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    if(!mask[size_t(y) * w + x]) {
+                        continue;
+                    }
+                    int count = 0;
+                    const GridOffset *offsets = GetNeighborOffsets(conn, {x, y}, origin, count);
+                    bool allMatch = true;
+                    for(int i = 0; i < count; ++i) {
+                        const int nx = x + offsets[i].X;
+                        const int ny = y + offsets[i].Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(!val) {
+                            allMatch = false;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = allMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> DilateMaskConnectivity(const std::vector<uint8_t> &mask, int w, int h,
+                                                           Geometry::Point origin, Connectivity conn,
+                                                           bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    if(mask[size_t(y) * w + x]) {
+                        out[size_t(y) * w + x] = 1;
+                        continue;
+                    }
+                    int count = 0;
+                    const GridOffset *offsets = GetNeighborOffsets(conn, {x, y}, origin, count);
+                    bool anyMatch = false;
+                    for(int i = 0; i < count; ++i) {
+                        const int nx = x + offsets[i].X;
+                        const int ny = y + offsets[i].Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(val) {
+                            anyMatch = true;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = anyMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> HitOrMissMaskOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                                         const std::vector<GridOffset> &hits,
+                                                         const std::vector<GridOffset> &misses,
+                                                         bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0 || (hits.empty() && misses.empty())) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    bool match = true;
+                    for(const auto &d : hits) {
+                        const int nx = x + d.X;
+                        const int ny = y + d.Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(!val) {
+                            match = false;
+                            break;
+                        }
+                    }
+                    if(match) {
+                        for(const auto &d : misses) {
+                            const int nx = x + d.X;
+                            const int ny = y + d.Y;
+                            const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                                 ? (mask[size_t(ny) * w + nx] != 0)
+                                                 : outOfBounds;
+                            if(val) {
+                                match = false;
+                                break;
+                            }
+                        }
+                    }
+                    out[size_t(y) * w + x] = match ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> ApplyMorphOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                               const std::vector<GridOffset> &offsets, bool outOfBounds) {
+            if constexpr (Op_ == MorphOpKind::Erode) {
+                return ErodeMaskOffsets(mask, w, h, offsets, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Dilate) {
+                return DilateMaskOffsets(mask, w, h, offsets, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Open) {
+                auto tmp = ErodeMaskOffsets(mask, w, h, offsets, outOfBounds);
+                return DilateMaskOffsets(tmp, w, h, offsets, outOfBounds);
+            }
+            else {
+                auto tmp = DilateMaskOffsets(mask, w, h, offsets, outOfBounds);
+                return ErodeMaskOffsets(tmp, w, h, offsets, outOfBounds);
+            }
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> ApplyMorphConnectivity(const std::vector<uint8_t> &mask, int w, int h,
+                                                    Geometry::Point origin, Connectivity conn, bool outOfBounds) {
+            if constexpr (Op_ == MorphOpKind::Erode) {
+                return ErodeMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Dilate) {
+                return DilateMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Open) {
+                auto tmp = ErodeMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+                return DilateMaskConnectivity(tmp, w, h, origin, conn, outOfBounds);
+            }
+            else {
+                auto tmp = DilateMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+                return ErodeMaskConnectivity(tmp, w, h, origin, conn, outOfBounds);
+            }
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn) {
+            return ApplyMorphConnectivity<Op_>(mask, w, h, origin, defaultConn, false);
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn,
+                                               bool outOfBounds) {
+            return ApplyMorphConnectivity<Op_>(mask, w, h, origin, defaultConn, outOfBounds);
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity,
+                                               Connectivity conn, bool outOfBounds = false) {
+            return ApplyMorphConnectivity<Op_>(mask, w, h, origin, conn, outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class Real_,
+                 std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               Real_ radius, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildMorphCircleOffsets(float(radius)), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class Int_,
+                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               Int_ size, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildMorphBoxOffsets(int(size), int(size)), outOfBounds);
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               Geometry::Size size, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildMorphBoxOffsets(size.Width, size.Height), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               const GridSelection<K_, KTraits_> &kernel,
+                                               Geometry::Point center, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildSelectionMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               const GridSelection<K_, KTraits_> &kernel,
+                                               bool outOfBounds = false) {
+            const Geometry::Point center = SelectionBoundingBoxCenter(kernel);
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildSelectionMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               GridView<K_, KTraits_> kernel,
+                                               Geometry::Point center, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildViewMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               GridView<K_, KTraits_> kernel,
+                                               bool outOfBounds = false) {
+            const Geometry::Point center{kernel.GetWidth() / 2, kernel.GetHeight() / 2};
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildViewMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn,
+                                               const Grid<K_, KTraits_> &kernel,
+                                               Geometry::Point center, bool outOfBounds = false) {
+            return DispatchMorphMask<Op_>(mask, w, h, origin, defaultConn, kernel.GetView(), center, outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn,
+                                               const Grid<K_, KTraits_> &kernel,
+                                               bool outOfBounds = false) {
+            return DispatchMorphMask<Op_>(mask, w, h, origin, defaultConn, kernel.GetView(), outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<K_, KTraits_> &kernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            std::vector<GridOffset> hits, misses;
+            BuildSelectionHitMissOffsets(kernel, center, hits, misses);
+            return HitOrMissMaskOffsets(mask, w, h, hits, misses, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<K_, KTraits_> &kernel,
+                                                   bool outOfBounds = false) {
+            const Geometry::Point center = SelectionBoundingBoxCenter(kernel);
+            return DispatchHitOrMissMask(mask, w, h, kernel, center, outOfBounds);
+        }
+
+        template<class H_, class HTraits_, class M_, class MTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<H_, HTraits_> &hitKernel,
+                                                   const GridSelection<M_, MTraits_> &missKernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            auto hits = BuildSelectionMorphOffsets(hitKernel, center);
+            auto misses = BuildSelectionMorphOffsets(missKernel, center);
+            return HitOrMissMaskOffsets(mask, w, h, hits, misses, outOfBounds);
+        }
+
+        template<class H_, class HTraits_, class M_, class MTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<H_, HTraits_> &hitKernel,
+                                                   const GridSelection<M_, MTraits_> &missKernel,
+                                                   bool outOfBounds = false) {
+            const Geometry::Point center = SelectionUnionBoundingBoxCenter(hitKernel, missKernel);
+            return DispatchHitOrMissMask(mask, w, h, hitKernel, missKernel, center, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   GridView<K_, KTraits_> kernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            std::vector<GridOffset> hits, misses;
+            BuildViewHitMissOffsets(kernel, center, hits, misses);
+            return HitOrMissMaskOffsets(mask, w, h, hits, misses, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   GridView<K_, KTraits_> kernel,
+                                                   bool outOfBounds = false) {
+            const Geometry::Point center{kernel.GetWidth() / 2, kernel.GetHeight() / 2};
+            return DispatchHitOrMissMask(mask, w, h, kernel, center, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const Grid<K_, KTraits_> &kernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            return DispatchHitOrMissMask(mask, w, h, kernel.GetView(), center, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const Grid<K_, KTraits_> &kernel,
+                                                   bool outOfBounds = false) {
+            return DispatchHitOrMissMask(mask, w, h, kernel.GetView(), outOfBounds);
+        }
+
+        template<class T_, class Traits_>
+        std::vector<uint8_t> SelectionToBinaryMask(const GridSelection<T_, Traits_> &sel) {
+            const int w = sel.GetGridSize().Width;
+            const int h = sel.GetGridSize().Height;
+            std::vector<uint8_t> mask(size_t(w) * h, 0);
+            for(const auto &pt : sel.GetPoints()) {
+                if(pt.X >= 0 && pt.X < w && pt.Y >= 0 && pt.Y < h) {
+                    mask[size_t(pt.Y) * w + pt.X] = 1;
+                }
+            }
+            return mask;
+        }
+
+        template<class T_, class Traits_>
+        std::vector<uint8_t> ViewToBinaryMask(GridView<T_, Traits_> view) {
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            std::vector<uint8_t> mask(size_t(w) * h, 0);
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    mask[size_t(y) * w + x] = Traits_::IsEmpty(view(x, y)) ? 0 : 1;
+                }
+            }
+            return mask;
+        }
+
+        template<class T_, class Traits_, class Pred_>
+        std::vector<uint8_t> ViewToBinaryMaskPred(GridView<T_, Traits_> view, Pred_ &&pred) {
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            std::vector<uint8_t> mask(size_t(w) * h, 0);
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    mask[size_t(y) * w + x] = InvokeCellPred(pred, Geometry::Point{x, y}, view(x, y)) ? 1 : 0;
+                }
+            }
+            return mask;
+        }
+
+        template<class T_, class Traits_>
+        GridSelection<T_, Traits_> BinaryMaskToSelection(const std::vector<uint8_t> &mask,
+                                                         T_ *data, Geometry::Size size, Geometry::Size stride) {
+            std::vector<Geometry::Point> pts;
+            const int w = size.Width;
+            const int h = size.Height;
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    if(mask[size_t(y) * w + x]) {
+                        pts.push_back({x, y});
+                    }
+                }
+            }
+            return GridSelection<T_, Traits_>(data, size, stride, std::move(pts));
+        }
+
+        template<MorphOpKind Op_, class T_, class Traits_, class First_, class... Rest_>
+        GridSelection<T_, Traits_> RunViewMorph(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+            using RawT = std::remove_const_t<T_>;
+            if constexpr (IsMorphCellPred<First_, RawT>::value) {
+                auto mask = ViewToBinaryMaskPred(view, std::forward<First_>(first));
+                auto out = DispatchMorphMask<Op_>(mask, view.GetWidth(), view.GetHeight(),
+                                                  view.GetOrigin(), Traits_::DefaultConnectivity,
+                                                  std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+            else {
+                auto mask = ViewToBinaryMask(view);
+                auto out = DispatchMorphMask<Op_>(mask, view.GetWidth(), view.GetHeight(),
+                                                  view.GetOrigin(), Traits_::DefaultConnectivity,
+                                                  std::forward<First_>(first), std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+        }
+
+        template<class T_, class Traits_, class First_, class... Rest_>
+        GridSelection<T_, Traits_> RunViewHitOrMiss(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+            using RawT = std::remove_const_t<T_>;
+            if constexpr (IsMorphCellPred<First_, RawT>::value) {
+                auto mask = ViewToBinaryMaskPred(view, std::forward<First_>(first));
+                auto out = DispatchHitOrMissMask(mask, view.GetWidth(), view.GetHeight(),
+                                                 std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+            else {
+                auto mask = ViewToBinaryMask(view);
+                auto out = DispatchHitOrMissMask(mask, view.GetWidth(), view.GetHeight(),
+                                                 std::forward<First_>(first), std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+        }
+
+    }
+    /// @endcond
+
+    // ---- Free functions: GridSelection ----
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Erode(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Erode>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Dilate(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Dilate>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Open(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Open>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Close(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Close>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> HitOrMiss(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchHitOrMissMask(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    // ---- Free functions: GridView ----
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Erode(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Erode>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Erode(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Erode>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Dilate(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Dilate>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Dilate(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Dilate>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Open(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Open>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Open(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Open>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Close(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Close>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Close(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Close>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> HitOrMiss(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewHitOrMiss(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    // ---- Free functions: Grid ----
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Erode(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Erode(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Erode(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Erode(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Dilate(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Dilate(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Dilate(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Dilate(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Open(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Open(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Open(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Open(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Close(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Close(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Close(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Close(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> HitOrMiss(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return HitOrMiss(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> HitOrMiss(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return HitOrMiss(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    // ---- Member forwarders: GridSelection, GridView, Grid ----
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Erode(Args_ &&...args) const {
+        return Containers::Erode(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Dilate(Args_ &&...args) const {
+        return Containers::Dilate(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Open(Args_ &&...args) const {
+        return Containers::Open(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Close(Args_ &&...args) const {
+        return Containers::Close(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::HitOrMiss(Args_ &&...args) const {
+        return Containers::HitOrMiss(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Erode(Args_ &&...args) {
+        return Containers::Erode(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Erode(Args_ &&...args) const {
+        return Containers::Erode(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Dilate(Args_ &&...args) {
+        return Containers::Dilate(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Dilate(Args_ &&...args) const {
+        return Containers::Dilate(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Open(Args_ &&...args) {
+        return Containers::Open(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Open(Args_ &&...args) const {
+        return Containers::Open(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Close(Args_ &&...args) {
+        return Containers::Close(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Close(Args_ &&...args) const {
+        return Containers::Close(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::HitOrMiss(Args_ &&...args) {
+        return Containers::HitOrMiss(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::HitOrMiss(Args_ &&...args) const {
+        return Containers::HitOrMiss(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Erode(Args_ &&...args) {
+        return Containers::Erode(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Erode(Args_ &&...args) const {
+        return Containers::Erode(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Dilate(Args_ &&...args) {
+        return Containers::Dilate(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Dilate(Args_ &&...args) const {
+        return Containers::Dilate(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Open(Args_ &&...args) {
+        return Containers::Open(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Open(Args_ &&...args) const {
+        return Containers::Open(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Close(Args_ &&...args) {
+        return Containers::Close(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Close(Args_ &&...args) const {
+        return Containers::Close(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::HitOrMiss(Args_ &&...args) {
+        return Containers::HitOrMiss(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::HitOrMiss(Args_ &&...args) const {
+        return Containers::HitOrMiss(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // =========================================================================
+    // Pattern Search
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        template<class Pred_, class RawT_, class RawP_>
+        bool InvokePatternPred(Pred_ &pred, Geometry::Point gridPos, const RawT_ &cell, const RawP_ &patCell) {
+            if constexpr (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawT_ &, const RawP_ &>) {
+                return pred(gridPos, cell, patCell);
+            }
+            else {
+                return pred(cell, patCell);
+            }
+        }
+
+    }
+    /// @endcond
+
+    /// Searches view for occurrences of pattern using a custom predicate `(Point, const T&, const P&)` or `(const T&, const P&)`.
+    /// Returns a GridSelection of matching top-left anchor coordinates in row-major order.
+    template<class T_, class Traits_, class P_, class PTraits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &>, int> = 0>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, GridView<P_, PTraits_> pattern, Pred_ &&pred) {
+        const int vw = view.GetWidth();
+        const int vh = view.GetHeight();
+        const int pw = pattern.GetWidth();
+        const int ph = pattern.GetHeight();
+        std::vector<Geometry::Point> matches;
+        if(pw <= 0 || ph <= 0 || pw > vw || ph > vh) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+        }
+
+        const int maxY = vh - ph;
+        const int maxX = vw - pw;
+        for(int y = 0; y <= maxY; ++y) {
+            for(int x = 0; x <= maxX; ++x) {
+                bool ok = true;
+                for(int py = 0; py < ph && ok; ++py) {
+                    for(int px = 0; px < pw; ++px) {
+                        const Geometry::Point pos{x + px, y + py};
+                        if(!internal::InvokePatternPred(pred, pos, view(pos), pattern(px, py))) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if(ok) {
+                    matches.push_back({x, y});
+                }
+            }
+        }
+        return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+    }
+
+    /// Searches view for exact occurrences of pattern (`viewCell == patCell`).
+    /// Returns a GridSelection of matching top-left anchor coordinates in row-major order.
+    template<class T_, class Traits_, class P_, class PTraits_>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, GridView<P_, PTraits_> pattern) {
+        using RawT = std::remove_const_t<T_>;
+        using RawP = std::remove_const_t<P_>;
+        return SearchPattern(view, pattern, [](const RawT &a, const RawP &b) { return a == b; });
+    }
+
+    /// Searches view for occurrences of a Grid pattern using a custom predicate.
+    template<class T_, class Traits_, class P_, class PTraits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &, const P_ &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &, const P_ &>, int> = 0>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const Grid<P_, PTraits_> &pattern, Pred_ &&pred) {
+        return SearchPattern(view, pattern.GetView(), std::forward<Pred_>(pred));
+    }
+
+    /// Searches view for exact occurrences of a Grid pattern.
+    template<class T_, class Traits_, class P_, class PTraits_>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const Grid<P_, PTraits_> &pattern) {
+        return SearchPattern(view, pattern.GetView());
+    }
+
+    /// Searches view for occurrences of a GridSelection pattern (unselected cells are don't-care),
+    /// normalized to its bounding box, using a custom predicate `(Point, const T&, const P&)` or `(const T&, const P&)`.
+    /// Returns a GridSelection of matching top-left anchor coordinates in row-major order.
+    template<class T_, class Traits_, class P_, class PTraits_, class Pred_,
+             std::enable_if_t<std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &> ||
+                              std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &, const std::remove_const_t<P_> &>, int> = 0>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const GridSelection<P_, PTraits_> &pattern, Pred_ &&pred) {
+        using RawP = std::remove_const_t<P_>;
+        const auto &pts = pattern.GetPoints();
+        std::vector<Geometry::Point> matches;
+        if(pts.IsEmpty() || view.GetWidth() <= 0 || view.GetHeight() <= 0) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+        }
+
+        int minX = pts[0].X, maxX = pts[0].X;
+        int minY = pts[0].Y, maxY = pts[0].Y;
+        for(const auto &p : pts) {
+            minX = std::min(minX, p.X);
+            maxX = std::max(maxX, p.X);
+            minY = std::min(minY, p.Y);
+            maxY = std::max(maxY, p.Y);
+        }
+
+        const int pw = maxX - minX + 1;
+        const int ph = maxY - minY + 1;
+        const int vw = view.GetWidth();
+        const int vh = view.GetHeight();
+        if(pw > vw || ph > vh) {
+            return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+        }
+
+        const auto *pData = pattern.GetData();
+        const auto pStride = pattern.GetStride();
+        struct PatEntry {
+            int DX;
+            int DY;
+            const RawP *Val;
+        };
+        std::vector<PatEntry> entries;
+        entries.reserve(pts.GetSize());
+        for(const auto &p : pts) {
+            ASSERT(pattern.IsInside(p), "Pattern selection point out of bounds");
+            entries.push_back({
+                p.X - minX,
+                p.Y - minY,
+                &static_cast<const RawP &>(pData[p.X * pStride.Width + p.Y * pStride.Height])
+            });
+        }
+
+        const int limitY = vh - ph;
+        const int limitX = vw - pw;
+        for(int y = 0; y <= limitY; ++y) {
+            for(int x = 0; x <= limitX; ++x) {
+                bool ok = true;
+                for(const auto &e : entries) {
+                    const Geometry::Point pos{x + e.DX, y + e.DY};
+                    if(!internal::InvokePatternPred(pred, pos, view(pos), *e.Val)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if(ok) {
+                    matches.push_back({x, y});
+                }
+            }
+        }
+        return GridSelection<T_, Traits_>(view.GetData(), view.GetSize(), view.GetStride(), std::move(matches));
+    }
+
+    /// Searches view for exact occurrences of a GridSelection pattern (unselected cells are don't-care).
+    template<class T_, class Traits_, class P_, class PTraits_>
+    GridSelection<T_, Traits_> SearchPattern(GridView<T_, Traits_> view, const GridSelection<P_, PTraits_> &pattern) {
+        using RawT = std::remove_const_t<T_>;
+        using RawP = std::remove_const_t<P_>;
+        return SearchPattern(view, pattern, [](const RawT &a, const RawP &b) { return a == b; });
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> SearchPattern(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return SearchPattern(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> SearchPattern(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return SearchPattern(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::SearchPattern(Args_ &&...args) {
+        return Containers::SearchPattern(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::SearchPattern(Args_ &&...args) const {
+        return Containers::SearchPattern(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::SearchPattern(Args_ &&...args) {
+        return Containers::SearchPattern(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::SearchPattern(Args_ &&...args) const {
+        return Containers::SearchPattern(GetView(), std::forward<Args_>(args)...);
     }
 
 }
