@@ -55,7 +55,7 @@ Optional modules are kept opt-in so regular builds stay lightweight:
 - Convert freely:
   - `view.ToSelection()` / `grid.ToSelection()` → `GridSelection`
   - `rowSel.ToGridSelection()` / `colSel.ToGridSelection()` (or implicit conversion) → `GridSelection`
-- Inspection: `GetCount()`, `GetSize()`, `GetGridSize()`, `GetTotalSize()`, `IsEmpty()`, `Contains(...)`, `GetPoints()`/`GetPoint(i)` (cells), `GetIndices()` (rows/columns), `Duplicate()`.
+- Inspection: `GetCount()`, `StoreCount(out)`, `GetSize()`, `GetGridSize()`, `GetTotalSize()`, `IsEmpty()`, `Contains(...)`, `GetPoints()`/`GetPoint(i)` (cells), `GetIndices()` (rows/columns), `Duplicate()`.
 
 ---
 
@@ -258,6 +258,7 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `GetGridSize()` | — | — | M | M | M | — | — | — | — |
 | `GetTotalSize()` | M | M | M | M | M | — | — | M | M |
 | `GetCount()` | — | — | M | M | M | M | M | — | — |
+| `StoreCount(out)` | — | — | M | M | M | — | — | — | — |
 | `IsEmpty()` | — | — | M | M | M | — | — | — | — |
 | `IsInside(x, y)` / `(Point)` | M | M | M | — | — | — | — | M | M |
 | `Contains(...)` | — | — | M | M | M | — | — | — | — |

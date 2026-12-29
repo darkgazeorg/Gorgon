@@ -347,6 +347,27 @@ namespace Gorgon::Containers {
             return points.GetSize();
         }
 
+        /// Writes the number of selected points into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        GridSelection &StoreCount(CountT_ &out) & {
+            out = static_cast<CountT_>(GetCount());
+            return *this;
+        }
+
+        /// Writes the number of selected points into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        const GridSelection &StoreCount(CountT_ &out) const & {
+            out = static_cast<CountT_>(GetCount());
+            return *this;
+        }
+
+        /// Writes the number of selected points into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        GridSelection &&StoreCount(CountT_ &out) && {
+            out = static_cast<CountT_>(GetCount());
+            return std::move(*this);
+        }
+
         /// Returns the number of selected points.
         size_t GetTotalSize() const {
             return points.GetSize();
@@ -1225,6 +1246,27 @@ namespace Gorgon::Containers {
         /// Returns the number of selected rows.
         size_t GetCount() const { return indices.size(); }
 
+        /// Writes the number of selected rows into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        RowSelection &StoreCount(CountT_ &out) & {
+            out = static_cast<CountT_>(GetCount());
+            return *this;
+        }
+
+        /// Writes the number of selected rows into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        const RowSelection &StoreCount(CountT_ &out) const & {
+            out = static_cast<CountT_>(GetCount());
+            return *this;
+        }
+
+        /// Writes the number of selected rows into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        RowSelection &&StoreCount(CountT_ &out) && {
+            out = static_cast<CountT_>(GetCount());
+            return std::move(*this);
+        }
+
         /// Returns the number of selected rows.
         size_t GetSize() const { return indices.size(); }
 
@@ -1629,6 +1671,27 @@ namespace Gorgon::Containers {
 
         /// Returns the number of selected columns.
         size_t GetCount() const { return indices.size(); }
+
+        /// Writes the number of selected columns into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        ColumnSelection &StoreCount(CountT_ &out) & {
+            out = static_cast<CountT_>(GetCount());
+            return *this;
+        }
+
+        /// Writes the number of selected columns into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        const ColumnSelection &StoreCount(CountT_ &out) const & {
+            out = static_cast<CountT_>(GetCount());
+            return *this;
+        }
+
+        /// Writes the number of selected columns into out and returns *this for chaining.
+        template<class CountT_, std::enable_if_t<std::is_integral_v<CountT_> && !std::is_same_v<CountT_, bool>, int> = 0>
+        ColumnSelection &&StoreCount(CountT_ &out) && {
+            out = static_cast<CountT_>(GetCount());
+            return std::move(*this);
+        }
 
         /// Returns the number of selected columns.
         size_t GetSize() const { return indices.size(); }

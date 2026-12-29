@@ -5883,3 +5883,67 @@ TEST_CASE("Free-function selection filters and Bitmap range/size helpers", "[Gri
         REQUIRE(std::all_of(cbmp.begin(), cbmp.end(), [](Byte b) { return b == 42; }));
     }
 }
+
+TEST_CASE("GridSelection, RowSelection, and ColumnSelection StoreCount", "[Grid][GridSelection][StoreCount]") {
+    Grid<int> g(4, 3, 0);
+    g(0, 0) = 1;
+    g(1, 0) = 1;
+    g(0, 1) = 1;
+    g(3, 2) = 2;
+
+    SECTION("GridSelection rvalue chaining with int and size_t") {
+        int removed = -1;
+        g.FloodFind(Point{0, 0}).StoreCount(removed).Clear();
+        REQUIRE(removed == 3);
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(1, 0) == 0);
+        REQUIRE(g(0, 1) == 0);
+        REQUIRE(g(3, 2) == 2);
+
+        size_t remaining = 99;
+        auto sel = g.Filter(2).StoreCount(remaining);
+        REQUIRE(remaining == 1);
+        REQUIRE(sel.GetCount() == 1);
+    }
+
+    SECTION("GridSelection lvalue, const lvalue, and empty selection") {
+        auto sel = g.Filter(1);
+        int n = -1;
+        auto &ref = sel.StoreCount(n);
+        REQUIRE(&ref == &sel);
+        REQUIRE(n == 3);
+
+        const auto &csel = sel;
+        size_t cn = 0;
+        const auto &cref = csel.StoreCount(cn);
+        REQUIRE(&cref == &csel);
+        REQUIRE(cn == 3);
+
+        int emptyCount = 42;
+        g.Filter(99).StoreCount(emptyCount).Clear();
+        REQUIRE(emptyCount == 0);
+    }
+
+    SECTION("RowSelection and ColumnSelection StoreCount") {
+        int rowCount = -1;
+        auto rows = g.FindRows(1, MatchMode::Any).StoreCount(rowCount);
+        REQUIRE(rowCount == 2);
+        REQUIRE(rows.GetCount() == 2);
+
+        const auto &crows = rows;
+        size_t crowCount = 0;
+        crows.StoreCount(crowCount);
+        REQUIRE(crowCount == 2);
+
+        int colCount = -1;
+        g.FindColumns(2, MatchMode::Any).StoreCount(colCount).Fill(5);
+        REQUIRE(colCount == 1);
+        REQUIRE(g(3, 0) == 5);
+        REQUIRE(g(3, 2) == 5);
+
+        auto cols = g.FindColumns(99, MatchMode::Any);
+        int emptyCols = 7;
+        cols.StoreCount(emptyCols);
+        REQUIRE(emptyCols == 0);
+    }
+}
