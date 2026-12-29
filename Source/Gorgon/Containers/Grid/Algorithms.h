@@ -157,6 +157,154 @@ namespace Gorgon::Containers {
 
             return removed;
         }
+
+        /// Compacts a GridView using a flat row-major removal mask with a per-cell slide callback.
+        /// Callback returning `void` keeps currentShift; `bool false` sets currentShift = 0 (stop now,
+        /// may grow again if more removed cells follow); integral replaces currentShift (negative stops
+        /// the remainder of the row/column while still clearing removed cells).
+        template<class T_, class Traits_, class Fn_>
+        size_t CompactWithMaskCallback(GridView<T_, Traits_> view, const std::vector<uint8_t> &mask, size_t removed,
+                                       ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+            if(removed == 0) {
+                return 0;
+            }
+
+            const std::remove_const_t<T_> fill = fillValue;
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+
+            switch(shift) {
+                case ShiftDirection::Down:
+                    for(int x = 0; x < w; ++x) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int y = h - 1; y >= 0; --y) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destY = y + currentShift;
+                                        if(destY >= 0 && destY < h) {
+                                            view(x, destY) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Up:
+                    for(int x = 0; x < w; ++x) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int y = 0; y < h; ++y) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destY = y - currentShift;
+                                        if(destY >= 0 && destY < h) {
+                                            view(x, destY) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Right:
+                    for(int y = 0; y < h; ++y) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int x = w - 1; x >= 0; --x) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destX = x + currentShift;
+                                        if(destX >= 0 && destX < w) {
+                                            view(destX, y) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case ShiftDirection::Left:
+                    for(int y = 0; y < h; ++y) {
+                        int currentShift = 0;
+                        bool stopped = false;
+                        for(int x = 0; x < w; ++x) {
+                            if(mask[size_t(y) * w + x]) {
+                                view(x, y) = fill;
+                                if(!stopped) {
+                                    ++currentShift;
+                                }
+                            }
+                            else if(!stopped && currentShift > 0) {
+                                int res = InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                                if(res < 0) {
+                                    stopped = true;
+                                    currentShift = 0;
+                                }
+                                else {
+                                    currentShift = res;
+                                    if(currentShift > 0) {
+                                        const int destX = x - currentShift;
+                                        if(destX >= 0 && destX < w) {
+                                            view(destX, y) = std::move(view(x, y));
+                                        }
+                                        view(x, y) = fill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+            }
+
+            return removed;
+        }
     }
     /// @endcond
 
@@ -979,6 +1127,14 @@ namespace Gorgon::Containers {
     void ShiftRight(GridView<T_, Traits_> view, int amount = 1,
                     const std::remove_const_t<T_> &fillValue = Traits_::EmptyValue());
 
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftDown(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb);
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftRight(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb);
+
     /// Shifts all elements upward by amount rows, filling vacated bottom rows with fillValue.
     /// Negative amounts shift downward.
     template<class T_, class Traits_, std::enable_if_t<!std::is_const_v<T_>, int> = 0>
@@ -1109,6 +1265,162 @@ namespace Gorgon::Containers {
                 view(x, y) = fill;
             }
         }
+    }
+
+    /// Shifts all elements upward by amount rows invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftUp(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftDown(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int x = 0; x < w; ++x) {
+            int currentShift = amount;
+            for(int y = 0; y < h; ++y) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destY = y - currentShift;
+                    if(destY >= 0 && destY < h) {
+                        view(x, destY) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements upward by amount rows invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftUp(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftUp(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    /// Shifts all elements downward by amount rows invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int>>
+    void ShiftDown(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftUp(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int x = 0; x < w; ++x) {
+            int currentShift = amount;
+            for(int y = h - 1; y >= 0; --y) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destY = y + currentShift;
+                    if(destY >= 0 && destY < h) {
+                        view(x, destY) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements downward by amount rows invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftDown(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftDown(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    /// Shifts all elements leftward by amount columns invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftLeft(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftRight(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int y = 0; y < h; ++y) {
+            int currentShift = amount;
+            for(int x = 0; x < w; ++x) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destX = x - currentShift;
+                    if(destX >= 0 && destX < w) {
+                        view(destX, y) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements leftward by amount columns invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftLeft(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftLeft(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    /// Shifts all elements rightward by amount columns invoking a per-cell slide callback.
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int>>
+    void ShiftRight(GridView<T_, Traits_> view, int amount, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(amount < 0) {
+            ShiftLeft(view, -amount, fillValue, std::forward<Fn_>(cb));
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(amount == 0 || w == 0 || h == 0) {
+            return;
+        }
+        const std::remove_const_t<T_> fill = fillValue;
+        for(int y = 0; y < h; ++y) {
+            int currentShift = amount;
+            for(int x = w - 1; x >= 0; --x) {
+                if(currentShift <= 0) break;
+                int res = internal::InvokeSlideCallback(cb, Geometry::Point{x, y}, view(x, y), currentShift);
+                if(res < 0) break;
+                currentShift = res;
+                if(currentShift > 0) {
+                    const int destX = x + currentShift;
+                    if(destX >= 0 && destX < w) {
+                        view(destX, y) = std::move(view(x, y));
+                    }
+                    view(x, y) = fill;
+                }
+            }
+        }
+    }
+
+    /// Shifts all elements rightward by amount columns invoking a per-cell slide callback (default fillValue).
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void ShiftRight(GridView<T_, Traits_> view, int amount, Fn_ &&cb) {
+        ShiftRight(view, amount, Traits_::EmptyValue(), std::forward<Fn_>(cb));
     }
 
     /// Rotates all rows upward by amount with wrap-around (negative amounts rotate downward).
@@ -1464,6 +1776,288 @@ namespace Gorgon::Containers {
                            const std::remove_const_t<T_> &fillValue = Traits_::EmptyValue()) {
         const std::remove_const_t<T_> target = valueToRemove;
         return RemoveWithShift(view, [&](const std::remove_const_t<T_> &v) { return v == target; }, shift, fillValue);
+    }
+
+    // ---- Callback overloads for RemoveRow(s)WithShift / RemoveColumn(s)WithShift / RemoveWithShift ----
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, std::vector<int> rows,
+                             ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(shift == ShiftDirection::Down || shift == ShiftDirection::Up,
+               "Row removal requires Up or Down shift direction");
+        if(rows.empty() || view.GetTotalSize() == 0) {
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(int r : rows) {
+            ASSERT(r >= 0 && r < h, "Row index out of bounds");
+            for(int x = 0; x < w; ++x) {
+                const size_t idx = size_t(r) * w + x;
+                if(!mask[idx]) {
+                    mask[idx] = 1;
+                    ++removed;
+                }
+            }
+        }
+        internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, std::vector<int> rows,
+                             ShiftDirection shift, Fn_ &&cb) {
+        RemoveRowsWithShift(view, std::move(rows), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowWithShift(GridView<T_, Traits_> view, int row,
+                            ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(row >= 0 && row < view.GetHeight(), "Row index out of bounds");
+        RemoveRowsWithShift(view, {row}, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowWithShift(GridView<T_, Traits_> view, int row,
+                            ShiftDirection shift, Fn_ &&cb) {
+        RemoveRowWithShift(view, row, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                             ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(selection.IsEmpty()) return;
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "RowSelection must reference the same grid view");
+        RemoveRowsWithShift(view, selection.GetIndices(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveRowsWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                             ShiftDirection shift, Fn_ &&cb) {
+        RemoveRowsWithShift(view, selection, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, std::vector<int> columns,
+                                ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(shift == ShiftDirection::Left || shift == ShiftDirection::Right,
+               "Column removal requires Left or Right shift direction");
+        if(columns.empty() || view.GetTotalSize() == 0) {
+            return;
+        }
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(int c : columns) {
+            ASSERT(c >= 0 && c < w, "Column index out of bounds");
+            for(int y = 0; y < h; ++y) {
+                const size_t idx = size_t(y) * w + c;
+                if(!mask[idx]) {
+                    mask[idx] = 1;
+                    ++removed;
+                }
+            }
+        }
+        internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, std::vector<int> columns,
+                                ShiftDirection shift, Fn_ &&cb) {
+        RemoveColumnsWithShift(view, std::move(columns), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnWithShift(GridView<T_, Traits_> view, int column,
+                               ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        ASSERT(column >= 0 && column < view.GetWidth(), "Column index out of bounds");
+        RemoveColumnsWithShift(view, {column}, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> && internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnWithShift(GridView<T_, Traits_> view, int column,
+                               ShiftDirection shift, Fn_ &&cb) {
+        RemoveColumnWithShift(view, column, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                                ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(selection.IsEmpty()) return;
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "ColumnSelection must reference the same grid view");
+        RemoveColumnsWithShift(view, selection.GetIndices(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    void RemoveColumnsWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                                ShiftDirection shift, Fn_ &&cb) {
+        RemoveColumnsWithShift(view, selection, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const GridSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        if(selection.IsEmpty() || view.GetTotalSize() == 0) {
+            return 0;
+        }
+        ASSERT(selection.GetData() == view.GetData() && selection.GetStride() == view.GetStride(),
+               "Selection must reference the same grid view");
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(const auto &pt : selection.GetPoints()) {
+            if(view.IsInside(pt)) {
+                const size_t idx = size_t(pt.Y) * w + pt.X;
+                if(!mask[idx]) {
+                    mask[idx] = 1;
+                    ++removed;
+                }
+            }
+        }
+        return internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const GridSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, selection, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const RowSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class O_, class OTraits_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              std::is_same_v<std::remove_const_t<T_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const ColumnSelection<O_, OTraits_> &selection,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, selection.ToGridSelection(), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Pred_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Pred_>>::value &&
+                              (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>) &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, Pred_ &&pred,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        const int w = view.GetWidth();
+        const int h = view.GetHeight();
+        if(w == 0 || h == 0) {
+            return 0;
+        }
+        std::vector<uint8_t> mask(size_t(w) * h, 0);
+        size_t removed = 0;
+        for(int y = 0; y < h; ++y) {
+            for(int x = 0; x < w; ++x) {
+                if(internal::InvokeCellPred(pred, Geometry::Point{x, y}, view(x, y))) {
+                    mask[size_t(y) * w + x] = 1;
+                    ++removed;
+                }
+            }
+        }
+        return internal::CompactWithMaskCallback(view, mask, removed, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Pred_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Pred_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Pred_>>::value &&
+                              (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const std::remove_const_t<T_> &> ||
+                               std::is_invocable_r_v<bool, Pred_ &, const std::remove_const_t<T_> &>) &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, Pred_ &&pred,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, std::forward<Pred_>(pred), shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Val_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Val_>>::value &&
+                              !std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
+                              !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
+                              std::is_convertible_v<const Val_ &, std::remove_const_t<T_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const Val_ &valueToRemove,
+                           ShiftDirection shift, const std::remove_const_t<T_> &fillValue, Fn_ &&cb) {
+        const std::remove_const_t<T_> target = valueToRemove;
+        return RemoveWithShift(view, [&](const std::remove_const_t<T_> &v) { return v == target; }, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_, class Val_, class Fn_,
+             std::enable_if_t<!std::is_const_v<T_> &&
+                              !internal::IsGridSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsRowSelection<std::decay_t<Val_>>::value &&
+                              !internal::IsColumnSelection<std::decay_t<Val_>>::value &&
+                              !std::is_invocable_v<Val_ &, Geometry::Point, const std::remove_const_t<T_> &> &&
+                              !std::is_invocable_v<Val_ &, const std::remove_const_t<T_> &> &&
+                              std::is_convertible_v<const Val_ &, std::remove_const_t<T_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<T_>>::value, int> = 0>
+    size_t RemoveWithShift(GridView<T_, Traits_> view, const Val_ &valueToRemove,
+                           ShiftDirection shift, Fn_ &&cb) {
+        return RemoveWithShift(view, valueToRemove, shift, Traits_::EmptyValue(), std::forward<Fn_>(cb));
     }
 
     // =========================================================================
@@ -2016,6 +2610,284 @@ namespace Gorgon::Containers {
     template<class... Args_>
     size_t Grid<T_, Traits_>::RemoveWithShift(Args_ &&...args) {
         return Containers::RemoveWithShift(GetView(), std::forward<Args_>(args)...);
+    }
+
+    // ---- Member Callback Forwarders for Shift* / RemoveRow*WithShift / RemoveColumn*WithShift ----
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftUp(int amount, Fn_ &&cb) {
+        Containers::ShiftUp(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftUp(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftUp(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftDown(int amount, Fn_ &&cb) {
+        Containers::ShiftDown(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftDown(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftDown(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftLeft(int amount, Fn_ &&cb) {
+        Containers::ShiftLeft(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftLeft(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftLeft(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftRight(int amount, Fn_ &&cb) {
+        Containers::ShiftRight(*this, amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::ShiftRight(int amount, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::ShiftRight(*this, amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(*this, row, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(*this, row, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, std::move(rows), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, std::move(rows), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(*this, selection, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(*this, column, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(*this, column, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, std::move(columns), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> && internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, std::move(columns), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_, class U_,
+             std::enable_if_t<!std::is_const_v<U_> &&
+                              std::is_same_v<std::remove_const_t<U_>, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, std::remove_const_t<U_>>::value, int>>
+    void GridView<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, const std::remove_const_t<U_> &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(*this, selection, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftUp(int amount, Fn_ &&cb) {
+        Containers::ShiftUp(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftUp(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftUp(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftDown(int amount, Fn_ &&cb) {
+        Containers::ShiftDown(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftDown(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftDown(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftLeft(int amount, Fn_ &&cb) {
+        Containers::ShiftLeft(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftLeft(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftLeft(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftRight(int amount, Fn_ &&cb) {
+        Containers::ShiftRight(GetView(), amount, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::ShiftRight(int amount, const T_ &fillValue, Fn_ &&cb) {
+        Containers::ShiftRight(GetView(), amount, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(GetView(), row, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowWithShift(int row, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowWithShift(GetView(), row, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), std::move(rows), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), std::move(rows), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveRowsWithShift(GetView(), selection, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(GetView(), column, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnWithShift(int column, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnWithShift(GetView(), column, shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), std::move(columns), shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), std::move(columns), shift, fillValue, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), selection, shift, std::forward<Fn_>(cb));
+    }
+
+    template<class T_, class Traits_>
+    template<class O_, class OTraits_, class Fn_,
+             std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                              internal::IsSlideCallback<Fn_, T_>::value, int>>
+    void Grid<T_, Traits_>::RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb) {
+        Containers::RemoveColumnsWithShift(GetView(), selection, shift, fillValue, std::forward<Fn_>(cb));
     }
 
     // =========================================================================

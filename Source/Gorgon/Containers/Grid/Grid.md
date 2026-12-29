@@ -140,11 +140,15 @@ visibleMask.ForEachTrue([&](int x, int y) { DrawTile(x, y); });
 - **Shuffling:** `Shuffle([rng])` works on cells (`Grid`, `GridView`, `GridSelection`), entire rows (`map.Rows().Shuffle()`), and entire columns (`map.Columns().Shuffle()`).
 - **Geometric Transforms:** `FlipHorizontal()`, `FlipVertical()`, `Rotate90()`, `Rotate180()`, `Rotate270()`, `Transpose()`, and zero-copy `TransposedView()`.
 - **Sliding & Gravity (puzzle / match-3 / Tetris):**
-  - `ShiftUp/Down/Left/Right(amount, [fillValue])` — pushes cells and fills vacated edges.
+  - `ShiftUp/Down/Left/Right(amount, [fillValue], [callback])` — pushes cells and fills vacated edges.
   - `RotateUp/Down/Left/Right(amount)` — zero-allocation wrap-around.
-  - `RemoveRowWithShift(row, dir)` / `RemoveRowsWithShift(sel, dir)`
-  - `RemoveColumnWithShift(col, dir)` / `RemoveColumnsWithShift(sel, dir)`
-  - `RemoveWithShift(pred_or_value_or_sel, dir)` — single-pass gravity compaction.
+  - `RemoveRowWithShift(row, dir, [fillValue], [callback])` / `RemoveRowsWithShift(sel, dir, [fillValue], [callback])`
+  - `RemoveColumnWithShift(col, dir, [fillValue], [callback])` / `RemoveColumnsWithShift(sel, dir, [fillValue], [callback])`
+  - `RemoveWithShift(pred_or_value_or_sel, dir, [fillValue], [callback])` — single-pass gravity compaction.
+  - Optional slide callback accepts `(Point, T&, int)`, `(int, int, T&, int)`, `(T&, int)`, `(Point, int)`, or `(int, int, int)`:
+    - `void` return: observe/animate with no change to shift amount.
+    - `bool` return: `false` acts as `0` (stops the tile now; shift can grow again if more removed cells follow).
+    - Integral return: replaces `currentShift` for this and following tiles; a negative value stops the remainder of that row/column while still clearing removed cells.
 
 ```cpp
 // Match-3 cluster clear with downward gravity:

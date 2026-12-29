@@ -6320,3 +6320,160 @@ TEST_CASE("Grid SearchPattern with Grid, GridView, GridSelection, and custom pre
         REQUIRE(posMatches.GetPoint(1) == Point{2, 2});
     }
 }
+
+TEST_CASE("Grid slide and RemoveWithShift lambda callbacks", "[Grid][Shift][Callback]") {
+    SECTION("void observer callback records tile coordinates and shift amount") {
+        Grid<int> g = {
+            {1},
+            {9},
+            {2},
+            {9},
+            {3}
+        };
+        std::vector<std::tuple<Point, int, int>> log;
+        g.RemoveWithShift(9, ShiftDirection::Down, [&](Point p, int &val, int amount) {
+            log.emplace_back(p, val, amount);
+        });
+        REQUIRE(g(0, 4) == 3);
+        REQUIRE(g(0, 3) == 2);
+        REQUIRE(g(0, 2) == 1);
+        REQUIRE(g(0, 1) == 0);
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(log.size() == 2);
+        REQUIRE(log[0] == std::make_tuple(Point{0, 2}, 2, 1));
+        REQUIRE(log[1] == std::make_tuple(Point{0, 0}, 1, 2));
+    }
+
+    SECTION("bool callback false stops current tile while shift can grow again above") {
+        Grid<int> g = {
+            {1},
+            {9},
+            {5}, // frozen tile!
+            {9},
+            {3}
+        };
+        g.RemoveWithShift(9, ShiftDirection::Down, [](int &val, int) -> bool {
+            return val != 5;
+        });
+        // Row 4 stays 3, row 3 cleared, row 2 stays 5 (frozen), row 1 cleared,
+        // then row 0 (1) sees currentShift == 1 (grew from removed row 1) -> drops to row 1!
+        REQUIRE(g(0, 4) == 3);
+        REQUIRE(g(0, 3) == 0);
+        REQUIRE(g(0, 2) == 5);
+        REQUIRE(g(0, 1) == 1);
+        REQUIRE(g(0, 0) == 0);
+    }
+
+    SECTION("int callback replaces shift amount and negative stops rest of column") {
+        Grid<int> g = {
+            {1},
+            {2},
+            {9},
+            {9},
+            {3}
+        };
+        // Tile 2 reduces shift from 2 to 1; tile 1 inherits currentShift == 1
+        g.RemoveWithShift(9, ShiftDirection::Down, [](int x, int y, int &val, int amount) -> int {
+            (void)x; (void)y;
+            return (val == 2) ? 1 : amount;
+        });
+        REQUIRE(g(0, 4) == 3);
+        REQUIRE(g(0, 3) == 0);
+        REQUIRE(g(0, 2) == 2);
+        REQUIRE(g(0, 1) == 1);
+        REQUIRE(g(0, 0) == 0);
+
+        // Negative return stops the rest of the column while still clearing removed cells
+        Grid<int> g2 = {
+            {9},
+            {1},
+            {5}, // returns -1 -> stops everything above including 1
+            {9},
+            {3}
+        };
+        g2.RemoveWithShift(9, ShiftDirection::Down, -1, [](int &val, int amount) -> int {
+            return (val == 5) ? -1 : amount;
+        });
+        REQUIRE(g2(0, 4) == 3);
+        REQUIRE(g2(0, 3) == -1);
+        REQUIRE(g2(0, 2) == 5);
+        REQUIRE(g2(0, 1) == 1);
+        REQUIRE(g2(0, 0) == -1);
+    }
+
+    SECTION("ShiftUp, ShiftDown, ShiftLeft, ShiftRight and RemoveRow/Column with callbacks") {
+        Grid<int> g = {
+            {1, 2, 3, 4}
+        };
+        // ShiftRight with frozen tile 3
+        g.ShiftRight(1, 0, [](int &val, int amount) -> bool {
+            return val != 3;
+        });
+        REQUIRE(g(0, 0) == 1);
+        REQUIRE(g(1, 0) == 2);
+        REQUIRE(g(2, 0) == 3);
+        REQUIRE(g(3, 0) == 0);
+
+        Grid<int> g2 = {
+            {1, 2, 3, 4}
+        };
+        g2.ShiftLeft(1, [](Point p, int amount) -> bool {
+            (void)amount;
+            return p.X != 1;
+        });
+        REQUIRE(g2(0, 0) == 0);
+        REQUIRE(g2(1, 0) == 2);
+        REQUIRE(g2(2, 0) == 3);
+        REQUIRE(g2(3, 0) == 4);
+
+        Grid<int> g3 = {
+            {1},
+            {2},
+            {3},
+            {4}
+        };
+        int calls = 0;
+        g3.ShiftUp(1, [&](int, int, int) { ++calls; });
+        REQUIRE(calls == 4);
+        REQUIRE(g3(0, 0) == 2);
+        REQUIRE(g3(0, 3) == 0);
+
+        Grid<int> g4 = {
+            {1, 2},
+            {3, 4},
+            {5, 6}
+        };
+        g4.RemoveRowWithShift(2, ShiftDirection::Down, [](int &v, int) { return v != 3; });
+        REQUIRE(g4(0, 0) == 1);
+        REQUIRE(g4(0, 1) == 3);
+        REQUIRE(g4(0, 2) == 0);
+        REQUIRE(g4(1, 0) == 0);
+        REQUIRE(g4(1, 1) == 2);
+        REQUIRE(g4(1, 2) == 4);
+
+        Grid<int> g5 = {
+            {1, 2, 3}
+        };
+        g5.RemoveColumnWithShift(0, ShiftDirection::Left, [](int &v, int) { return v != 2; });
+        REQUIRE(g5(0, 0) == 0);
+        REQUIRE(g5(1, 0) == 2);
+        REQUIRE(g5(2, 0) == 3);
+    }
+
+    SECTION("GridView slice and free-function callback overloads") {
+        Grid<int> g = {
+            {1, 1},
+            {9, 9},
+            {2, 2}
+        };
+        int seen = 0;
+        RemoveWithShift(g.Slice(0, 0, 1, 3), 9, ShiftDirection::Down, [&](Point, int &, int) {
+            ++seen;
+        });
+        REQUIRE(seen == 1);
+        REQUIRE(g(0, 0) == 0);
+        REQUIRE(g(0, 1) == 1);
+        REQUIRE(g(0, 2) == 2);
+        REQUIRE(g(1, 1) == 9); // untouched outside slice
+    }
+}

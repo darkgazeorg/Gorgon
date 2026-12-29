@@ -858,14 +858,46 @@ namespace Gorgon::Containers {
         /// Shifts all elements upward by amount rows, filling vacated bottom rows with fillValue.
         void ShiftUp(int amount = 1, const T_ &fillValue = Traits_::EmptyValue());
 
+        /// Shifts all elements upward with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftUp(int amount, Fn_ &&cb);
+
+        /// Shifts all elements upward with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftUp(int amount, const T_ &fillValue, Fn_ &&cb);
+
         /// Shifts all elements downward by amount rows, filling vacated top rows with fillValue.
         void ShiftDown(int amount = 1, const T_ &fillValue = Traits_::EmptyValue());
+
+        /// Shifts all elements downward with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftDown(int amount, Fn_ &&cb);
+
+        /// Shifts all elements downward with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftDown(int amount, const T_ &fillValue, Fn_ &&cb);
 
         /// Shifts all elements leftward by amount columns, filling vacated right columns with fillValue.
         void ShiftLeft(int amount = 1, const T_ &fillValue = Traits_::EmptyValue());
 
+        /// Shifts all elements leftward with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftLeft(int amount, Fn_ &&cb);
+
+        /// Shifts all elements leftward with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftLeft(int amount, const T_ &fillValue, Fn_ &&cb);
+
         /// Shifts all elements rightward by amount columns, filling vacated left columns with fillValue.
         void ShiftRight(int amount = 1, const T_ &fillValue = Traits_::EmptyValue());
+
+        /// Shifts all elements rightward with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftRight(int amount, Fn_ &&cb);
+
+        /// Shifts all elements rightward with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void ShiftRight(int amount, const T_ &fillValue, Fn_ &&cb);
 
         /// Rotates all rows upward by amount with wrap-around.
         void RotateUp(int amount = 1);
@@ -882,22 +914,78 @@ namespace Gorgon::Containers {
         /// Removes a single row and shifts remaining rows in the given direction (Up or Down).
         void RemoveRowWithShift(int row, ShiftDirection shift = ShiftDirection::Down, const T_ &fillValue = Traits_::EmptyValue());
 
+        /// Removes a single row with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveRowWithShift(int row, ShiftDirection shift, Fn_ &&cb);
+
+        /// Removes a single row with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveRowWithShift(int row, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb);
+
         /// Removes multiple rows in a single pass and shifts remaining rows (Up or Down).
         void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift = ShiftDirection::Down, const T_ &fillValue = Traits_::EmptyValue());
+
+        /// Removes multiple rows with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, Fn_ &&cb);
+
+        /// Removes multiple rows with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveRowsWithShift(std::vector<int> rows, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb);
 
         /// Removes all rows referenced by selection and shifts remaining rows (Up or Down).
         template<class O_, class OTraits_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int> = 0>
         void RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift = ShiftDirection::Down, const T_ &fillValue = Traits_::EmptyValue());
 
+        /// Removes all rows referenced by selection with a per-cell slide callback (default fillValue).
+        template<class O_, class OTraits_, class Fn_,
+                 std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                                  internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb);
+
+        /// Removes all rows referenced by selection with explicit fillValue and a per-cell slide callback.
+        template<class O_, class OTraits_, class Fn_,
+                 std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                                  internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveRowsWithShift(const RowSelection<O_, OTraits_> &selection, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb);
+
         /// Removes a single column and shifts remaining columns in the given direction (Left or Right).
         void RemoveColumnWithShift(int column, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = Traits_::EmptyValue());
+
+        /// Removes a single column with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveColumnWithShift(int column, ShiftDirection shift, Fn_ &&cb);
+
+        /// Removes a single column with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveColumnWithShift(int column, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb);
 
         /// Removes multiple columns in a single pass and shifts remaining columns (Left or Right).
         void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = Traits_::EmptyValue());
 
+        /// Removes multiple columns with a per-cell slide callback (default fillValue).
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, Fn_ &&cb);
+
+        /// Removes multiple columns with explicit fillValue and a per-cell slide callback.
+        template<class Fn_, std::enable_if_t<internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveColumnsWithShift(std::vector<int> columns, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb);
+
         /// Removes all columns referenced by selection and shifts remaining columns (Left or Right).
         template<class O_, class OTraits_, std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>>, int> = 0>
         void RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift = ShiftDirection::Left, const T_ &fillValue = Traits_::EmptyValue());
+
+        /// Removes all columns referenced by selection with a per-cell slide callback (default fillValue).
+        template<class O_, class OTraits_, class Fn_,
+                 std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                                  internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, Fn_ &&cb);
+
+        /// Removes all columns referenced by selection with explicit fillValue and a per-cell slide callback.
+        template<class O_, class OTraits_, class Fn_,
+                 std::enable_if_t<std::is_same_v<T_, std::remove_const_t<O_>> &&
+                                  internal::IsSlideCallback<Fn_, T_>::value, int> = 0>
+        void RemoveColumnsWithShift(const ColumnSelection<O_, OTraits_> &selection, ShiftDirection shift, const T_ &fillValue, Fn_ &&cb);
 
         /**
          * Removes cells matching a selection, predicate, or value and shifts remaining cells.
