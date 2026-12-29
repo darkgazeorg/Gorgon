@@ -129,6 +129,8 @@ namespace Gorgon :: UI {
         
         virtual void moved() { }
 
+        virtual void resize(const Geometry::Size &size) override;
+
         virtual void parentboundschanged() override;
         
         int overscrollpx = 0;

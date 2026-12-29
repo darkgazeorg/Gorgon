@@ -11,7 +11,7 @@ namespace Gorgon :: Widgets {
         WordWrap(this),
         Readonly(this)
     {
-        overscroll = temp.GetSpacing() * 4;
+        SetOverscroll(UI::Pixels(temp.GetSpacing() * 4));
         stack.HandleMouse();
         stack.SetOtherMouseEvent([this](UI::ComponentTemplate::Tag, Input::Mouse::EventType type, Geometry::Point location, float amount) {
             return MouseScroll(type, location, amount);

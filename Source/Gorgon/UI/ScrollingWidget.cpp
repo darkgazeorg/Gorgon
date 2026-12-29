@@ -2,6 +2,9 @@
 #include "Helpers.h"
 #include "../Widgets/Scrollbar.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Gorgon :: UI {
 
     ScrollingWidget::ScrollingWidget(const Template &temp, std::map<ComponentTemplate::Tag, std::function<Widget *(const Template &)>> generators) :
@@ -249,7 +252,15 @@ namespace Gorgon :: UI {
             if(amount>0 && scrolloffset.Y <= 0)
                 return false;
             
-            scrollby(0, -(int)amount*scrolldistpx.Y);
+            int vpH = stack.TagBounds(UI::ComponentTemplate::ViewPortTag).Height();
+            int deltaY = -int(std::round(amount * scrolldistpx.Y));
+            if(vpH > 0) {
+                int minUnit = std::max(1, Convert(Units(1), true));
+                int safety = std::min(vpH / 3, std::max(scrolldistpx.Y / 2, minUnit));
+                int maxStep = std::max(minUnit, vpH - safety);
+                deltaY = std::clamp(deltaY, -maxStep, maxStep);
+            }
+            scrollby(0, deltaY);
             return true;
         }
         
@@ -260,7 +271,15 @@ namespace Gorgon :: UI {
             if(amount>0 && scrolloffset.X <= 0)
                 return false;
             
-            scrollby(-(int)amount*scrolldistpx.X, 0);
+            int vpW = stack.TagBounds(UI::ComponentTemplate::ViewPortTag).Width();
+            int deltaX = -int(std::round(amount * scrolldistpx.X));
+            if(vpW > 0) {
+                int minUnit = std::max(1, Convert(Units(1), false));
+                int safety = std::min(vpW / 3, std::max(scrolldistpx.X / 2, minUnit));
+                int maxStep = std::max(minUnit, vpW - safety);
+                deltaX = std::clamp(deltaX, -maxStep, maxStep);
+            }
+            scrollby(deltaX, 0);
             return true;
         }
         
@@ -345,11 +364,20 @@ namespace Gorgon :: UI {
         }
     }
 
+    void ScrollingWidget::resize(const Geometry::Size &size) {
+        ComponentStackWidget::resize(size);
+        updatebars();
+        if(scrollclipped) {
+            scrollto(target, true);
+        }
+    }
+
     void ScrollingWidget::parentboundschanged() {
         ComponentStackWidget::parentboundschanged();
         scrolldistpx = Convert(scrolldist);
         scrollspeedpx = Convert(scrollspeed, true);
         overscrollpx = Convert(overscroll, true);
+        updatebars();
     }
 
 }
