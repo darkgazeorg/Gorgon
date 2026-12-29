@@ -17,6 +17,7 @@ set(APP_SOURCES
     Source/Scenarios/OperatorsAndTransforms.cpp
     Source/Scenarios/Serialization.cpp
     Source/Scenarios/SlidingAndGravity.cpp
+    Source/Scenarios/MorphologyAndPatterns.cpp
 )
 
 if(NOT TARGET Gorgon::Gorgon)

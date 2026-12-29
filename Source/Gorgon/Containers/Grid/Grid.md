@@ -2,7 +2,7 @@
 
 Gorgon provides a comprehensive, C++17 2D grid system built for games—tile maps, dungeon crawlers, strategy boards, cellular automata, heatmaps, fog-of-war layers, and image pixel manipulation.
 
-> **Interactive Example:** Build and run **GridExplorer** (`Examples/Basics/Grid`) to experiment interactively with all 10 scenarios (basics & views, filtering, autotiling `NeighborMask`, flood fill, circles, FoV & ray casting, A* pathfinding & AP range, hex grids, heatmap/bool operators, sliding/gravity, JSON & binary `.gor` serialization, and PNG export) alongside live, copyable C++ snippets.
+> **Interactive Example:** Build and run **GridExplorer** (`Examples/Basics/Grid`) to experiment interactively with all 11 scenarios (basics & views, filtering, autotiling `NeighborMask`, flood fill, circles, FoV & ray casting, A* pathfinding & AP range, hex grids, heatmap/bool operators, sliding/gravity, morphology & pattern search, JSON & binary `.gor` serialization, and PNG export) alongside live, copyable C++ snippets.
 
 ---
 
@@ -199,6 +199,17 @@ Grid<uint8_t> allMasks = map.NeighborMasks();
 ### Extrema
 - `Min`, `Max`, `MinMax` (single-pass `std::pair<min, max>`), `MinLocation`, `MaxLocation` (optional custom comparator `comp(a, b)`).
 
+### Morphological Operations
+- `Erode`, `Dilate`, `Open`, `Close`, and `HitOrMiss` work on `Grid`, `GridView`, and `GridSelection`, returning a `GridSelection` of surviving/matching cells.
+- Kernel options (default: `Traits::DefaultConnectivity`):
+  - `Connectivity` (`Four`, `Eight`, hex variants)
+  - `float` / `double` circular radius
+  - `int` square size or `Geometry::Size` rectangular size
+  - `GridSelection` (default center: bounding-box center; unselected cells are don't-care in `HitOrMiss`)
+  - `Grid` / `GridView` (default center: `size / 2`)
+- `HitOrMiss` also accepts a pair of `GridSelection` kernels `(hitKernel, missKernel, [center], [outOfBounds])`.
+- On `Grid` / `GridView`, an optional leading cell predicate selects foreground cells (defaults to `!Traits::IsEmpty(cell)`). Trailing `bool outOfBounds = false` controls boundary treatment.
+
 ---
 
 ## 7. Operators
@@ -300,4 +311,5 @@ Legend: **`M`** = member function, **`F`** = free function, **`A`** = implicit c
 | `Circle` / `VisibleCells` / `RayCast` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `FindPath` / `ReachableCells` | M, F | M, F | — | — | — | — | — | A* | A* |
 | `Min` / `Max` / `MinMax` / `MinLocation` / `MaxLocation` | M, F | M, F | M, F | M, F | M, F | — | — | A* | A* |
+| `Erode` / `Dilate` / `Open` / `Close` / `HitOrMiss` | M, F | M, F | M, F | — | — | — | — | A* | A* |
 | `Shift*` / `Rotate*` / `Remove*WithShift` | M, F | M, F | — | — | — | — | — | A* | A* |

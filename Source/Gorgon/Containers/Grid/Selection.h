@@ -888,6 +888,47 @@ namespace Gorgon::Containers {
             return ConstIterator(data, size, stride, points.Points.data(), points.GetSize(), points.GetSize());
         }
 
+        /**
+         * Returns a GridSelection containing the morphological erosion of this selection.
+         *
+         * Overloads (default kernel is `Traits_::DefaultConnectivity`, default `outOfBounds` is `false`):
+         * - `Erode(bool outOfBounds = false)`
+         * - `Erode(Connectivity conn, bool outOfBounds = false)`
+         * - `Erode(float/double radius, bool outOfBounds = false)`
+         * - `Erode(int size, bool outOfBounds = false)` / `Erode(Geometry::Size size, bool outOfBounds = false)`
+         * - `Erode(const GridSelection &kernel, [Point center,] bool outOfBounds = false)` (default center: bbox center)
+         * - `Erode(const Grid/GridView &kernel, [Point center,] bool outOfBounds = false)` (default center: size / 2)
+         */
+        template<class... Args_>
+        GridSelection Erode(Args_ &&...args) const;
+
+        /// Returns a GridSelection containing the morphological dilation of this selection.
+        /// Accepts the same kernel and boundary parameters as `Erode`.
+        template<class... Args_>
+        GridSelection Dilate(Args_ &&...args) const;
+
+        /// Returns a GridSelection containing the morphological opening (Erode then Dilate) of this selection.
+        /// Accepts the same kernel and boundary parameters as `Erode`.
+        template<class... Args_>
+        GridSelection Open(Args_ &&...args) const;
+
+        /// Returns a GridSelection containing the morphological closing (Dilate then Erode) of this selection.
+        /// Accepts the same kernel and boundary parameters as `Erode`.
+        template<class... Args_>
+        GridSelection Close(Args_ &&...args) const;
+
+        /**
+         * Returns a GridSelection of positions matching a morphological hit-or-miss structuring element.
+         *
+         * Overloads:
+         * - `HitOrMiss(const GridSelection &kernel, [Point center,] bool outOfBounds = false)`
+         *   (selected non-empty = hit, selected empty = miss, unselected = don't care; default center: bbox center)
+         * - `HitOrMiss(const GridSelection &hitKernel, const GridSelection &missKernel, [Point center,] bool outOfBounds = false)`
+         * - `HitOrMiss(const Grid/GridView &kernel, [Point center,] bool outOfBounds = false)` (default center: size / 2)
+         */
+        template<class... Args_>
+        GridSelection HitOrMiss(Args_ &&...args) const;
+
     private:
         T_ *data = nullptr;
         Geometry::Size size = {0, 0};

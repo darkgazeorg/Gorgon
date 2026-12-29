@@ -5703,4 +5703,937 @@ namespace Gorgon::Containers {
         return Containers::NeighborMasks(GetView(), std::forward<Args_>(args)...);
     }
 
+    // =========================================================================
+    // Morphological Operations (Erode, Dilate, Open, Close, HitOrMiss)
+    // =========================================================================
+
+    /// @cond INTERNAL
+    namespace internal {
+
+        enum class MorphOpKind {
+            Erode,
+            Dilate,
+            Open,
+            Close
+        };
+
+        template<class Pred_, class RawT_>
+        struct IsMorphCellPred : std::bool_constant<
+            !std::is_same_v<std::decay_t<Pred_>, Connectivity> &&
+            !std::is_same_v<std::decay_t<Pred_>, Geometry::Size> &&
+            !std::is_same_v<std::decay_t<Pred_>, Geometry::Point> &&
+            !std::is_arithmetic_v<std::decay_t<Pred_>> &&
+            !IsGrid<std::decay_t<Pred_>>::value &&
+            !IsGridView<std::decay_t<Pred_>>::value &&
+            !IsGridSelection<std::decay_t<Pred_>>::value &&
+            (std::is_invocable_r_v<bool, Pred_ &, Geometry::Point, const RawT_ &> ||
+             std::is_invocable_r_v<bool, Pred_ &, const RawT_ &>)
+        > {};
+
+        inline std::vector<GridOffset> BuildMorphBoxOffsets(int kw, int kh) {
+            std::vector<GridOffset> offsets;
+            if(kw <= 0 || kh <= 0) {
+                return offsets;
+            }
+            const int cx = kw / 2;
+            const int cy = kh / 2;
+            offsets.reserve(size_t(kw) * kh);
+            for(int dy = -cy; dy < kh - cy; ++dy) {
+                for(int dx = -cx; dx < kw - cx; ++dx) {
+                    offsets.push_back({dx, dy});
+                }
+            }
+            return offsets;
+        }
+
+        inline std::vector<GridOffset> BuildMorphCircleOffsets(float radius) {
+            std::vector<GridOffset> offsets;
+            if(radius < 0.0f) {
+                return offsets;
+            }
+            const int r = int(std::floor(radius));
+            const float r2 = radius * radius + 1e-6f;
+            for(int dy = -r; dy <= r; ++dy) {
+                for(int dx = -r; dx <= r; ++dx) {
+                    if(float(dx * dx + dy * dy) <= r2) {
+                        offsets.push_back({dx, dy});
+                    }
+                }
+            }
+            return offsets;
+        }
+
+        template<class K_, class KTraits_>
+        Geometry::Point SelectionBoundingBoxCenter(const GridSelection<K_, KTraits_> &sel) {
+            const auto &pts = sel.GetPoints();
+            if(pts.IsEmpty()) {
+                return {0, 0};
+            }
+            int minX = pts[0].X, maxX = pts[0].X;
+            int minY = pts[0].Y, maxY = pts[0].Y;
+            for(const auto &p : pts) {
+                minX = std::min(minX, p.X);
+                maxX = std::max(maxX, p.X);
+                minY = std::min(minY, p.Y);
+                maxY = std::max(maxY, p.Y);
+            }
+            return {(minX + maxX) / 2, (minY + maxY) / 2};
+        }
+
+        template<class H_, class HTraits_, class M_, class MTraits_>
+        Geometry::Point SelectionUnionBoundingBoxCenter(const GridSelection<H_, HTraits_> &hit,
+                                                        const GridSelection<M_, MTraits_> &miss) {
+            const auto &hPts = hit.GetPoints();
+            const auto &mPts = miss.GetPoints();
+            if(hPts.IsEmpty()) {
+                return SelectionBoundingBoxCenter(miss);
+            }
+            if(mPts.IsEmpty()) {
+                return SelectionBoundingBoxCenter(hit);
+            }
+            int minX = hPts[0].X, maxX = hPts[0].X;
+            int minY = hPts[0].Y, maxY = hPts[0].Y;
+            auto expand = [&](const auto &pts) {
+                for(const auto &p : pts) {
+                    minX = std::min(minX, p.X);
+                    maxX = std::max(maxX, p.X);
+                    minY = std::min(minY, p.Y);
+                    maxY = std::max(maxY, p.Y);
+                }
+            };
+            expand(hPts);
+            expand(mPts);
+            return {(minX + maxX) / 2, (minY + maxY) / 2};
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<GridOffset> BuildSelectionMorphOffsets(const GridSelection<K_, KTraits_> &kernel,
+                                                           Geometry::Point center) {
+            std::vector<GridOffset> offsets;
+            offsets.reserve(kernel.GetCount());
+            for(const auto &p : kernel.GetPoints()) {
+                offsets.push_back({p.X - center.X, p.Y - center.Y});
+            }
+            return offsets;
+        }
+
+        template<class K_, class KTraits_>
+        void BuildSelectionHitMissOffsets(const GridSelection<K_, KTraits_> &kernel,
+                                          Geometry::Point center,
+                                          std::vector<GridOffset> &hits,
+                                          std::vector<GridOffset> &misses) {
+            using RawK = std::remove_const_t<K_>;
+            const auto *kData = kernel.GetData();
+            const auto kStride = kernel.GetStride();
+            for(const auto &p : kernel.GetPoints()) {
+                ASSERT(kernel.IsInside(p), "Kernel selection point out of bounds");
+                const RawK &cell = static_cast<const RawK &>(kData[p.X * kStride.Width + p.Y * kStride.Height]);
+                GridOffset off{p.X - center.X, p.Y - center.Y};
+                if(!KTraits_::IsEmpty(cell)) {
+                    hits.push_back(off);
+                }
+                else {
+                    misses.push_back(off);
+                }
+            }
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<GridOffset> BuildViewMorphOffsets(GridView<K_, KTraits_> kernel,
+                                                      Geometry::Point center) {
+            std::vector<GridOffset> offsets;
+            const int kw = kernel.GetWidth();
+            const int kh = kernel.GetHeight();
+            for(int y = 0; y < kh; ++y) {
+                for(int x = 0; x < kw; ++x) {
+                    if(!KTraits_::IsEmpty(kernel(x, y))) {
+                        offsets.push_back({x - center.X, y - center.Y});
+                    }
+                }
+            }
+            return offsets;
+        }
+
+        template<class K_, class KTraits_>
+        void BuildViewHitMissOffsets(GridView<K_, KTraits_> kernel,
+                                     Geometry::Point center,
+                                     std::vector<GridOffset> &hits,
+                                     std::vector<GridOffset> &misses) {
+            const int kw = kernel.GetWidth();
+            const int kh = kernel.GetHeight();
+            for(int y = 0; y < kh; ++y) {
+                for(int x = 0; x < kw; ++x) {
+                    GridOffset off{x - center.X, y - center.Y};
+                    if(!KTraits_::IsEmpty(kernel(x, y))) {
+                        hits.push_back(off);
+                    }
+                    else {
+                        misses.push_back(off);
+                    }
+                }
+            }
+        }
+
+        inline std::vector<uint8_t> ErodeMaskOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                                     const std::vector<GridOffset> &offsets,
+                                                     bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0 || offsets.empty()) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    bool allMatch = true;
+                    for(const auto &d : offsets) {
+                        const int nx = x + d.X;
+                        const int ny = y + d.Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(!val) {
+                            allMatch = false;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = allMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> DilateMaskOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                                      const std::vector<GridOffset> &offsets,
+                                                      bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0 || offsets.empty()) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    bool anyMatch = false;
+                    // Subtract offset for exact duality with erosion under asymmetric kernels
+                    for(const auto &d : offsets) {
+                        const int nx = x - d.X;
+                        const int ny = y - d.Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(val) {
+                            anyMatch = true;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = anyMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> ErodeMaskConnectivity(const std::vector<uint8_t> &mask, int w, int h,
+                                                          Geometry::Point origin, Connectivity conn,
+                                                          bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    if(!mask[size_t(y) * w + x]) {
+                        continue;
+                    }
+                    int count = 0;
+                    const GridOffset *offsets = GetNeighborOffsets(conn, {x, y}, origin, count);
+                    bool allMatch = true;
+                    for(int i = 0; i < count; ++i) {
+                        const int nx = x + offsets[i].X;
+                        const int ny = y + offsets[i].Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(!val) {
+                            allMatch = false;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = allMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> DilateMaskConnectivity(const std::vector<uint8_t> &mask, int w, int h,
+                                                           Geometry::Point origin, Connectivity conn,
+                                                           bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    if(mask[size_t(y) * w + x]) {
+                        out[size_t(y) * w + x] = 1;
+                        continue;
+                    }
+                    int count = 0;
+                    const GridOffset *offsets = GetNeighborOffsets(conn, {x, y}, origin, count);
+                    bool anyMatch = false;
+                    for(int i = 0; i < count; ++i) {
+                        const int nx = x + offsets[i].X;
+                        const int ny = y + offsets[i].Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(val) {
+                            anyMatch = true;
+                            break;
+                        }
+                    }
+                    out[size_t(y) * w + x] = anyMatch ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        inline std::vector<uint8_t> HitOrMissMaskOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                                         const std::vector<GridOffset> &hits,
+                                                         const std::vector<GridOffset> &misses,
+                                                         bool outOfBounds) {
+            std::vector<uint8_t> out(size_t(w) * h, 0);
+            if(w <= 0 || h <= 0 || (hits.empty() && misses.empty())) {
+                return out;
+            }
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    bool match = true;
+                    for(const auto &d : hits) {
+                        const int nx = x + d.X;
+                        const int ny = y + d.Y;
+                        const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                             ? (mask[size_t(ny) * w + nx] != 0)
+                                             : outOfBounds;
+                        if(!val) {
+                            match = false;
+                            break;
+                        }
+                    }
+                    if(match) {
+                        for(const auto &d : misses) {
+                            const int nx = x + d.X;
+                            const int ny = y + d.Y;
+                            const bool val = (nx >= 0 && nx < w && ny >= 0 && ny < h)
+                                                 ? (mask[size_t(ny) * w + nx] != 0)
+                                                 : outOfBounds;
+                            if(val) {
+                                match = false;
+                                break;
+                            }
+                        }
+                    }
+                    out[size_t(y) * w + x] = match ? 1 : 0;
+                }
+            }
+            return out;
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> ApplyMorphOffsets(const std::vector<uint8_t> &mask, int w, int h,
+                                               const std::vector<GridOffset> &offsets, bool outOfBounds) {
+            if constexpr (Op_ == MorphOpKind::Erode) {
+                return ErodeMaskOffsets(mask, w, h, offsets, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Dilate) {
+                return DilateMaskOffsets(mask, w, h, offsets, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Open) {
+                auto tmp = ErodeMaskOffsets(mask, w, h, offsets, outOfBounds);
+                return DilateMaskOffsets(tmp, w, h, offsets, outOfBounds);
+            }
+            else {
+                auto tmp = DilateMaskOffsets(mask, w, h, offsets, outOfBounds);
+                return ErodeMaskOffsets(tmp, w, h, offsets, outOfBounds);
+            }
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> ApplyMorphConnectivity(const std::vector<uint8_t> &mask, int w, int h,
+                                                    Geometry::Point origin, Connectivity conn, bool outOfBounds) {
+            if constexpr (Op_ == MorphOpKind::Erode) {
+                return ErodeMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Dilate) {
+                return DilateMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+            }
+            else if constexpr (Op_ == MorphOpKind::Open) {
+                auto tmp = ErodeMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+                return DilateMaskConnectivity(tmp, w, h, origin, conn, outOfBounds);
+            }
+            else {
+                auto tmp = DilateMaskConnectivity(mask, w, h, origin, conn, outOfBounds);
+                return ErodeMaskConnectivity(tmp, w, h, origin, conn, outOfBounds);
+            }
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn) {
+            return ApplyMorphConnectivity<Op_>(mask, w, h, origin, defaultConn, false);
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn,
+                                               bool outOfBounds) {
+            return ApplyMorphConnectivity<Op_>(mask, w, h, origin, defaultConn, outOfBounds);
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity,
+                                               Connectivity conn, bool outOfBounds = false) {
+            return ApplyMorphConnectivity<Op_>(mask, w, h, origin, conn, outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class Real_,
+                 std::enable_if_t<std::is_floating_point_v<Real_>, int> = 0>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               Real_ radius, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildMorphCircleOffsets(float(radius)), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class Int_,
+                 std::enable_if_t<std::is_integral_v<Int_> && !std::is_same_v<Int_, bool>, int> = 0>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               Int_ size, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildMorphBoxOffsets(int(size), int(size)), outOfBounds);
+        }
+
+        template<MorphOpKind Op_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               Geometry::Size size, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildMorphBoxOffsets(size.Width, size.Height), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               const GridSelection<K_, KTraits_> &kernel,
+                                               Geometry::Point center, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildSelectionMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               const GridSelection<K_, KTraits_> &kernel,
+                                               bool outOfBounds = false) {
+            const Geometry::Point center = SelectionBoundingBoxCenter(kernel);
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildSelectionMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               GridView<K_, KTraits_> kernel,
+                                               Geometry::Point center, bool outOfBounds = false) {
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildViewMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point, Connectivity,
+                                               GridView<K_, KTraits_> kernel,
+                                               bool outOfBounds = false) {
+            const Geometry::Point center{kernel.GetWidth() / 2, kernel.GetHeight() / 2};
+            return ApplyMorphOffsets<Op_>(mask, w, h, BuildViewMorphOffsets(kernel, center), outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn,
+                                               const Grid<K_, KTraits_> &kernel,
+                                               Geometry::Point center, bool outOfBounds = false) {
+            return DispatchMorphMask<Op_>(mask, w, h, origin, defaultConn, kernel.GetView(), center, outOfBounds);
+        }
+
+        template<MorphOpKind Op_, class K_, class KTraits_>
+        std::vector<uint8_t> DispatchMorphMask(const std::vector<uint8_t> &mask, int w, int h,
+                                               Geometry::Point origin, Connectivity defaultConn,
+                                               const Grid<K_, KTraits_> &kernel,
+                                               bool outOfBounds = false) {
+            return DispatchMorphMask<Op_>(mask, w, h, origin, defaultConn, kernel.GetView(), outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<K_, KTraits_> &kernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            std::vector<GridOffset> hits, misses;
+            BuildSelectionHitMissOffsets(kernel, center, hits, misses);
+            return HitOrMissMaskOffsets(mask, w, h, hits, misses, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<K_, KTraits_> &kernel,
+                                                   bool outOfBounds = false) {
+            const Geometry::Point center = SelectionBoundingBoxCenter(kernel);
+            return DispatchHitOrMissMask(mask, w, h, kernel, center, outOfBounds);
+        }
+
+        template<class H_, class HTraits_, class M_, class MTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<H_, HTraits_> &hitKernel,
+                                                   const GridSelection<M_, MTraits_> &missKernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            auto hits = BuildSelectionMorphOffsets(hitKernel, center);
+            auto misses = BuildSelectionMorphOffsets(missKernel, center);
+            return HitOrMissMaskOffsets(mask, w, h, hits, misses, outOfBounds);
+        }
+
+        template<class H_, class HTraits_, class M_, class MTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const GridSelection<H_, HTraits_> &hitKernel,
+                                                   const GridSelection<M_, MTraits_> &missKernel,
+                                                   bool outOfBounds = false) {
+            const Geometry::Point center = SelectionUnionBoundingBoxCenter(hitKernel, missKernel);
+            return DispatchHitOrMissMask(mask, w, h, hitKernel, missKernel, center, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   GridView<K_, KTraits_> kernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            std::vector<GridOffset> hits, misses;
+            BuildViewHitMissOffsets(kernel, center, hits, misses);
+            return HitOrMissMaskOffsets(mask, w, h, hits, misses, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   GridView<K_, KTraits_> kernel,
+                                                   bool outOfBounds = false) {
+            const Geometry::Point center{kernel.GetWidth() / 2, kernel.GetHeight() / 2};
+            return DispatchHitOrMissMask(mask, w, h, kernel, center, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const Grid<K_, KTraits_> &kernel,
+                                                   Geometry::Point center, bool outOfBounds = false) {
+            return DispatchHitOrMissMask(mask, w, h, kernel.GetView(), center, outOfBounds);
+        }
+
+        template<class K_, class KTraits_>
+        std::vector<uint8_t> DispatchHitOrMissMask(const std::vector<uint8_t> &mask, int w, int h,
+                                                   const Grid<K_, KTraits_> &kernel,
+                                                   bool outOfBounds = false) {
+            return DispatchHitOrMissMask(mask, w, h, kernel.GetView(), outOfBounds);
+        }
+
+        template<class T_, class Traits_>
+        std::vector<uint8_t> SelectionToBinaryMask(const GridSelection<T_, Traits_> &sel) {
+            const int w = sel.GetGridSize().Width;
+            const int h = sel.GetGridSize().Height;
+            std::vector<uint8_t> mask(size_t(w) * h, 0);
+            for(const auto &pt : sel.GetPoints()) {
+                if(pt.X >= 0 && pt.X < w && pt.Y >= 0 && pt.Y < h) {
+                    mask[size_t(pt.Y) * w + pt.X] = 1;
+                }
+            }
+            return mask;
+        }
+
+        template<class T_, class Traits_>
+        std::vector<uint8_t> ViewToBinaryMask(GridView<T_, Traits_> view) {
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            std::vector<uint8_t> mask(size_t(w) * h, 0);
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    mask[size_t(y) * w + x] = Traits_::IsEmpty(view(x, y)) ? 0 : 1;
+                }
+            }
+            return mask;
+        }
+
+        template<class T_, class Traits_, class Pred_>
+        std::vector<uint8_t> ViewToBinaryMaskPred(GridView<T_, Traits_> view, Pred_ &&pred) {
+            const int w = view.GetWidth();
+            const int h = view.GetHeight();
+            std::vector<uint8_t> mask(size_t(w) * h, 0);
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    mask[size_t(y) * w + x] = InvokeCellPred(pred, Geometry::Point{x, y}, view(x, y)) ? 1 : 0;
+                }
+            }
+            return mask;
+        }
+
+        template<class T_, class Traits_>
+        GridSelection<T_, Traits_> BinaryMaskToSelection(const std::vector<uint8_t> &mask,
+                                                         T_ *data, Geometry::Size size, Geometry::Size stride) {
+            std::vector<Geometry::Point> pts;
+            const int w = size.Width;
+            const int h = size.Height;
+            for(int y = 0; y < h; ++y) {
+                for(int x = 0; x < w; ++x) {
+                    if(mask[size_t(y) * w + x]) {
+                        pts.push_back({x, y});
+                    }
+                }
+            }
+            return GridSelection<T_, Traits_>(data, size, stride, std::move(pts));
+        }
+
+        template<MorphOpKind Op_, class T_, class Traits_, class First_, class... Rest_>
+        GridSelection<T_, Traits_> RunViewMorph(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+            using RawT = std::remove_const_t<T_>;
+            if constexpr (IsMorphCellPred<First_, RawT>::value) {
+                auto mask = ViewToBinaryMaskPred(view, std::forward<First_>(first));
+                auto out = DispatchMorphMask<Op_>(mask, view.GetWidth(), view.GetHeight(),
+                                                  view.GetOrigin(), Traits_::DefaultConnectivity,
+                                                  std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+            else {
+                auto mask = ViewToBinaryMask(view);
+                auto out = DispatchMorphMask<Op_>(mask, view.GetWidth(), view.GetHeight(),
+                                                  view.GetOrigin(), Traits_::DefaultConnectivity,
+                                                  std::forward<First_>(first), std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+        }
+
+        template<class T_, class Traits_, class First_, class... Rest_>
+        GridSelection<T_, Traits_> RunViewHitOrMiss(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+            using RawT = std::remove_const_t<T_>;
+            if constexpr (IsMorphCellPred<First_, RawT>::value) {
+                auto mask = ViewToBinaryMaskPred(view, std::forward<First_>(first));
+                auto out = DispatchHitOrMissMask(mask, view.GetWidth(), view.GetHeight(),
+                                                 std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+            else {
+                auto mask = ViewToBinaryMask(view);
+                auto out = DispatchHitOrMissMask(mask, view.GetWidth(), view.GetHeight(),
+                                                 std::forward<First_>(first), std::forward<Rest_>(rest)...);
+                return BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+            }
+        }
+
+    }
+    /// @endcond
+
+    // ---- Free functions: GridSelection ----
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Erode(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Erode>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Dilate(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Dilate>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Open(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Open>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Close(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Close>(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height,
+            Geometry::Point{0, 0}, Traits_::DefaultConnectivity, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> HitOrMiss(const GridSelection<T_, Traits_> &sel, Args_ &&...args) {
+        auto mask = internal::SelectionToBinaryMask(sel);
+        auto out = internal::DispatchHitOrMissMask(
+            mask, sel.GetGridSize().Width, sel.GetGridSize().Height, std::forward<Args_>(args)...);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, const_cast<T_ *>(sel.GetData()), sel.GetGridSize(), sel.GetStride());
+    }
+
+    // ---- Free functions: GridView ----
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Erode(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Erode>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Erode(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Erode>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Dilate(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Dilate>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Dilate(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Dilate>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Open(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Open>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Open(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Open>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_>
+    GridSelection<T_, Traits_> Close(GridView<T_, Traits_> view) {
+        auto mask = internal::ViewToBinaryMask(view);
+        auto out = internal::DispatchMorphMask<internal::MorphOpKind::Close>(
+            mask, view.GetWidth(), view.GetHeight(), view.GetOrigin(), Traits_::DefaultConnectivity);
+        return internal::BinaryMaskToSelection<T_, Traits_>(out, view.GetData(), view.GetSize(), view.GetStride());
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> Close(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewMorph<internal::MorphOpKind::Close>(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    template<class T_, class Traits_, class First_, class... Rest_>
+    GridSelection<T_, Traits_> HitOrMiss(GridView<T_, Traits_> view, First_ &&first, Rest_ &&...rest) {
+        return internal::RunViewHitOrMiss(view, std::forward<First_>(first), std::forward<Rest_>(rest)...);
+    }
+
+    // ---- Free functions: Grid ----
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Erode(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Erode(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Erode(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Erode(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Dilate(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Dilate(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Dilate(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Dilate(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Open(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Open(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Open(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Open(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> Close(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Close(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> Close(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return Close(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<T_, Traits_> HitOrMiss(Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return HitOrMiss(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_, class... Args_>
+    GridSelection<const T_, Traits_> HitOrMiss(const Grid<T_, Traits_> &grid, Args_ &&...args) {
+        return HitOrMiss(grid.GetView(), std::forward<Args_>(args)...);
+    }
+
+    // ---- Member forwarders: GridSelection, GridView, Grid ----
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Erode(Args_ &&...args) const {
+        return Containers::Erode(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Dilate(Args_ &&...args) const {
+        return Containers::Dilate(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Open(Args_ &&...args) const {
+        return Containers::Open(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::Close(Args_ &&...args) const {
+        return Containers::Close(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridSelection<T_, Traits_>::HitOrMiss(Args_ &&...args) const {
+        return Containers::HitOrMiss(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Erode(Args_ &&...args) {
+        return Containers::Erode(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Erode(Args_ &&...args) const {
+        return Containers::Erode(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Dilate(Args_ &&...args) {
+        return Containers::Dilate(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Dilate(Args_ &&...args) const {
+        return Containers::Dilate(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Open(Args_ &&...args) {
+        return Containers::Open(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Open(Args_ &&...args) const {
+        return Containers::Open(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::Close(Args_ &&...args) {
+        return Containers::Close(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::Close(Args_ &&...args) const {
+        return Containers::Close(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> GridView<T_, Traits_>::HitOrMiss(Args_ &&...args) {
+        return Containers::HitOrMiss(*this, std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> GridView<T_, Traits_>::HitOrMiss(Args_ &&...args) const {
+        return Containers::HitOrMiss(GridView<const T_, Traits_>(data, size, stride, origin), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Erode(Args_ &&...args) {
+        return Containers::Erode(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Erode(Args_ &&...args) const {
+        return Containers::Erode(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Dilate(Args_ &&...args) {
+        return Containers::Dilate(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Dilate(Args_ &&...args) const {
+        return Containers::Dilate(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Open(Args_ &&...args) {
+        return Containers::Open(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Open(Args_ &&...args) const {
+        return Containers::Open(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::Close(Args_ &&...args) {
+        return Containers::Close(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::Close(Args_ &&...args) const {
+        return Containers::Close(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<T_, Traits_> Grid<T_, Traits_>::HitOrMiss(Args_ &&...args) {
+        return Containers::HitOrMiss(GetView(), std::forward<Args_>(args)...);
+    }
+
+    template<class T_, class Traits_>
+    template<class... Args_>
+    GridSelection<const T_, Traits_> Grid<T_, Traits_>::HitOrMiss(Args_ &&...args) const {
+        return Containers::HitOrMiss(GetView(), std::forward<Args_>(args)...);
+    }
+
 }

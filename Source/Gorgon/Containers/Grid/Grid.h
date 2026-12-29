@@ -457,6 +457,50 @@ namespace Gorgon::Containers {
         template<class... Args_>
         Grid<uint8_t> NeighborMasks(Args_ &&...args) const;
 
+        /**
+         * Returns a GridSelection containing the morphological erosion of truthy/matching cells in this grid.
+         * Optionally accepts a leading cell predicate `(Point, const T&)` or `(const T&)` (defaults to `!Traits_::IsEmpty(cell)`).
+         * Supports Connectivity, circular radius (float/double), box size (int / Geometry::Size), GridSelection kernel, or Grid/GridView kernel.
+         */
+        template<class... Args_>
+        GridSelection<T_, Traits_> Erode(Args_ &&...args);
+
+        /// Const overload returning a const GridSelection of eroded cells.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> Erode(Args_ &&...args) const;
+
+        /// Returns a GridSelection containing the morphological dilation of truthy/matching cells in this grid.
+        template<class... Args_>
+        GridSelection<T_, Traits_> Dilate(Args_ &&...args);
+
+        /// Const overload returning a const GridSelection of dilated cells.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> Dilate(Args_ &&...args) const;
+
+        /// Returns a GridSelection containing the morphological opening (Erode then Dilate) of truthy/matching cells.
+        template<class... Args_>
+        GridSelection<T_, Traits_> Open(Args_ &&...args);
+
+        /// Const overload returning a const GridSelection of opened cells.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> Open(Args_ &&...args) const;
+
+        /// Returns a GridSelection containing the morphological closing (Dilate then Erode) of truthy/matching cells.
+        template<class... Args_>
+        GridSelection<T_, Traits_> Close(Args_ &&...args);
+
+        /// Const overload returning a const GridSelection of closed cells.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> Close(Args_ &&...args) const;
+
+        /// Returns a GridSelection of positions matching a morphological hit-or-miss structuring element.
+        template<class... Args_>
+        GridSelection<T_, Traits_> HitOrMiss(Args_ &&...args);
+
+        /// Const overload returning a const GridSelection of hit-or-miss matches.
+        template<class... Args_>
+        GridSelection<const T_, Traits_> HitOrMiss(Args_ &&...args) const;
+
         /// Returns a GridSelection containing all in-bounds cells within radius of center under metric.
         GridSelection<T_, Traits_> Circle(Geometry::Point center, float radius,
                                           DistanceMetric metric = DistanceMetric::Euclidean,

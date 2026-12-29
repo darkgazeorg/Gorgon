@@ -300,6 +300,20 @@ namespace Gorgon::Containers {
         // Type Classification Traits
         // =====================================================================
 
+        /// Trait identifying Grid specializations for SFINAE overload disambiguation.
+        template<class>
+        struct IsGrid : std::false_type {};
+
+        template<class U_, class Tr_>
+        struct IsGrid<Grid<U_, Tr_>> : std::true_type {};
+
+        /// Trait identifying GridView specializations for SFINAE overload disambiguation.
+        template<class>
+        struct IsGridView : std::false_type {};
+
+        template<class U_, class Tr_>
+        struct IsGridView<GridView<U_, Tr_>> : std::true_type {};
+
         /// Trait identifying GridSelection specializations for SFINAE overload disambiguation.
         template<class>
         struct IsGridSelection : std::false_type {};

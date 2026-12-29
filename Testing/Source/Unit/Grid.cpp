@@ -6057,3 +6057,186 @@ TEST_CASE("Grid selections Reject, RejectFewer, and RejectOver", "[Grid][GridSel
         REQUIRE(Reject(cols, 5).IsEmpty());
     }
 }
+
+TEST_CASE("Grid morphological operations (Erode, Dilate, Open, Close, HitOrMiss)", "[Grid][Morphology]") {
+    SECTION("Connectivity default, Four, Eight, and outOfBounds") {
+        Grid<bool> g(5, 5, false);
+        // 3x3 solid square centered at (2, 2)
+        for(int y = 1; y <= 3; ++y)
+            for(int x = 1; x <= 3; ++x)
+                g(x, y) = true;
+
+        auto e4 = g.Erode(Connectivity::Four);
+        REQUIRE(e4.GetCount() == 1);
+        REQUIRE(e4.Contains(Point{2, 2}));
+
+        auto e8 = g.Erode(Connectivity::Eight);
+        REQUIRE(e8.GetCount() == 1);
+        REQUIRE(e8.Contains(Point{2, 2}));
+
+        // Default connectivity (Four for GridTraits<bool>)
+        auto eDef = g.Erode();
+        REQUIRE(eDef.GetCount() == 1);
+
+        auto d4 = g.Dilate(Connectivity::Four);
+        // 3x3 square + 4 cardinal edges of length 3 = 9 + 12 = 21
+        REQUIRE(d4.GetCount() == 21);
+
+        auto d8 = g.Dilate(Connectivity::Eight);
+        REQUIRE(d8.GetCount() == 25);
+
+        // Selection erosion & dilation
+        auto sel = g.Filter(true);
+        REQUIRE(sel.Erode(Connectivity::Four).GetCount() == 1);
+        REQUIRE(sel.Dilate(Connectivity::Four).GetCount() == 21);
+        REQUIRE(Erode(sel, Connectivity::Four).GetCount() == 1);
+        REQUIRE(Dilate(sel, Connectivity::Four).GetCount() == 21);
+
+        // Out-of-bounds foreground test on corner cell
+        Grid<bool> corner(3, 3, true);
+        REQUIRE(corner.Erode(Connectivity::Four, false).GetCount() == 1);
+        REQUIRE(corner.Erode(Connectivity::Four, true).GetCount() == 9);
+        REQUIRE(corner.Filter(true).Erode(Connectivity::Four, true).GetCount() == 9);
+    }
+
+    SECTION("Circular radius and rectangular box kernels") {
+        Grid<bool> g(7, 7, false);
+        g(3, 3) = true;
+
+        // Radius 1.0 -> 5-cell plus
+        auto dPlus = g.Dilate(1.0f);
+        REQUIRE(dPlus.GetCount() == 5);
+        // Double literal 1.5 -> 3x3 (dx^2 + dy^2 <= 2.25)
+        auto dCircle = g.Dilate(1.5);
+        REQUIRE(dCircle.GetCount() == 9);
+        // Box size 3 -> 3x3
+        auto dBox3 = g.Dilate(3);
+        REQUIRE(dBox3.GetCount() == 9);
+        // Non-square Geometry::Size {3, 1} -> horizontal bar of length 3
+        auto dBar = g.Dilate(Size{3, 1});
+        REQUIRE(dBar.GetCount() == 3);
+        REQUIRE(dBar.Contains(Point{2, 3}));
+        REQUIRE(dBar.Contains(Point{3, 3}));
+        REQUIRE(dBar.Contains(Point{4, 3}));
+    }
+
+    SECTION("Open and Close cleanup and asymmetric kernel duality") {
+        Grid<bool> noisy(8, 8, false);
+        // 3x3 solid block
+        for(int y = 3; y <= 5; ++y)
+            for(int x = 3; x <= 5; ++x)
+                noisy(x, y) = true;
+        // Single isolated interior noise pixel
+        noisy(1, 1) = true;
+        // Single hole inside the block
+        noisy(4, 4) = false;
+
+        auto opened = noisy.Open(Connectivity::Four);
+        REQUIRE(!opened.Contains(Point{1, 1})); // isolated speck removed
+
+        auto closed = noisy.Close(Connectivity::Four);
+        REQUIRE(closed.Contains(Point{4, 4})); // hole filled
+        REQUIRE(closed.Contains(Point{1, 1})); // interior speck preserved
+
+        // Border speck is eroded away when outOfBounds is false, preserved when true
+        Grid<bool> cornerSpeck(5, 5, false);
+        cornerSpeck(0, 0) = true;
+        REQUIRE(!cornerSpeck.Close(Connectivity::Four, false).Contains(Point{0, 0}));
+        REQUIRE(cornerSpeck.Close(Connectivity::Four, true).Contains(Point{0, 0}));
+
+        // Asymmetric kernel: 1x2 horizontal [center=(0,0), right=(1,0)]
+        Grid<bool> asym(2, 1, true);
+        Grid<bool> img(5, 3, false);
+        img(2, 1) = true;
+        img(3, 1) = true;
+        auto openedAsym = img.Open(asym, Point{0, 0});
+        // Erode keeps (2,1); Dilate with p-d hits (2,1) and (3,1) -> exact restoration
+        REQUIRE(openedAsym.GetCount() == 2);
+        REQUIRE(openedAsym.Contains(Point{2, 1}));
+        REQUIRE(openedAsym.Contains(Point{3, 1}));
+    }
+
+    SECTION("Custom Grid, GridView, and GridSelection kernels with default centers") {
+        Grid<bool> img(7, 7, false);
+        img(3, 3) = true;
+
+        // Grid kernel defaults to size / 2
+        Grid<bool> k(3, 3, false);
+        k(1, 0) = true;
+        k(1, 1) = true;
+        k(1, 2) = true;
+        auto dv = img.Dilate(k);
+        REQUIRE(dv.GetCount() == 3);
+        REQUIRE(dv.Contains(Point{3, 2}));
+        REQUIRE(dv.Contains(Point{3, 3}));
+        REQUIRE(dv.Contains(Point{3, 4}));
+
+        // GridView kernel
+        auto dvView = img.Dilate(k.GetView());
+        REQUIRE(dvView.GetCount() == 3);
+
+        // GridSelection kernel defaults to bounding-box center
+        Grid<bool> big(10, 10, false);
+        big(7, 7) = true;
+        big(8, 7) = true;
+        big(9, 7) = true;
+        auto kSel = big.Filter(true); // bbox [7..9, 7..7], center (8, 7)
+        auto dSel = img.Dilate(kSel);
+        REQUIRE(dSel.GetCount() == 3);
+        REQUIRE(dSel.Contains(Point{2, 3}));
+        REQUIRE(dSel.Contains(Point{3, 3}));
+        REQUIRE(dSel.Contains(Point{4, 3}));
+    }
+
+    SECTION("Predicate overload on non-bool Grid and slice GridView") {
+        Grid<int> g(5, 5, 0);
+        g(2, 2) = 5;
+        g(2, 1) = 5;
+        g(2, 3) = 5;
+        g(1, 2) = 5;
+        g(3, 2) = 5;
+        g(0, 0) = 1; // ignored by predicate
+
+        auto e = g.Erode([](int v) { return v == 5; }, Connectivity::Four);
+        REQUIRE(e.GetCount() == 1);
+        REQUIRE(e.Contains(Point{2, 2}));
+
+        auto slice = g.Slice(1, 1, 3, 3);
+        auto se = slice.Erode([](int v) { return v == 5; }, Connectivity::Four);
+        REQUIRE(se.GetCount() == 1);
+        REQUIRE(se.Contains(Point{1, 1}));
+    }
+
+    SECTION("HitOrMiss with single GridSelection, two GridSelections, and Grid kernel") {
+        Grid<bool> img(5, 5, false);
+        // Isolated pixel at (1, 1) and L-corner at (3, 3)
+        img(1, 1) = true;
+        img(3, 3) = true;
+        img(4, 3) = true;
+        img(3, 4) = true;
+
+        // Detect isolated pixel using 3x3 Grid<bool> kernel (center=true, all 8 neighbors=false)
+        Grid<bool> isoKernel(3, 3, false);
+        isoKernel(1, 1) = true;
+        auto isoHits = img.HitOrMiss(isoKernel);
+        REQUIRE(isoHits.GetCount() == 1);
+        REQUIRE(isoHits.Contains(Point{1, 1}));
+
+        // Single GridSelection with don't-care corners (only 4-neighbors checked)
+        auto plusSel = isoKernel.Circle(Point{1, 1}, 1.0f, DistanceMetric::Manhattan);
+        auto iso4Hits = img.HitOrMiss(plusSel);
+        REQUIRE(iso4Hits.GetCount() == 1);
+        REQUIRE(iso4Hits.Contains(Point{1, 1}));
+
+        // Two-selection HitOrMiss: hit={(0,0)}, miss={(-1,0), (1,0), (0,-1), (0,1)} with explicit center
+        Grid<bool> kBase(3, 3, false);
+        auto hitSel = kBase.Filter([](Point p, bool) { return p == Point{1, 1}; });
+        auto missSel = kBase.Filter([](Point p, bool) {
+            return p == Point{1, 0} || p == Point{1, 2} || p == Point{0, 1} || p == Point{2, 1};
+        });
+        auto twoSelHits = img.HitOrMiss(hitSel, missSel);
+        REQUIRE(twoSelHits.GetCount() == 1);
+        REQUIRE(twoSelHits.Contains(Point{1, 1}));
+        REQUIRE(HitOrMiss(img.Filter(true), hitSel, missSel, Point{1, 1}).GetCount() == 1);
+    }
+}
