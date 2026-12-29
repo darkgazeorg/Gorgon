@@ -387,6 +387,7 @@ namespace GridExplorer {
                     "Green = top-left match anchor"
                 );
                 lbl.SetWidth(100_perc);
+                lbl.SetAutosize(false, true);
                 h.panel.AddUnder(lbl);
             };
             op.getCode = [](const AppState &) {
