@@ -4,22 +4,23 @@ Gorgon is a cross-platform framework for games and visual applications. It provi
 
 ## Modules
 
-* **Core & Application Lifecycle** (Main engine loop, Scene system & scene management, Event & ConsumableEvent dispatcher, high-resolution Time, Configuration, Logging)
+* **Core & Application Lifecycle** (Main engine loop, Scene system & scene management, Layer system for drawing/input, Event & ConsumableEvent dispatcher, high-resolution Time, Configuration, Logging)
+* **Extensive examples**: Teaching oriented examples in `Examples/Basic` folder. Ready to use templates, UI examples as well as some simple game examples exist in `Examples` folder. All projects in this folder are ready to be copied and compiled separately, you may use `Examples/UI/Application/2-ProjectBootstrapper` to copy and rename examples automatically. Although less documented, manual tests can also be used as examples, they are located in `Testing/Source/Manual` folder.
+* **UI & Widgets** (Retained-mode UI framework, layout organizers [Flow, List], template-driven styling with composer, STL-like typed widgets [e.g. `List<T>`, `Inputbox<T>`], core controls [Button, Checkbox, Textbox, MarkdownLabel, Panel, Tab panel, ColorPicker, Scrollbars], ready-to-use standard dialog boxes, custom DialogWindow, and built-in tooltip system)
+* **2D Grid System** (Templated `Grid<T>`, non-owning `GridView` slices/rows/columns/transposed views, `GridSelection`/`RowSelection`/`ColumnSelection`. Set operations & cross-grid rebinding, `GridTraits`, 4/8-way square & 6-way hexagonal connectivity, autotiling `NeighborMask`, flood fill, distance circles, 360°/cone FoV `VisibleCells`, Minimal/Dense `RayCast`, weighted A* `FindPath`, Dijkstra `ReachableCells`, sliding/gravity shifts, element-wise & bool operators, `Image`/`Bitmap` interop, Serialization support)
 * **Window Management** (Cross-platform native windowing for Windows & Linux/X11, multi-monitor enumeration, clipboard management, native drag-and-drop)
 * **Graphics & Rendering** (Vulkan and OpenGL rendering abstractions, 2D layers & transformations, FrameBuffer & shaders, textures, bitmap blending)
-* **2D Grid System** (Templated `Grid<T>`, non-owning `GridView` slices/rows/columns/transposed views, `GridSelection`/`RowSelection`/`ColumnSelection`. Set operations & cross-grid rebinding, `GridTraits`, 4/8-way square & 6-way hexagonal connectivity, autotiling `NeighborMask`, flood fill, distance circles, 360°/cone FoV `VisibleCells`, Minimal/Dense `RayCast`, weighted A* `FindPath`, Dijkstra `ReachableCells`, sliding/gravity shifts, element-wise & bool operators, `Image`/`Bitmap` interop, Serialization support)
 * **CGI & Vector Graphics** (Computer generated images, lines, circles, Bézier curves, polylines, polygons & path fills, color models & representations)
-* **Image Processing & Formats** (Software image transformations, scaling/interpolation, image encoding/decoding for PNG, JPEG, LZMA)
-* **UI & Widgets** (Retained-mode UI framework, layout organizers [Flow, List], template-driven styling with composer, STL-like typed widgets [e.g. `List<T>`, `Inputbox<T>`], core controls [Button, Checkbox, Textbox, MarkdownLabel, Panel, ColorPicker, Scrollbars], ready-to-use standard dialog boxes, custom DialogWindow, and built-in tooltip system)
+* **Image Processing & Formats** (Software image transformations, scaling/interpolation, convolution, image encoding/decoding for PNG, JPEG, LZMA)
 * **Input & Shortcuts** (Keyboard & mouse event handling, modifier tracking, KeyRepeater, customizable Shortcut manager with multi-key chords and color bindings)
 * **RGB Hardware Lighting Support** (Backend-agnostic RGB integration for keyboards, LED strips, and single LEDs with capability queries and OpenRGB backend; custom effects [fade, pulse, blink, explosion, swipe, reactive], progressbars, shortcut action-key highlighting)
-* **Animation System** (Governors, Controllers, Timers, tweening, and timeline progress tracking)
-* **Audio & Sound** (Multi-channel sound playback, 3D spatial audio environment, streaming audio controllers, built-in Synthesizer with Gorgon Music Macro [GMM] language & tool, PulseAudio and WASAPI backends, format loaders for WAV, OGG Vorbis, FLAC)
+* **Animation System** (Governors, Controllers, Timers, Bitmap and non-bitmap animations and timeline progress tracking)
+* **Audio & Sound** (Multi-channel sound playback, 3D spatial audio environment, Governor integration streaming audio controllers, built-in Synthesizer with Gorgon Music Macro [GMM] language & tool, PulseAudio and WASAPI backends, format loaders for WAV, OGG Vorbis, FLAC)
 * **Scripting Engine (GScript)** (Embedded language compiler & virtual machine, AST & intermediate bytecode generation, runtime scopes, reflection & C++ binding)
-* **Containers & Math** (Geometry primitives [Points, Sizes, Rectangles, Bounds], Collection, Hashmap, basic_Image, math utilities)
+* **Containers & Math** (Geometry primitives [Points, Sizes, Rectangles, Bounds], Transformation matrix, Collection, Hashmap, basic_Image, math utilities)
 * **Filesystem & I/O** (Cross-platform file & directory abstraction, memory streams, URI parsing, JSON serialization with automatic resource loading)
-* **Network** (HTTP client with CURL backend)
-* **Resource Management** (Packaged binary resource files, embedded fonts & FreeType text rendering, image assets, sound blobs, GID typing)
+* **Network** (Async HTTP client, get/post support, automatic cookie handling, direct resource loading)
+* **Resource Management** (Packaged binary resource files, embedded fonts & FreeType text rendering, animation, Grid, image assets, sound, blob and data tables)
 
 ## Requirements
 
@@ -68,7 +69,7 @@ Install the `flac` package in addition to the development package on Linux. Gorg
 
 ---
 
-## Windows Development Setup (Lightweight)
+## Windows Development Setup
 
 While Gorgon fully supports the complete Visual Studio 2022 IDE, **Visual Studio Code (VS Code) is highly recommended** for the most streamlined, cross-platform development experience. 
 
