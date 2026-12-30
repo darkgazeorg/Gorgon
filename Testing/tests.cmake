@@ -31,6 +31,8 @@ set(UnitTests
 	Event
 	Filesystem
 	FLAC
+	Gaming
+	GamingECS
 	GarbageCollection
 	Geometry
 	Grid

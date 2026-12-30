@@ -4,6 +4,7 @@
 namespace Gorgon::Gaming{
 
 
+    /// 2D camera that maps the world to the screen.
     class Camera{
         public:
         /// The Point in the world space where your camera focus
@@ -19,12 +20,16 @@ namespace Gorgon::Gaming{
         /// rotation around target position (angles)
         float Rotation=0.0f;
         
+        /// Converts a point on the screen to the world.
         Geometry::Pointf GetScreenToWorld(const Geometry::Pointf &p);
         
+        /// Converts a point in the world to the screen.
         Geometry::Pointf GetWorldToScreen(const Geometry::Pointf &p);
 
+        /// Returns the matrix that transforms the world to the screen.
         Gorgon::Geometry::Transform3D GetMatrix();
 
+        /// Resets the camera to its default values.
         void ResetCamera(){
             *this=Camera();
         }

@@ -3,8 +3,10 @@
 #include"../Graphics/Layer.h"
 #include"Camera.h"
 #include"../Graphics/Shaders.h"
+#include<utility>
 namespace Gorgon::Gaming{
 
+    /// Graphics layer that is drawn through a camera.
     class Layer : public Gorgon::Graphics::Layer {
         public:
         /// Initializing constructor
@@ -28,8 +30,11 @@ namespace Gorgon::Gaming{
             Swap(other);
         }
         
+        /// Swaps the contents of two layers.
         void Swap(Layer &other) {
             Graphics::Layer::Swap(other);
+            std::swap(camera, other.camera);
+            std::swap(TileSize, other.TileSize);
         }
         using TextureTarget::Draw;
 
@@ -55,12 +60,21 @@ namespace Gorgon::Gaming{
 
             Gorgon::Graphics::Layer::Draw(image, p1, p2, p3, p4, tex1, tex2, tex3, tex4, color);
         }
-
+        // Draw a specific region on a texture with position and size
+        virtual void Draw(
+            const Gorgon::Graphics::TextureSource &image ,
+            const Geometry::Rectanglef& rect,
+            const Geometry::Pointf& position,
+            const Geometry::Sizef& size,
+            Gorgon::Graphics::RGBAf color = Gorgon::Graphics::RGBAf(1.f)) override{
+            Gorgon::Graphics::TextureTarget::Draw(image,rect,position,size,color);
+        }
         /// Prefer using Draw functions of image or animations
         virtual void Draw(const Gorgon::Graphics::TextureSource &image, Gorgon::Graphics::Tiling tiling, const Geometry::Rectanglef &location, Gorgon::Graphics::RGBAf color = Gorgon::Graphics::RGBAf(1.f)) override{
             Graphics::Layer::Draw(image,tiling,location,color);    
         }
 
+        /// Removes everything drawn on the layer.
         virtual void Clear() override {
             Graphics::Layer::Clear();
         }
@@ -91,6 +105,7 @@ namespace Gorgon::Gaming{
         /// Changes the tint color of the layer, every image pixel will be multiplied by this color
         virtual Graphics::RGBAf GetColor() const { return color; }
 
+        /// Returns the size of the drawing target.
         virtual Geometry::Size GetTargetSize() const override {
             return Graphics::Layer::GetTargetSize();
         }
@@ -111,10 +126,13 @@ namespace Gorgon::Gaming{
         }
         using Gorgon::Layer::GetSize;
 
+        /// Returns the camera of the layer, it can be modified.
         Camera& GetCamera(){return camera;}
                 
         protected:
+            /// Camera that is applied while rendering.
             Camera camera{};
+            /// Reserved for tiling, not used yet.
             Geometry::Pointf TileSize{};//TODO!
     };
 };

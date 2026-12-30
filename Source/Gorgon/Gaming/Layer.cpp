@@ -19,6 +19,7 @@ namespace Gorgon{
             
             dotransformandclip();
             
+            //apply the camera, the original transform is restored before rendering the children
             Gorgon::Geometry::Transform3D layerTransform=Transform;
             Transform*=camera.GetMatrix();
             
@@ -26,6 +27,7 @@ namespace Gorgon{
             
             Geometry::Rectangle prevclip;
             
+            //clip drawing to the visible area of the layer
             if(clippingenabled) {
                 isclipset = GL::IsClipEnabled();
                 GL::SetClipEnabled(true);
@@ -40,6 +42,7 @@ namespace Gorgon{
 
             ActivateQuadVertices();
             
+            //operations are executed in between surfaces according to their index
             int ind = 0;
             auto nextop = operations.begin();
             int nextopind = -1;
@@ -69,6 +72,7 @@ namespace Gorgon{
                     ind++;
                 }
                 
+                //switch the target when mask drawing starts or ends
                 if(surface.GetDrawMode() == ToMask && current != ToMask) {
                     GL::SetMaskBlending();
                     mask.Use();
@@ -81,6 +85,7 @@ namespace Gorgon{
                 
                 current = surface.GetDrawMode();
                 
+                //surfaces without a texture are filled with color
                 if(!surface.IsSet()) {
                     if(surface.GetDrawMode() == UseMask) {
                         MaskedFillShader::Use()
@@ -100,10 +105,12 @@ namespace Gorgon{
                 else {
                     auto tex=surface.GetTextureCoords();
                     
+                    //frame buffers are stored upside down
                     if(surface.GetDrawMode()==FrameBuffer) {
                         tex.FlipY();
                     }
                     
+                    //alpha only textures are colored with the tint
                     if(surface.GetMode() == ColorMode::Alpha) {
                         if(surface.GetDrawMode() == UseMask) {
                             MaskedAlphaShader::Use()
@@ -152,11 +159,13 @@ namespace Gorgon{
                 ind++;
             }
             
+            //finish the mask if it is the last thing drawn
             if(current == ToMask) {
                 GL::SetDefaultBlending();
                 mask.RenderToScreen();
             }
             
+            //children are not affected by the camera
             Transform=layerTransform;
 
             
@@ -164,6 +173,7 @@ namespace Gorgon{
                 l.Render();
             }
             
+            //restore the previous clipping state
             if(clippingenabled) {
                 if(!isclipset)
                 GL::SetClipEnabled(false);
