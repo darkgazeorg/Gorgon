@@ -1,4 +1,3 @@
-#include <unistd.h>
 #define CATCH_CONFIG_MAIN
 
 #include <catch2/catch_test_macros.hpp>
@@ -278,6 +277,7 @@ TEST_CASE("Input", "[Layer]") {
     
     MouseHandler m;
     Clip = l1.GetBounds();
+    Transform = Geometry::Transform3D();
     REQUIRE_FALSE(l1.propagate_mouseevent(Input::Mouse::EventType::Click, {10, 10}, Input::Mouse::Button::Left, 1, m));
     
     Input::Layer l2;
