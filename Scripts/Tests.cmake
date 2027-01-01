@@ -42,10 +42,11 @@ endfunction()
 # --- UNIT TESTS ---
 if(UNIT_TESTS)
     include(FetchContent)
-        FetchContent_Declare(
+    FetchContent_Declare(
         Catch2
         GIT_REPOSITORY https://github.com/catchorg/Catch2.git
         GIT_TAG        v3.5.2
+        GIT_SHALLOW    TRUE
     )
     FetchContent_MakeAvailable(Catch2)
 
@@ -61,12 +62,14 @@ endif()
 
 # --- MANUAL TESTS ---
 if(MANUAL_TESTS)
+    add_custom_target(build_manual_tests)
     add_custom_target(manualtest)
+    add_dependencies(manualtest build_manual_tests)
 
     foreach(test ${ManualTests})
         gorgon_add_test_executable(${test} "Manual" TRUE)
         
-        add_dependencies(manualtest "ManualTest-${test}")
+        add_dependencies(build_manual_tests "ManualTest-${test}")
         
         add_custom_command(TARGET manualtest POST_BUILD
             COMMAND "ManualTest-${test}"

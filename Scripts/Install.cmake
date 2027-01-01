@@ -24,35 +24,37 @@ if(DOCUMENTATION AND DOXYGEN_FOUND)
     # Install the generated HTML documentation
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Docs/html/" 
             DESTINATION "share/doc/Gorgon/html")
-endif()
 
-set(DOC_INDEX_PATH "${CMAKE_INSTALL_PREFIX}/share/doc/Gorgon/html/index.html")
+    set(DOC_INDEX_PATH "${CMAKE_INSTALL_PREFIX}/share/doc/Gorgon/html/index.html")
 
-if(WIN32)
-    # Windows: Create a Desktop shortcut (.url) pointing to the installed docs
-    install(CODE "
-        set(SHORTCUT_PATH \"\$ENV{USERPROFILE}/Desktop/Gorgon Documentation.url\")
-        file(WRITE \"\${SHORTCUT_PATH}\" 
-            \"[InternetShortcut]\\nURL=file:///${DOC_INDEX_PATH}\\nIconIndex=0\\n\")
-        message(STATUS \"Created Windows Desktop shortcut: \${SHORTCUT_PATH}\")
-    ")
-else()
-    # Linux: Create an XDG-compliant Desktop Entry file for application menus
-    set(DESKTOP_FILE "${CMAKE_CURRENT_BINARY_DIR}/gorgon-docs.desktop")
-    
-    file(WRITE "${DESKTOP_FILE}" 
-        "[Desktop Entry]\n"
-        "Version=1.0\n"
-        "Type=Application\n"
-        "Name=Gorgon Documentation\n"
-        "Comment=Reference for the Gorgon Framework\n"
-        "Exec=xdg-open ${DOC_INDEX_PATH}\n"
-        "Icon=help-browser\n"
-        "Categories=Development;Documentation;\n"
-        "Terminal=false\n"
-    )
+    if(WIN32)
+        # Windows: Create a Desktop shortcut (.url) pointing to the installed docs
+        install(CODE "
+            if(DEFINED ENV{USERPROFILE} AND EXISTS \"\$ENV{USERPROFILE}/Desktop\")
+                set(SHORTCUT_PATH \"\$ENV{USERPROFILE}/Desktop/Gorgon Documentation.url\")
+                file(WRITE \"\${SHORTCUT_PATH}\" 
+                    \"[InternetShortcut]\\nURL=file:///${DOC_INDEX_PATH}\\nIconIndex=0\\n\")
+                message(STATUS \"Created Windows Desktop shortcut: \${SHORTCUT_PATH}\")
+            endif()
+        ")
+    else()
+        # Linux: Create an XDG-compliant Desktop Entry file for application menus
+        set(DESKTOP_FILE "${CMAKE_CURRENT_BINARY_DIR}/gorgon-docs.desktop")
+        
+        file(WRITE "${DESKTOP_FILE}" 
+            "[Desktop Entry]\n"
+            "Version=1.0\n"
+            "Type=Application\n"
+            "Name=Gorgon Documentation\n"
+            "Comment=Reference for the Gorgon Framework\n"
+            "Exec=xdg-open ${DOC_INDEX_PATH}\n"
+            "Icon=help-browser\n"
+            "Categories=Development;Documentation;\n"
+            "Terminal=false\n"
+        )
 
-    install(FILES "${DESKTOP_FILE}" DESTINATION "share/applications")
+        install(FILES "${DESKTOP_FILE}" DESTINATION "share/applications")
+    endif()
 endif()
 
 # ==============================================================================
