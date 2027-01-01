@@ -19,6 +19,7 @@ concurrency:
 
 env:
   BUILD_TYPE: Release
+  TEST_SERVER_CHECK_URL: https://darkgaze.org/test.txt
 
 jobs:
   # LINUX BUILD & TEST
@@ -66,7 +67,14 @@ jobs:
         run: cmake --build build/ci --target build_manual_tests --parallel
 
       - name: Run Unit Tests
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci --output-on-failure --timeout 120
+        run: |
+          if curl -fsS --connect-timeout 5 --max-time 10 "${{ env.TEST_SERVER_CHECK_URL }}" >/dev/null; then
+            xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci --output-on-failure --timeout 120
+          else
+            echo "::warning::Test server (${{ env.TEST_SERVER_CHECK_URL }}) unreachable from this runner; skipping live HTTP and JSON [Download] tests."
+            xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci --output-on-failure --timeout 120 -E "^(HTTP|JSON)$"
+            (cd Testing/Runtime && ../../build/ci/Testing/Unit/UnitTest-JSON "~[Download]")
+          fi
 
       - name: Verify Install
         run: |
@@ -87,14 +95,16 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Cache Tools (.tools)
-        uses: actions/cache@v4
+      - name: Restore Tools Cache (.tools)
+        id: cache-tools
+        uses: actions/cache/restore@v4
         with:
           path: .tools
           key: ${{ runner.os }}-tools-${{ hashFiles('vcpkg.json', 'setup.ps1') }}
 
-      - name: Cache vcpkg Binary Archives
-        uses: actions/cache@v4
+      - name: Restore vcpkg Binary Archives
+        id: cache-vcpkg
+        uses: actions/cache/restore@v4
         with:
           path: .vcpkg-archives
           key: ${{ runner.os }}-vcpkg-rel-${{ hashFiles('vcpkg.json') }}
@@ -158,7 +168,25 @@ jobs:
           # GitHub's windows-latest VMs have no GPU or Vulkan ICD driver; exclude the 3
           # window-creating suites (which trigger a modal Win32 MessageBox on missing Vulkan ICD)
           # — those suites still compile here and execute in full on Linux Vulkan & OpenGL.
-          ctest --test-dir build/ci --output-on-failure --timeout 120 -E "^(Layer|Scene|Shortcuts)$"
+          $netOk = $false
+          try {
+            $resp = Invoke-WebRequest -Uri "${{ env.TEST_SERVER_CHECK_URL }}" -TimeoutSec 8 -UseBasicParsing -ErrorAction Stop
+            if ($resp.StatusCode -eq 200) { $netOk = $true }
+          } catch {}
+
+          if ($netOk) {
+            ctest --test-dir build/ci --output-on-failure --timeout 120 -E "^(Layer|Scene|Shortcuts)$"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "::warning::Test server (${{ env.TEST_SERVER_CHECK_URL }}) unreachable from this runner; skipping live HTTP and JSON [Download] tests."
+            ctest --test-dir build/ci --output-on-failure --timeout 120 -E "^(Layer|Scene|Shortcuts|HTTP|JSON)$"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Push-Location Testing/Runtime
+            & ../../build/ci/Testing/Unit/UnitTest-JSON.exe "~[Download]"
+            $jsonExit = $LASTEXITCODE
+            Pop-Location
+            if ($jsonExit -ne 0) { exit $jsonExit }
+          }
         shell: pwsh
 
       - name: Verify Install
@@ -167,3 +195,17 @@ jobs:
           if (!(Test-Path "dist/include/Gorgon/Main.h")) { throw "Missing installed headers in dist/include/Gorgon/Main.h" }
           if (!(Test-Path "dist/lib/Gorgon.lib")) { throw "Missing installed library in dist/lib/Gorgon.lib" }
         shell: pwsh
+
+      - name: Save Tools Cache (.tools)
+        if: always() && steps.cache-tools.outputs.cache-primary-key != '' && steps.cache-tools.outputs.cache-matched-key != steps.cache-tools.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: .tools
+          key: ${{ steps.cache-tools.outputs.cache-primary-key }}
+
+      - name: Save vcpkg Binary Archives
+        if: always() && steps.cache-vcpkg.outputs.cache-primary-key != '' && steps.cache-vcpkg.outputs.cache-matched-key != steps.cache-vcpkg.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: .vcpkg-archives
+          key: ${{ steps.cache-vcpkg.outputs.cache-primary-key }}
