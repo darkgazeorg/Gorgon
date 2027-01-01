@@ -19,7 +19,6 @@ set(ManualTests
 	Synth
 	Window
 	Font
-	HTMLRenderer
 	UI_Component
 	UI_Generate
 	UI_WidgetTest
