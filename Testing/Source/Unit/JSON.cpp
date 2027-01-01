@@ -2942,7 +2942,7 @@ TEST_CASE("JSON Parser: Numeric Boundary and Overflow States", "[json][numbers]"
     Json.BestEffort = prevBestEffort;
 }
 
-TEST_CASE("JSON Async: Lifetime and Destruction Safety", "[json][async]") {
+TEST_CASE("JSON Async: Lifetime and Destruction Safety", "[json][async][Download]") {
     auto jsonVal = Json.Parse(R"({"id": 42, "image": {"url": "https://darkgaze.org/testing/Logo.png"}})");
 
     SECTION("Value-returning ToStructAsync is memory safe if initiating scope ends") {
