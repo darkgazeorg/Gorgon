@@ -1,7 +1,7 @@
 #include <iostream>
 #include <fstream>
 #include <Gorgon/Scripting/Compilers.h>
-#include <Gorgon/Console.h>
+#include <Gorgon/Utils/Console.h>
 #include <Gorgon/Scripting.h>
 
 using namespace Gorgon;
@@ -13,18 +13,19 @@ int main() {
 
 	Programming parser;
 	Initialize();
+	auto console = Gorgon::Utils::StdConsole();
 	
 
 	//std::ofstream file("test.cpp");
 
 	std::string str;
 	
-	int ind=0;
+	std::size_t ind=0;
 	
 	while(true) {
 		try {
-			Gorgon::Console::SetColor(Gorgon::Console::White);
-			Gorgon::Console::SetBold(false);
+			console.SetColor(console.White);
+			console.SetBold(false);
 			std::getline(std::cin, str);
 			std::cout<<std::endl;
 			
@@ -40,19 +41,19 @@ int main() {
 
 			//testlexer(str, &file);
 
-			Gorgon::Console::SetColor(Gorgon::Console::Black);
-			Gorgon::Console::SetBold();
+			console.SetColor(console.Black);
+			console.SetBold();
 			std::cout << std::endl << std::endl << "---------------------------------" << std::endl;
 		}
 // 		catch(const ParseError &e) {
-// 			Gorgon::Console::SetColor(Gorgon::Console::Red);
+// 			console.SetColor(console.Red);
 // 
 // 			std::cout << e.What << std::endl;
 // 
 // 			//file << "REQUIRE_THROWS( parser.parse(\""<<str<<"\") );"<< std::endl;
 // 		}
 		catch(const char *e) {
-			Gorgon::Console::SetColor(Gorgon::Console::Red);
+			console.SetColor(console.Red);
 
 			std::cout << e << std::endl;
 

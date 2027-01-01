@@ -1,7 +1,7 @@
 <?php
 /**
  * Gorgon HTTP Test Endpoint
- * Upload to: https://darkgaze.org/testing/gorgontest.php
+ * Upload to: https://testing.darkgaze.org/gorgontest.php
  *
  * Supports the following query actions via GET parameter "action":
  *

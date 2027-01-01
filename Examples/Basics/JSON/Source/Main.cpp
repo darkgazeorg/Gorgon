@@ -731,7 +731,7 @@ int Main(const std::vector<std::string> &) {
 
         // URL form: sync load will throw DownloadRequired if not cached
         try {
-            auto urlSpec = Json.Parse(R"({"url": "https://darkgaze.org/testing/Logo.png"})");
+            auto urlSpec = Json.Parse(R"({"url": "https://testing.darkgaze.org/Logo.png"})");
             auto urlBmp = urlSpec.Get<Bitmap>();
             std::cout << "Loaded Logo.png from cache: "
                       << urlBmp.GetWidth() << "x" << urlBmp.GetHeight() << std::endl;
@@ -853,7 +853,7 @@ int Main(const std::vector<std::string> &) {
     // Start an async download of Logo.png.xz - the callback will fire on
     // the main thread during the window's event loop.  The .xz compressed
     // file is downloaded, decompressed, and loaded as a Bitmap automatically.
-    auto downloadJson = Json.Parse(R"({"logo": {"url": "https://darkgaze.org/testing/Logo.png.xz"}})");
+    auto downloadJson = Json.Parse(R"({"logo": {"url": "https://testing.darkgaze.org/Logo.png.xz"}})");
     // The following object should out live the async callback since it is only
     // used after the download completes. Since it contains a Bitmap, it too
     // should live as long as it is displayed on the layer.

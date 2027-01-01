@@ -386,6 +386,7 @@ TEST_CASE("Underlying scene cycle detection (#53)", "[Scene]") {
 	class LoopScene : public SimpleScene {
 	public:
 		using SimpleScene::SimpleScene;
+		using SceneBase::HasUnderlyingScene;
 		bool RequiresKeyInput() const override { return false; }
 		void AddUnderlying(SceneID id) { RegisterUnderlyingScene(id); }
 	protected:
@@ -396,6 +397,7 @@ TEST_CASE("Underlying scene cycle detection (#53)", "[Scene]") {
 	auto &a = manager.NewScene<LoopScene>(SCENE_1);
 	auto &b = manager.NewScene<LoopScene>(SCENE_2);
 
+#if !defined(NDEBUG) && defined(TEST)
 	// Self-registration triggers ASSERT (AssertationException under TEST)
 	REQUIRE_THROWS_AS(a.AddUnderlying(SCENE_1), Utils::AssertationException);
 
@@ -403,6 +405,15 @@ TEST_CASE("Underlying scene cycle detection (#53)", "[Scene]") {
 	a.AddUnderlying(SCENE_2);
 	b.AddUnderlying(SCENE_1);
 	REQUIRE_THROWS_AS(manager.SwitchScene(SCENE_1), Utils::AssertationException);
+#else
+	// In Release (NDEBUG), ASSERT is disabled and cycle guards safely ignore/break cycles
+	a.AddUnderlying(SCENE_1);
+	REQUIRE_FALSE(a.HasUnderlyingScene(SCENE_1));
+
+	a.AddUnderlying(SCENE_2);
+	b.AddUnderlying(SCENE_1);
+	REQUIRE_NOTHROW(manager.SwitchScene(SCENE_1));
+#endif
 }
 
 TEST_CASE("Shortcuts dispatch, scene switching, and UI priority", "[Scene]") {

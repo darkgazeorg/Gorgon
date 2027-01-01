@@ -59,18 +59,18 @@ namespace Graphics = Gorgon::Graphics;
 namespace Widgets  = Gorgon::Widgets;
 
     // Test endpoints hosted for Gorgon's HTTP examples & unit tests
-    const std::string TestTextURL = "https://darkgaze.org/test.txt";
-    const std::string TestPhpURL  = "https://darkgaze.org/testing/gorgontest.php"; //test script capable of echoing headers, cookies, and POST data
-    const std::string TestLogoURL = "https://darkgaze.org/testing/Logo.png";
+    const std::string TestTextURL = "https://testing.darkgaze.org/test.txt";
+    const std::string TestPhpURL  = "https://testing.darkgaze.org/gorgontest.php"; //test script capable of echoing headers, cookies, and POST data
+    const std::string TestLogoURL = "https://testing.darkgaze.org/Logo.png";
 
 #ifdef GORGON_VORBIS_SUPPORT
-    const std::string TestAudioURL    = "https://darkgaze.org/testing/sample.ogg";
+    const std::string TestAudioURL    = "https://testing.darkgaze.org/sample.ogg";
     const std::string TestAudioFormat = "OGG Vorbis";
 #elif defined(GORGON_FLAC_SUPPORT)
-    const std::string TestAudioURL    = "https://darkgaze.org/testing/sample.flac";
+    const std::string TestAudioURL    = "https://testing.darkgaze.org/sample.flac";
     const std::string TestAudioFormat = "FLAC";
 #else
-    const std::string TestAudioURL    = "https://darkgaze.org/testing/sample.wav";
+    const std::string TestAudioURL    = "https://testing.darkgaze.org/sample.wav";
     const std::string TestAudioFormat = "WAV";
 #endif
 
@@ -625,7 +625,7 @@ int Main(const std::vector<std::string> &) {
                        err.what());
         });
 
-        http.Get("https://darkgaze.org/testing/non_existent_page_404.txt");
+        http.Get("https://testing.darkgaze.org/non_existent_page_404.txt");
         showOutput("7a. 404 Error", "Requesting missing URL to trigger PageNotFound...");
     });
     btnErr404.Move(Units(0.0, 9.25));

@@ -1,6 +1,7 @@
 #include <Gorgon/Scripting.h>
 #include <Gorgon/Scripting/VirtualMachine.h>
 #include <Gorgon/Scripting/Embedding.h>
+#include <Gorgon/Event.h>
 #include <thread>
 #include <iostream>
 #include <Gorgon/Scripting/VirtualMachine.h>

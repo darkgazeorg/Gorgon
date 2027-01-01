@@ -10,14 +10,23 @@ on:
       - main
       - dev
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
+
 env:
   BUILD_TYPE: Release
+  TEST_SERVER_CHECK_URL: https://testing.darkgaze.org/test.txt
 
 jobs:
-  # LINUX BUILD
+  # LINUX BUILD & TEST
   linux-build:
     name: Linux (GCC, ${{ matrix.graphics }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -32,129 +41,171 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential cmake ninja-build pkg-config \
+            build-essential cmake ninja-build pkg-config xvfb \
             libx11-dev libxinerama-dev libxrandr-dev libxext-dev \
             libpng-dev libjpeg-dev zlib1g-dev liblzma-dev \
-            doxygen libfreetype-dev libpulse-dev libfontconfig1-dev \
+            libfreetype-dev libpulse-dev libfontconfig1-dev \
             libflac-dev libogg-dev libvorbis-dev libcurl4-openssl-dev \
-            libvulkan-dev libvulkan-memory-allocator-dev glslc \
-            libgl1-mesa-dev libglew-dev
+            libvulkan-dev libvulkan-memory-allocator-dev glslc mesa-vulkan-drivers \
+            libgl1-mesa-dev libgl1-mesa-dri libglew-dev
 
       - name: Configure
-        run: cmake -S . -B build/Default -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DGraphicsLibrary=${{ matrix.graphics }} -G Ninja
-
-      - name: Build
-        run: cmake --build build/Default --parallel
-
-      - name: Install SDK and Prepare Distribution
         run: |
-          mkdir -p dist/include
-          cmake --install build/Default --prefix dist
-          if [ -d "Source/Gorgon" ]; then
-            cp -r Source/Gorgon/* dist/include/
+          cmake -S . -B build/ci -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DGraphicsLibrary=${{ matrix.graphics }} \
+            -DDOCUMENTATION=OFF \
+            -DTESTS=ON \
+            -DUNIT_TESTS=ON \
+            -DMANUAL_TESTS=ON \
+            -DBUILD_EXAMPLES=ON
+
+      - name: Build Library, Tools, Unit Tests, and Examples
+        run: cmake --build build/ci --parallel
+
+      - name: Compile Manual Tests
+        run: cmake --build build/ci --target build_manual_tests --parallel
+
+      - name: Run Unit Tests
+        run: |
+          if curl -fsS --connect-timeout 5 --max-time 10 "${{ env.TEST_SERVER_CHECK_URL }}" >/dev/null; then
+            xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci --output-on-failure --timeout 120
+          else
+            echo "::warning::Test server (${{ env.TEST_SERVER_CHECK_URL }}) unreachable from this runner; skipping live HTTP and JSON [Download] tests."
+            xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci --output-on-failure --timeout 120 -E "^(HTTP|JSON)$"
+            (cd Testing/Runtime && ../../build/ci/Testing/Unit/UnitTest-JSON "~[Download]")
           fi
-          if [ -d "Docs/html" ]; then
-            mkdir -p dist/Docs
-            cp -r Docs/html/* dist/Docs/
-          fi
 
-      - name: Package SDK
-        run: tar -czf Gorgon-Linux-${{ matrix.graphics }}-SDK.tar.gz -C dist .
+      - name: Verify Install
+        run: |
+          cmake --install build/ci --prefix dist
+          test -f dist/include/Gorgon/Main.h
+          find dist -name "libGorgon*.a" | grep -q .
 
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Gorgon-Linux-${{ matrix.graphics }}-SDK
-          path: Gorgon-Linux-${{ matrix.graphics }}-SDK.tar.gz
-
-  # WINDOWS BUILD
+  # WINDOWS BUILD & TEST
   build-windows:
-    name: Build on Windows
+    name: Windows (MSVC, Vulkan)
     runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-archives
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
         with:
-          submodules: recursive 
+          submodules: recursive
 
-      # Cache tools (.tools) and vcpkg installed binaries to speed up workflow
-      - name: Cache Tools and vcpkg
-        uses: actions/cache@v4
+      - name: Restore Tools Cache (.tools)
+        id: cache-tools
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            .tools
-            vcpkg_installed
-          key: ${{ runner.os }}-tools-${{ hashFiles('vcpkg.json', 'Setup.ps1') }}
+          path: .tools
+          key: ${{ runner.os }}-tools-${{ hashFiles('vcpkg.json', 'setup.ps1') }}
+
+      - name: Restore vcpkg Binary Archives
+        id: cache-vcpkg
+        uses: actions/cache/restore@v4
+        with:
+          path: .vcpkg-archives
+          key: ${{ runner.os }}-vcpkg-rel-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
-            ${{ runner.os }}-tools-
+            ${{ runner.os }}-vcpkg-rel-
 
-      - name: Run Setup Script
+      - name: Run Setup Script and Prepare CI Triplet
         run: |
-          # Use custom PowerShell script to download Ninja and bootstrap vcpkg
-          powershell -ExecutionPolicy Bypass -File ./Setup.ps1
+          powershell -ExecutionPolicy Bypass -File ./setup.ps1
+          New-Item -ItemType Directory -Force -Path ".vcpkg-archives" | Out-Null
+          $tripletDir = Join-Path $env:RUNNER_TEMP "ci-triplets"
+          New-Item -ItemType Directory -Force -Path $tripletDir | Out-Null
+          @"
+          set(VCPKG_TARGET_ARCHITECTURE x64)
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_BUILD_TYPE release)
+          "@ | Set-Content -Path (Join-Path $tripletDir "x64-windows-static.cmake") -Encoding ASCII
         shell: pwsh
-
-      - name: Install System Tools
-        run: |
-          choco install doxygen.install -y
-        shell: cmd
 
       - name: Setup MSVC Environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
-      - name: Configure and Build
+      - name: Configure
         run: |
-          :: Add locally downloaded Ninja to PATH
           set "PATH=%CD%\.tools\ninja;%PATH%"
-
-          :: Configure with Ninja and the MSVC compiler
-          cmake -S . -B build ^
+          cmake -S . -B build/ci ^
             -G Ninja ^
-            -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_BUILD_TYPE=%BUILD_TYPE% ^
+            -DGraphicsLibrary=Vulkan ^
+            -DDOCUMENTATION=OFF ^
+            -DTESTS=ON ^
+            -DUNIT_TESTS=ON ^
+            -DMANUAL_TESTS=ON ^
+            -DBUILD_EXAMPLES=ON ^
             -DCMAKE_C_COMPILER=cl ^
             -DCMAKE_CXX_COMPILER=cl ^
             -DCMAKE_TOOLCHAIN_FILE="%CD%\.tools\vcpkg\scripts\buildsystems\vcpkg.cmake" ^
             -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
+            -DVCPKG_OVERLAY_TRIPLETS="%RUNNER_TEMP%\ci-triplets" ^
             -DVCPKG_MANIFEST_MODE=ON ^
-            -DVCPKG_MANIFEST_FEATURES="freetype;flac;ogg;vorbis;curl" ^
-            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-          
-          :: Build the project
-          cmake --build build --parallel
+            -DVCPKG_MANIFEST_FEATURES="freetype;flac;ogg;vorbis;curl"
         shell: cmd
 
-      - name: Prepare Artifacts
+      - name: Build Library, Tools, Unit Tests, and Examples
         run: |
-          if not exist dist mkdir dist
-          
-          :: Install build artifacts to the dist folder
-          cmake --install build --config Release --prefix dist
-          
-          :: Copy Header files manually if not handled by CMake Install
-          if exist Source\Gorgon (
-            if not exist dist\include mkdir dist\include
-            xcopy Source\Gorgon dist\include /E /I /Y
-          )
-          
-          :: Copy Documentation
-          if not exist dist\Docs mkdir dist\Docs
-          if exist Docs\HTML xcopy Docs\HTML dist\Docs /E /I /Y
-          
-          :: Create a self-extracting installer (SFX)
-          7z a -sfx Gorgon-Installer.exe .\dist\*
-          move Gorgon-Installer.exe dist\
+          set "PATH=%CD%\.tools\ninja;%PATH%"
+          cmake --build build/ci --parallel
         shell: cmd
 
-      - name: Create Final Zip Package
+      - name: Compile Manual Tests
         run: |
-          7z a Gorgon-Windows-Package.zip .\dist\*
+          set "PATH=%CD%\.tools\ninja;%PATH%"
+          cmake --build build/ci --target build_manual_tests --parallel
         shell: cmd
 
-      - name: Upload Build Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Run Unit Tests
+        run: |
+          # GitHub's windows-latest VMs have no GPU or Vulkan ICD driver; exclude the 3
+          # window-creating suites (which trigger a modal Win32 MessageBox on missing Vulkan ICD)
+          # — those suites still compile here and execute in full on Linux Vulkan & OpenGL.
+          $netOk = $false
+          try {
+            $resp = Invoke-WebRequest -Uri "${{ env.TEST_SERVER_CHECK_URL }}" -TimeoutSec 8 -UseBasicParsing -ErrorAction Stop
+            if ($resp.StatusCode -eq 200) { $netOk = $true }
+          } catch {}
+
+          if ($netOk) {
+            ctest --test-dir build/ci --output-on-failure --timeout 120 -E "^(Layer|Scene|Shortcuts)$"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "::warning::Test server (${{ env.TEST_SERVER_CHECK_URL }}) unreachable from this runner; skipping live HTTP and JSON [Download] tests."
+            ctest --test-dir build/ci --output-on-failure --timeout 120 -E "^(Layer|Scene|Shortcuts|HTTP|JSON)$"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Push-Location Testing/Runtime
+            & ../../build/ci/Testing/Unit/UnitTest-JSON.exe "~[Download]"
+            $jsonExit = $LASTEXITCODE
+            Pop-Location
+            if ($jsonExit -ne 0) { exit $jsonExit }
+          }
+        shell: pwsh
+
+      - name: Verify Install
+        run: |
+          cmake --install build/ci --prefix dist
+          if (!(Test-Path "dist/include/Gorgon/Main.h")) { throw "Missing installed headers in dist/include/Gorgon/Main.h" }
+          if (!(Test-Path "dist/lib/Gorgon.lib")) { throw "Missing installed library in dist/lib/Gorgon.lib" }
+        shell: pwsh
+
+      - name: Save Tools Cache (.tools)
+        if: always() && steps.cache-tools.outputs.cache-primary-key != '' && steps.cache-tools.outputs.cache-matched-key != steps.cache-tools.outputs.cache-primary-key
+        uses: actions/cache/save@v4
         with:
-          name: Gorgon-Windows-Package
-          path: Gorgon-Windows-Package.zip
-          if-no-files-found: error
+          path: .tools
+          key: ${{ steps.cache-tools.outputs.cache-primary-key }}
+
+      - name: Save vcpkg Binary Archives
+        if: always() && steps.cache-vcpkg.outputs.cache-primary-key != '' && steps.cache-vcpkg.outputs.cache-matched-key != steps.cache-vcpkg.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: .vcpkg-archives
+          key: ${{ steps.cache-vcpkg.outputs.cache-primary-key }}

@@ -212,7 +212,7 @@ namespace GridExplorer {
                 apply(s, boolMode);
             };
             op.buildControls = [apply](DynamicPanelHost &h, AppState &s, std::function<void()> refresh) {
-                auto add = [&](const char *lbl, int m) {
+                auto add = [&h, &s, refresh, apply](const char *lbl, int m) {
                     auto &b = h.Make<Widgets::Button>(lbl);
                     b.SetWidth(100_perc);
                     b.ClickEvent.Register([&s, refresh, apply, m]() {

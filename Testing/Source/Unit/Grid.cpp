@@ -5352,6 +5352,15 @@ namespace GridResourceTest {
             return TraitsBinaryTile{static_cast<int>(r.ReadVarInt()) / 3};
         }
     };
+
+    struct RichTile {
+        GridJSONTest::Terrain terrain = GridJSONTest::Terrain::Empty;
+        int elevation = 0;
+        bool visible = false;
+        float temp = 0.0f;
+        std::string tag;
+        std::vector<GridJSONTest::Terrain> layers;
+    };
 }
 
 TEST_CASE("Resource::Grid binary serialization, auto-narrowing, LZMA, and JSON bridge", "[Grid][Resource]") {
@@ -5599,14 +5608,7 @@ TEST_CASE("Resource::Grid binary serialization, auto-narrowing, LZMA, and JSON b
         using T = GridJSONTest::Terrain;
         Res::Grid res;
 
-        struct RichTile {
-            T terrain = T::Empty;
-            int elevation = 0;
-            bool visible = false;
-            float temp = 0.0f;
-            std::string tag;
-            std::vector<T> layers;
-        };
+        using RichTile = GridResourceTest::RichTile;
 
         Grid<RichTile> map(3, 2);
         map(0, 0) = {T::Grass, -10, true,  1.5f,  "a", {T::Empty, T::Grass}};
