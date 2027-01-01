@@ -1,6 +1,7 @@
 #pragma once
 
-#pragma once
+#include <type_traits>
+#include <utility>
 
 #include "../UI/RadioControl.h"
 #include "Checkbox.h"
@@ -72,7 +73,14 @@ namespace Gorgon :: Widgets {
         }
 
         /// Adds a range of values to the radio buttons. If any value already exists, it will be removed and re-added.
-        template<class It1, class It2>
+        template<
+            class It1,
+            class It2,
+            typename = std::enable_if_t<
+                std::is_convertible_v<decltype(*std::declval<It1&>()), T_>
+            >,
+            typename = decltype(++std::declval<It1&>(), bool(std::declval<It1&>() != std::declval<It2&>()))
+        >
         void Add(It1 begin, It2 end) {
             for(auto it = begin; it != end; ++it) {
                 Add(*it);
