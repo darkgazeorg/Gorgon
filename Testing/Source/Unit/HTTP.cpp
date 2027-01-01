@@ -10,10 +10,10 @@
 #include <vector>
 
 static std::string testfile_content = "This is a test text file.\n";
-static std::string testphp_base = "https://darkgaze.org/testing/gorgontest.php";
+static std::string testphp_base = "https://testing.darkgaze.org/gorgontest.php";
 
 TEST_CASE("HTTP Blocking GetText", "[HTTP]") {
-    std::string url = "https://darkgaze.org/test.txt";
+    std::string url = "https://testing.darkgaze.org/test.txt";
     std::string expected_content = testfile_content;
 
     std::string content = Gorgon::Network::HTTP::BlockingGetText(url);
@@ -21,7 +21,7 @@ TEST_CASE("HTTP Blocking GetText", "[HTTP]") {
 }
 
 TEST_CASE("HTTP Non-Blocking GetText", "[HTTP]") {
-    std::string url = "https://darkgaze.org/test.txt";
+    std::string url = "https://testing.darkgaze.org/test.txt";
     std::string expected_content = testfile_content;
 
     Gorgon::Network::HTTP http;
@@ -48,7 +48,7 @@ TEST_CASE("HTTP Non-Blocking GetText", "[HTTP]") {
 }
 
 TEST_CASE("HTTP GetData Owned Vector", "[HTTP]") {
-    std::string url = "https://darkgaze.org/test.txt";
+    std::string url = "https://testing.darkgaze.org/test.txt";
     std::string expected_content = testfile_content;
 
     Gorgon::Network::HTTP http;
@@ -68,7 +68,7 @@ TEST_CASE("HTTP GetData Owned Vector", "[HTTP]") {
 }
 
 TEST_CASE("HTTP GetData Non-Owned Vector", "[HTTP]") {
-    std::string url = "https://darkgaze.org/test.txt";
+    std::string url = "https://testing.darkgaze.org/test.txt";
     std::string expected_content = testfile_content;
 
     Gorgon::Network::HTTP http;
@@ -89,7 +89,7 @@ TEST_CASE("HTTP GetData Non-Owned Vector", "[HTTP]") {
 }
 
 TEST_CASE("HTTP GetStream", "[HTTP]") {
-    std::string url = "https://darkgaze.org/test.txt";
+    std::string url = "https://testing.darkgaze.org/test.txt";
     std::string expected_content = testfile_content;
 
     Gorgon::Network::HTTP http;
@@ -109,7 +109,7 @@ TEST_CASE("HTTP GetStream", "[HTTP]") {
 }
 
 TEST_CASE("HTTP GetFile", "[HTTP]") {
-    std::string url = "https://darkgaze.org/test.txt";
+    std::string url = "https://testing.darkgaze.org/test.txt";
     std::string expected_content = testfile_content;
     std::string filename = "test_output.txt";
 
@@ -591,7 +591,7 @@ TEST_CASE("HTTP GetResponseHeaders", "[HTTP]") {
 }
 
 TEST_CASE("HTTP Get Image (ObtainImage and Owned)", "[HTTP]") {
-    std::string url = "https://darkgaze.org/testing/Logo.png";
+    std::string url = "https://testing.darkgaze.org/Logo.png";
 
     Gorgon::Network::HTTP http;
     http.TransferErrorEvent.Register([](Gorgon::Network::HTTP::Error err) {
@@ -636,7 +636,7 @@ TEST_CASE("HTTP Get Image (ObtainImage and Owned)", "[HTTP]") {
 }
 
 TEST_CASE("HTTP Get Bitmap (ObtainBitmap and Owned, prepare=false)", "[HTTP]") {
-    std::string url = "https://darkgaze.org/testing/Logo.png";
+    std::string url = "https://testing.darkgaze.org/Logo.png";
 
     Gorgon::Network::HTTP http;
     http.TransferErrorEvent.Register([](Gorgon::Network::HTTP::Error err) {
@@ -686,7 +686,7 @@ TEST_CASE("HTTP Get Bitmap (ObtainBitmap and Owned, prepare=false)", "[HTTP]") {
 }
 
 TEST_CASE("HTTP Get JPEG Image (ObtainImage and ObtainBitmap)", "[HTTP]") {
-    std::string url = "https://darkgaze.org/testing/sample.jpg";
+    std::string url = "https://testing.darkgaze.org/sample.jpg";
 
     Gorgon::Network::HTTP http;
     http.TransferErrorEvent.Register([](Gorgon::Network::HTTP::Error err) {
@@ -756,7 +756,7 @@ TEST_CASE("HTTP Post Image (BMP)", "[HTTP]") {
 }
 
 TEST_CASE("HTTP Get Wave (WAV)", "[HTTP]") {
-    std::string url = "https://darkgaze.org/testing/sample.wav";
+    std::string url = "https://testing.darkgaze.org/sample.wav";
 
     Gorgon::Network::HTTP http;
     http.TransferErrorEvent.Register([](Gorgon::Network::HTTP::Error err) {
@@ -798,7 +798,7 @@ TEST_CASE("HTTP Get Wave (WAV)", "[HTTP]") {
 
 #ifdef GORGON_FLAC_SUPPORT
 TEST_CASE("HTTP Get Wave (FLAC)", "[HTTP]") {
-    std::string url = "https://darkgaze.org/testing/sample.flac";
+    std::string url = "https://testing.darkgaze.org/sample.flac";
 
     Gorgon::Network::HTTP http;
     http.TransferErrorEvent.Register([](Gorgon::Network::HTTP::Error err) {
@@ -855,7 +855,7 @@ TEST_CASE("HTTP Get Wave (FLAC)", "[HTTP]") {
 
 #ifdef GORGON_VORBIS_SUPPORT
 TEST_CASE("HTTP Get Wave (OGG Vorbis)", "[HTTP]") {
-    std::string url = "https://darkgaze.org/testing/sample.ogg";
+    std::string url = "https://testing.darkgaze.org/sample.ogg";
 
     Gorgon::Network::HTTP http;
     http.TransferErrorEvent.Register([](Gorgon::Network::HTTP::Error err) {
@@ -911,7 +911,7 @@ TEST_CASE("HTTP Get Wave (OGG Vorbis)", "[HTTP]") {
 #endif
 
 TEST_CASE("HTTP Image and Wave InvalidFormat Error", "[HTTP]") {
-    std::string url = "https://darkgaze.org/test.txt";
+    std::string url = "https://testing.darkgaze.org/test.txt";
     Gorgon::Network::HTTP http;
 
     // 1. Plain text fetched as Image
@@ -950,7 +950,7 @@ namespace {
 }
 
 TEST_CASE("HTTP Progress Event and Display", "[HTTP]") {
-    std::string url = "https://darkgaze.org/testing/Logo.png";
+    std::string url = "https://testing.darkgaze.org/Logo.png";
 
     // Event only
     {
@@ -999,7 +999,7 @@ TEST_CASE("HTTP Progress Event and Display", "[HTTP]") {
 
     // Slow chunked download should deliver intermediate progress updates before 1.0
     {
-        std::string slowUrl = "https://darkgaze.org/testing/gorgontest.php?action=slow_download&file=generated.bmp&seconds=2";
+        std::string slowUrl = "https://testing.darkgaze.org/gorgontest.php?action=slow_download&file=generated.bmp&seconds=2";
         Gorgon::Network::HTTP http;
         RecordingDisplay display;
         std::vector<Gorgon::Float> events;

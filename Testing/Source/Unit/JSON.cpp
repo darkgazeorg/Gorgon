@@ -1622,7 +1622,7 @@ TEST_CASE("Get<Bitmap> from LZMA fallback", "[JSON][Bitmap][Resource]") {
 TEST_CASE("Get<Bitmap> URL-only sync throws DownloadRequired", "[JSON][Bitmap][Resource]") {
     Json.Prepare = false;
 
-    auto val = Json.Parse(R"("https://darkgaze.org/testing/Logo.png")");
+    auto val = Json.Parse(R"("https://testing.darkgaze.org/Logo.png")");
     try {
         val.Get<Gorgon::Graphics::Bitmap>();
         REQUIRE(false);
@@ -1638,7 +1638,7 @@ TEST_CASE("Get<Bitmap> URL-only sync throws DownloadRequired", "[JSON][Bitmap][R
 TEST_CASE("Get<Bitmap> object with url-only sync throws DownloadRequired", "[JSON][Bitmap][Resource]") {
     Json.Prepare = false;
 
-    auto val = Json.Parse(R"({"url": "https://darkgaze.org/testing/Logo.png"})");
+    auto val = Json.Parse(R"({"url": "https://testing.darkgaze.org/Logo.png"})");
     try {
         val.Get<Gorgon::Graphics::Bitmap>();
         REQUIRE(false);
@@ -2255,7 +2255,7 @@ namespace {
 TEST_CASE("ToStructAsync downloads and decompresses XZ bitmap", "[JSON][Async][Download]") {
     Json.Prepare = false;
 
-    auto json = Json.Parse(R"({"image": {"url": "https://darkgaze.org/testing/Logo.png.xz"}})");
+    auto json = Json.Parse(R"({"image": {"url": "https://testing.darkgaze.org/Logo.png.xz"}})");
 
     bool completed = false;
     json.ToStructAsync<DownloadTarget>([&](DownloadTarget cfg) {
@@ -2288,7 +2288,7 @@ TEST_CASE("ToStructAsync downloads and decompresses XZ bitmap", "[JSON][Async][D
 TEST_CASE("ToStructAsync reference overload downloads into existing struct", "[JSON][Async][Download]") {
     Json.Prepare = false;
 
-    auto json = Json.Parse(R"({"image": {"url": "https://darkgaze.org/testing/Logo.png.xz"}})");
+    auto json = Json.Parse(R"({"image": {"url": "https://testing.darkgaze.org/Logo.png.xz"}})");
 
     bool completed = false;
     DownloadTarget target;
@@ -2506,7 +2506,7 @@ TEST_CASE("ToStructArrayAsync downloads bitmap array", "[JSON][StructArray][Asyn
     // downloads of the same URL; the array mechanism is tested separately
     // in the non-download async test below.
     auto json = Json.Parse(R"([
-        {"image": {"url": "https://darkgaze.org/testing/Logo.png.xz"}}
+        {"image": {"url": "https://testing.darkgaze.org/Logo.png.xz"}}
     ])");
 
     bool completed = false;
@@ -2943,7 +2943,7 @@ TEST_CASE("JSON Parser: Numeric Boundary and Overflow States", "[json][numbers]"
 }
 
 TEST_CASE("JSON Async: Lifetime and Destruction Safety", "[json][async][Download]") {
-    auto jsonVal = Json.Parse(R"({"id": 42, "image": {"url": "https://darkgaze.org/testing/Logo.png"}})");
+    auto jsonVal = Json.Parse(R"({"id": 42, "image": {"url": "https://testing.darkgaze.org/Logo.png"}})");
 
     SECTION("Value-returning ToStructAsync is memory safe if initiating scope ends") {
         bool callbackFired = false;

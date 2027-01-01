@@ -19,7 +19,7 @@ concurrency:
 
 env:
   BUILD_TYPE: Release
-  TEST_SERVER_CHECK_URL: https://darkgaze.org/test.txt
+  TEST_SERVER_CHECK_URL: https://testing.darkgaze.org/test.txt
 
 jobs:
   # LINUX BUILD & TEST
